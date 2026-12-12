@@ -28,3 +28,20 @@ b[104:110] = b'__text'
 b[120:126] = b'__TEXT'
 b[0x100:0x104] = b'\x90\xc3\xde\xad'
 (P/'sample.macho').write_bytes(b)
+
+# A big-endian fat32 header with two page-aligned, thin 64-bit executables.
+# Each embedded Mach-O retains slice-relative file offsets.
+x86 = bytes(b)
+arm = bytearray(b)
+put(arm, 4, 'I', 0x100000c)  # CPU_TYPE_ARM64
+put(arm, 8, 'I', 0)           # CPU_SUBTYPE_ARM64_ALL
+put(arm, 56, 'Q', 0x3000)
+put(arm, 136, 'Q', 0x3000)
+arm[0x100:0x104] = bytes.fromhex('c0035fd6')  # ret
+fat = bytearray(0x2000 + len(arm))
+struct.pack_into('>II', fat, 0, 0xcafebabe, 2)
+struct.pack_into('>IIIII', fat, 8, 0x1000007, 3, 0x1000, len(x86), 12)
+struct.pack_into('>IIIII', fat, 28, 0x100000c, 0, 0x2000, len(arm), 12)
+fat[0x1000:0x1000 + len(x86)] = x86
+fat[0x2000:0x2000 + len(arm)] = arm
+(P/'sample.fat').write_bytes(fat)

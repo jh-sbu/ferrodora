@@ -5,7 +5,10 @@ use crate::address::AddressRange;
 use crate::address_space::{Address, AddressSpace};
 use crate::binary::{Endian, Reader};
 use crate::elf::{Elf, ElfError};
-use crate::elf_layout::{ET_REL, LayoutError, avr_relocatable_sections, relocatable_sections};
+use crate::elf_layout::{
+    ET_REL, LayoutError, avr_relocatable_sections, msp430_relocatable_sections,
+    relocatable_sections,
+};
 use crate::macho::{MachError, MachO};
 use crate::macho_universal::{Universal, is_universal};
 use crate::pe::{Pe, PeError};
@@ -338,6 +341,12 @@ pub struct Program<'a> {
     pub memory: Memory<'a>,
 }
 
+fn is_msp430(elf: &Elf<'_>) -> bool {
+    elf.header.machine == 105
+        && elf.header.class == crate::elf::Class::Elf32
+        && elf.header.endian == Endian::Little
+}
+
 impl<'a> Program<'a> {
     /// Detects and imports a recognized executable format.
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, ImportError> {
@@ -362,7 +371,12 @@ impl<'a> Program<'a> {
     pub fn from_elf(bytes: &'a [u8]) -> Result<Self, ImportError> {
         let elf = Elf::parse(bytes).map_err(ImportError::Elf)?;
         if elf.header.file_type == ET_REL {
-            return Self::from_relocatable_elf(elf, DEFAULT_RELOCATABLE_BASE);
+            let base = if is_msp430(&elf) {
+                0x1000
+            } else {
+                DEFAULT_RELOCATABLE_BASE
+            };
+            return Self::from_relocatable_elf(elf, base);
         }
         let mut memory = Memory::default();
         // Segment payload is uninterpreted bytes. Endianness matters only for metadata.
@@ -411,12 +425,17 @@ impl<'a> Program<'a> {
         let avr = elf.header.machine == 83
             && elf.header.class == crate::elf::Class::Elf32
             && elf.header.endian == Endian::Little;
+        let msp430 = is_msp430(&elf);
+        // The language opinion compares the entire ELF flags value to 0x2d.
+        let msp_bits = if elf.header.flags == 45 { 32 } else { 16 };
         let bits = match elf.header.flags & 0x7f {
             6 | 107 => 24,
             _ => 16,
         };
         let placed = if avr {
             avr_relocatable_sections(&elf, base, bits)
+        } else if msp430 {
+            msp430_relocatable_sections(&elf, base, msp_bits)
         } else {
             relocatable_sections(&elf, base)
         }
@@ -428,6 +447,8 @@ impl<'a> Program<'a> {
                 .register_space(AddressSpace::new(1, 16, 1).unwrap())
                 .unwrap();
             memory
+        } else if msp430 {
+            Memory::with_default_space(AddressSpace::new(0, msp_bits, 1).unwrap()).unwrap()
         } else {
             Memory::default()
         };

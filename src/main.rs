@@ -186,6 +186,40 @@ fn print_symbols(out: &mut impl Write, elf: &Elf<'_>) -> Result<(), Box<dyn Erro
     Ok(())
 }
 
+fn print_pe_symbols(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    let pe = Pe::parse(bytes)?;
+    if let Some(exports) = pe.exports(bytes)? {
+        for export in exports.entries {
+            if export.rva == 0 {
+                continue;
+            }
+            let forwarder = export
+                .forwarder
+                .map(|s| format!(" forwarder={}", name(s)))
+                .unwrap_or_default();
+            if export.names.is_empty() {
+                writeln!(
+                    out,
+                    "rva={:#x} ordinal={}{}",
+                    export.rva, export.ordinal, forwarder
+                )?;
+            } else {
+                for symbol in export.names {
+                    writeln!(
+                        out,
+                        "rva={:#x} ordinal={}{} {}",
+                        export.rva,
+                        export.ordinal,
+                        forwarder,
+                        name(symbol)
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn print_relocations(out: &mut impl Write, elf: &Elf<'_>) -> Result<(), Box<dyn Error>> {
     let relocations = elf_relocations(elf)?;
     let relative = elf_relr_offsets(elf)?;
@@ -277,6 +311,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(path)
         .map_err(|err| format!("{}: {err}", std::path::Path::new(path).display()))?;
     match command {
+        "symbols" if bytes.starts_with(b"MZ") => return print_pe_symbols(out, &bytes),
         "symbols" => return print_symbols(out, &Elf::parse(&bytes)?),
         "relocations" if bytes.starts_with(b"MZ") => return print_pe_relocations(out, &bytes),
         "relocations" => return print_relocations(out, &Elf::parse(&bytes)?),

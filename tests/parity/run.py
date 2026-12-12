@@ -5,18 +5,21 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import struct
 import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
     'avr.o': '4157a7d5e6c254432ee76f08b54bd66d3ccbc8902905ba06ed4745eb7c1d0a2e',
+    'msp430.o': 'fd06f52647d137d6c414d5793edb2041d5473aace4d54c8587da6044cb8d9569',
     'sample.pe': '49d397ce63a7604ad783fcd834b598bb206564da3b186ee602c2e143d969df77',
     'sample.macho': '9a72196810ce5b0c7bc1f11873f0bd1487d0fef9c5f9c3b26e9e99f38c8a98a5',
+    'sample.fat': 'cae324c134c43f3c2d89f6c0c92134ebca4aaa7fb009841aa41379da0cc43ec7',
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-CASES = {'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': []}
+CASES = {'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': []}
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
@@ -41,9 +44,23 @@ def main():
         env = os.environ.copy()
         env.update(XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'))
         for kind, addresses in CASES.items():
-            fixture = HERE / 'fixtures' / ('avr.o' if kind == 'avr' else 'sample.' + kind)
+            fixture = HERE / 'fixtures' / (kind + '.o' if kind in ('avr', 'msp430') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind)
+            imported = fixture
+            if kind.startswith('fat'):
+                # Parse the fat32 table independently of Ferrodora and let Ghidra
+                # import each extracted thin image as a separate program.
+                data = fixture.read_bytes()
+                magic, count = struct.unpack_from('>II', data)
+                index = int(kind[-1])
+                if magic != 0xcafebabe or count != 2:
+                    raise ValueError('unexpected universal Mach-O table')
+                cpu, subtype, offset, size, align = struct.unpack_from('>IIIII', data, 8 + 20 * index)
+                if offset % (1 << align) or offset + size > len(data):
+                    raise ValueError('invalid universal Mach-O slice')
+                imported = tmp / (kind + '.macho')
+                imported.write_bytes(data[offset:offset + size])
             output = tmp / (kind + '.facts')
-            command = [headless, tmp, 'project-' + kind, '-import', fixture, '-noanalysis', '-scriptPath', HERE,
+            command = [headless, tmp, 'project-' + kind, '-import', imported, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'ExportFacts.java', kind, output, '-deleteProject']
             if kind == 'raw':
                 command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
@@ -55,10 +72,18 @@ def main():
             ghidra = dict(line.split('=', 1) for line in output.read_text().splitlines())
             ferro = {}
             for address, length in addresses:
-                opts = ['--raw', '0x1000'] if kind == 'raw' else []
+                opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
                 result = run([args.ferrodora, 'read', *opts, fixture, hex(address), str(length)], stdout=subprocess.PIPE).stdout
                 ferro['bytes:%x:%d' % (address, length)] = ''.join(result.split()[1:])
-            if kind == 'avr':
+            if kind.startswith('fat'):
+                import re
+                info = run([args.ferrodora, 'info', '--slice', kind[-1], fixture], stdout=subprocess.PIPE).stdout
+                matches = re.findall(r'^\s+0x([0-9a-f]+)–0x([0-9a-f]+)\s+([rwx-]{3})\s+__TEXT\s', info, re.MULTILINE)
+                if len(matches) != 1:
+                    raise ValueError('expected one mapped __TEXT block')
+                start, end, permissions = matches[0]
+                ferro['block'] = '%x:%x:%s' % (int(start, 16), int(end, 16), permissions)
+            if kind in ('avr', 'msp430'):
                 info = run([args.ferrodora, 'info', fixture], stdout=subprocess.PIPE).stdout
                 import re
                 for name, space in (('.text', 'code'), ('.text.second', 'code'), ('.data', 'mem'), ('.bss', 'mem')):
@@ -68,7 +93,7 @@ def main():
                     start, end = matches[0].strip().split()[0].split('–')
                     parts = start.split(':')
                     if len(parts) == 1:
-                        actual_space, address = 'code', int(parts[0], 16)
+                        actual_space, address = ('code' if kind == 'avr' else 'RAM'), int(parts[0], 16)
                     else:
                         actual_space, address = ('mem' if parts[0] == '1' else 'space:' + parts[0]), int(parts[1], 16)
                     ferro['block:' + name] = '%s:%x' % (actual_space, address)

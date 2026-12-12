@@ -132,7 +132,162 @@ pub struct BaseRelocationBlock {
     pub entries: Vec<BaseRelocation>,
 }
 
+/// An export address table slot. Zero RVAs are holes and are retained.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeExport<'a> {
+    pub ordinal: u32,
+    pub rva: u32,
+    /// All names referring to this slot, in name table order; empty for ordinal-only exports.
+    pub names: Vec<&'a [u8]>,
+    /// Raw forwarder string when the RVA points inside the export directory.
+    pub forwarder: Option<&'a [u8]>,
+}
+
+/// Export directory metadata and its address table slots.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeExports<'a> {
+    pub dll_name: &'a [u8],
+    pub ordinal_base: u32,
+    pub entries: Vec<PeExport<'a>>,
+}
+
 impl Pe {
+    fn export_range<'a>(
+        &self,
+        bytes: &'a [u8],
+        rva: u32,
+        len: u32,
+    ) -> Result<&'a [u8], DirectoryError> {
+        let offset = self
+            .rva_to_file_offset(rva, len)
+            .ok_or(DirectoryError::Unbacked)?;
+        let start = usize::try_from(offset).map_err(|_| DirectoryError::Unbacked)?;
+        let end = start
+            .checked_add(len as usize)
+            .ok_or(DirectoryError::Unbacked)?;
+        bytes.get(start..end).ok_or(DirectoryError::Unbacked)
+    }
+
+    fn export_string<'a>(
+        &self,
+        bytes: &'a [u8],
+        rva: u32,
+        limit: Option<u32>,
+    ) -> Result<&'a [u8], DirectoryError> {
+        let offset = self
+            .rva_to_file_offset(rva, 1)
+            .ok_or(DirectoryError::Unbacked)?;
+        let start = usize::try_from(offset).map_err(|_| DirectoryError::Unbacked)?;
+        let remaining = bytes.get(start..).ok_or(DirectoryError::Unbacked)?;
+        let max = limit
+            .map_or(remaining.len(), |n| remaining.len().min(n as usize))
+            .min((u64::from(u32::MAX) + 1 - u64::from(rva)).min(u64::from(u32::MAX)) as usize);
+        if max == 0 {
+            return Err(DirectoryError::Unbacked);
+        }
+        // Once a range crosses a backing or overlap boundary, every longer
+        // range also fails, so its maximum valid length can be found by search.
+        let (mut low, mut high) = (1usize, max);
+        while low < high {
+            let mid = low + (high - low).div_ceil(2);
+            if self.rva_to_file_offset(rva, mid as u32) == Some(offset) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        let max = low;
+        let len = remaining[..max]
+            .iter()
+            .position(|&c| c == 0)
+            .ok_or(DirectoryError::Malformed("unterminated export string"))?;
+        Ok(&remaining[..len])
+    }
+
+    /// Decodes directory 0 using file-backed RVA ranges. Names and forwarders are
+    /// raw bytes, and holes (zero RVAs) remain in the address table. Forwarders
+    /// are not resolved. `bytes` must be the file used to parse this PE.
+    pub fn exports<'a>(&self, bytes: &'a [u8]) -> Result<Option<PeExports<'a>>, DirectoryError> {
+        let Some(data) = self.directory_bytes(bytes, 0)? else {
+            return Ok(None);
+        };
+        if data.len() < 40 {
+            return Err(DirectoryError::Malformed("truncated export directory"));
+        }
+        let word = |p: usize| u32::from_le_bytes(data[p..p + 4].try_into().unwrap());
+        let mut strings = std::collections::HashMap::new();
+        let mut string = |rva, limit| {
+            if rva == 0 {
+                return Err(DirectoryError::Malformed("zero export string RVA"));
+            }
+            if let Some(value) = strings.get(&(rva, limit)) {
+                return Ok(*value);
+            }
+            let value = self.export_string(bytes, rva, limit)?;
+            strings.insert((rva, limit), value);
+            Ok(value)
+        };
+        let dll_name = string(word(12), None)?;
+        let base = word(16);
+        let count = word(20);
+        let name_count = word(24);
+        let table = |rva, count: u32, width: u32| -> Result<&'a [u8], DirectoryError> {
+            if count == 0 {
+                return Ok(&[]);
+            }
+            if rva == 0 {
+                return Err(DirectoryError::Malformed("zero export table RVA"));
+            }
+            let len = count
+                .checked_mul(width)
+                .ok_or(DirectoryError::Malformed("export table size overflow"))?;
+            self.export_range(bytes, rva, len)
+        };
+        let addresses = table(word(28), count, 4)?;
+        let names = table(word(32), name_count, 4)?;
+        let ordinals = table(word(36), name_count, 2)?;
+        let directory = &self.directories[0];
+        let directory_end = u64::from(directory.address) + u64::from(directory.size);
+        let mut entries = Vec::new();
+        for (i, raw) in addresses.as_chunks::<4>().0.iter().enumerate() {
+            let ordinal = base
+                .checked_add(i as u32)
+                .ok_or(DirectoryError::Malformed("export ordinal overflow"))?;
+            let rva = u32::from_le_bytes(*raw);
+            let forwarder = if rva != 0
+                && u64::from(rva) >= u64::from(directory.address)
+                && u64::from(rva) < directory_end
+            {
+                Some(string(rva, Some((directory_end - u64::from(rva)) as u32))?)
+            } else {
+                None
+            };
+            entries.push(PeExport {
+                ordinal,
+                rva,
+                names: Vec::new(),
+                forwarder,
+            });
+        }
+        for (raw_name, raw_ordinal) in names
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(ordinals.as_chunks::<2>().0.iter())
+        {
+            let index = usize::from(u16::from_le_bytes(*raw_ordinal));
+            let entry = entries.get_mut(index).ok_or(DirectoryError::Malformed(
+                "export name ordinal out of range",
+            ))?;
+            let rva = u32::from_le_bytes(*raw_name);
+            entry.names.push(string(rva, None)?);
+        }
+        Ok(Some(PeExports {
+            dll_name,
+            ordinal_base: base,
+            entries,
+        }))
+    }
     /// Returns the directory bytes, `None` for an absent directory, or an
     /// error when its declared range is invalid or cannot be mapped. `bytes`
     /// must be the same file used to parse this metadata.

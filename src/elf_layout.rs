@@ -32,7 +32,7 @@ pub fn relocatable_sections<'a>(
     elf: &Elf<'a>,
     base: u64,
 ) -> Result<Vec<PlacedSection<'a>>, LayoutError> {
-    place_sections(elf, base, None)
+    place_sections(elf, base, Placement::Generic)
 }
 
 /// Place AVR code and data independently. Data begins at byte offset 0x100.
@@ -44,13 +44,32 @@ pub(crate) fn avr_relocatable_sections<'a>(
     if !matches!(code_bits, 16 | 24) {
         return Err(LayoutError("invalid AVR code width"));
     }
-    place_sections(elf, base, Some(code_bits))
+    place_sections(elf, base, Placement::Avr(code_bits))
+}
+
+/// Place MSP430 sections in the language's byte-addressed default space.
+pub(crate) fn msp430_relocatable_sections<'a>(
+    elf: &Elf<'a>,
+    base: u64,
+    bits: u8,
+) -> Result<Vec<PlacedSection<'a>>, LayoutError> {
+    if !matches!(bits, 16 | 32) {
+        return Err(LayoutError("invalid MSP430 address width"));
+    }
+    place_sections(elf, base, Placement::Msp430(bits))
+}
+
+#[derive(Clone, Copy)]
+enum Placement {
+    Generic,
+    Avr(u8),
+    Msp430(u8),
 }
 
 fn place_sections<'a>(
     elf: &Elf<'a>,
     base: u64,
-    avr: Option<u8>,
+    placement: Placement,
 ) -> Result<Vec<PlacedSection<'a>>, LayoutError> {
     if elf.header.file_type != ET_REL {
         return Err(LayoutError("ELF is not relocatable"));
@@ -58,6 +77,14 @@ fn place_sections<'a>(
     let limit = match elf.header.class {
         Class::Elf32 => u32::MAX as u64,
         Class::Elf64 => u64::MAX,
+    };
+    let limit = match placement {
+        Placement::Msp430(bits) => limit.min((1u64 << bits) - 1),
+        _ => limit,
+    };
+    let avr = match placement {
+        Placement::Avr(bits) => Some(bits),
+        _ => None,
     };
     if base > limit || avr.is_some_and(|bits| base >= (1u64 << (bits + 1))) {
         return Err(LayoutError("base exceeds address width"));

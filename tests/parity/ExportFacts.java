@@ -19,7 +19,7 @@ public class ExportFacts extends GhidraScript {
                     if (symbols.size() != 1) throw new Exception("Expected one global symbol " + name);
                     out.printf("symbol:%s=%x%n", name, symbols.get(0).getAddress().getOffset());
                 }
-            } else if (args[0].equals("avr")) {
+            } else if (args[0].equals("avr") || args[0].equals("msp430")) {
                 for (String name : new String[] {".text", ".text.second", ".data", ".bss"}) {
                     var block = currentProgram.getMemory().getBlock(name);
                     if (block == null) throw new Exception("Missing block " + name);
@@ -35,6 +35,13 @@ public class ExportFacts extends GhidraScript {
                 bytes(out, 0x401000, 4);
             } else if (args[0].equals("macho")) {
                 bytes(out, 0x2000, 4);
+            } else if (args[0].equals("fat0") || args[0].equals("fat1")) {
+                long address = args[0].equals("fat0") ? 0x2000 : 0x3000;
+                bytes(out, address, 4);
+                var block = currentProgram.getMemory().getBlock(toAddr(address));
+                if (block == null) throw new Exception("Missing mapped Mach-O block");
+                String permissions = (block.isRead() ? "r" : "-") + (block.isWrite() ? "w" : "-") + (block.isExecute() ? "x" : "-");
+                out.printf("block=%x:%x:%s%n", block.getStart().getOffset(), block.getEnd().getOffset(), permissions);
             } else throw new Exception("Unknown fixture " + args[0]);
             if (out.checkError()) throw new Exception("Failed writing facts");
         }
