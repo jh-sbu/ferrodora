@@ -2,9 +2,10 @@
 //! and `MemoryBlock` in the upstream mirror.
 
 use crate::address::AddressRange;
+use crate::address_space::{Address, AddressSpace};
 use crate::binary::{Endian, Reader};
 use crate::elf::{Elf, ElfError};
-use crate::elf_layout::{ET_REL, LayoutError, relocatable_sections};
+use crate::elf_layout::{ET_REL, LayoutError, avr_relocatable_sections, relocatable_sections};
 use crate::macho::{MachError, MachO};
 use crate::macho_universal::{Universal, is_universal};
 use crate::pe::{Pe, PeError};
@@ -55,56 +56,239 @@ impl MemoryBlock<'_> {
     }
 }
 
-#[derive(Debug, Default)]
+/// A block in a non-default address space. Length and contents are measured in bytes.
+#[derive(Debug)]
+pub struct TypedMemoryBlock<'a> {
+    pub name: String,
+    pub start: Address,
+    pub byte_len: u64,
+    pub permissions: Permissions,
+    pub file_offset: u64,
+    data: &'a [u8],
+    byte_start: u128,
+}
+
+impl TypedMemoryBlock<'_> {
+    pub fn file_size(&self) -> usize {
+        self.data.len()
+    }
+}
+
+#[derive(Debug)]
 pub struct Memory<'a> {
     blocks: Vec<MemoryBlock<'a>>,
+    spaces: Vec<AddressSpace>,
+    typed_blocks: Vec<TypedMemoryBlock<'a>>,
+}
+
+impl Default for Memory<'_> {
+    fn default() -> Self {
+        Self {
+            blocks: Vec::new(),
+            spaces: vec![AddressSpace::new(0, 64, 1).unwrap()],
+            typed_blocks: Vec::new(),
+        }
+    }
 }
 
 impl<'a> Memory<'a> {
+    /// Creates memory with a custom descriptor for the default space (ID 0).
+    /// Its byte ranges must fit the flat 64-bit representation used by `blocks`.
+    pub fn with_default_space(space: AddressSpace) -> Result<Self, MemoryError> {
+        if space.id() != 0 {
+            return Err(MemoryError::InvalidDefaultSpace);
+        }
+        if (space.max_word_offset() as u128 + 1) * space.unit_bytes() as u128 > (1u128 << 64) {
+            return Err(MemoryError::AddressOverflow);
+        }
+        Ok(Self {
+            blocks: Vec::new(),
+            spaces: vec![space],
+            typed_blocks: Vec::new(),
+        })
+    }
+
     pub fn blocks(&self) -> &[MemoryBlock<'a>] {
         &self.blocks
     }
 
-    /// Reads across adjacent blocks and returns zeroes for a segment's unbacked tail.
-    /// A gap or overlapping mapping makes the request fail.
+    /// Returns the registered descriptor for a space ID.
+    pub fn space(&self, id: u32) -> Option<AddressSpace> {
+        self.spaces.iter().copied().find(|space| space.id() == id)
+    }
+
+    /// Registers a space; IDs, including the default ID 0, must be unique.
+    pub fn register_space(&mut self, space: AddressSpace) -> Result<(), MemoryError> {
+        if self.space(space.id()).is_some() {
+            return Err(MemoryError::DuplicateSpace(space.id()));
+        }
+        self.spaces.push(space);
+        Ok(())
+    }
+
+    /// Iterates over non-default blocks in space ID and byte-address order.
+    pub fn typed_blocks(&self) -> &[TypedMemoryBlock<'a>] {
+        &self.typed_blocks
+    }
+
+    /// Maps a nonempty byte range, with zeroes after `data` up to `byte_len`.
+    /// Overlaps are retained and reported when read, just like imported blocks.
+    pub fn map(
+        &mut self,
+        start: Address,
+        byte_len: u64,
+        data: &'a [u8],
+        name: impl Into<String>,
+        permissions: Permissions,
+        file_offset: u64,
+    ) -> Result<(), MemoryError> {
+        let space = self
+            .space(start.space_id())
+            .ok_or(MemoryError::UnknownSpace(start.space_id()))?;
+        let byte_start = checked_span(space, start, byte_len as u128)?;
+        if byte_len == 0 {
+            return Err(MemoryError::EmptyMapping);
+        }
+        if data.len() as u128 > byte_len as u128 {
+            return Err(MemoryError::DataExceedsMapping);
+        }
+        if start.space_id() == 0 {
+            let range = AddressRange::from_start_len(byte_start as u64, byte_len)
+                .ok_or(MemoryError::AddressOverflow)?;
+            self.blocks.push(MemoryBlock {
+                name: name.into(),
+                range,
+                permissions,
+                file_offset,
+                data,
+            });
+            self.blocks.sort_by_key(|block| block.range.start());
+        } else {
+            self.typed_blocks.push(TypedMemoryBlock {
+                name: name.into(),
+                start,
+                byte_len,
+                permissions,
+                file_offset,
+                data,
+                byte_start,
+            });
+            self.typed_blocks
+                .sort_by_key(|block| (block.start.space_id(), block.byte_start));
+        }
+        Ok(())
+    }
+
+    /// Reads bytes beginning at a word address in the specified space.
+    pub fn read_address(&self, address: Address, len: usize) -> Result<Vec<u8>, MemoryError> {
+        let space = self
+            .space(address.space_id())
+            .ok_or(MemoryError::UnknownSpace(address.space_id()))?;
+        let start = checked_span(space, address, len as u128)?;
+        self.read_bytes(space, start, len)
+    }
+
+    /// Reads bytes at a byte offset within a space, including unaligned offsets.
+    pub fn read_in_space(&self, id: u32, offset: u64, len: usize) -> Result<Vec<u8>, MemoryError> {
+        let space = self.space(id).ok_or(MemoryError::UnknownSpace(id))?;
+        self.read_bytes(space, offset as u128, len)
+    }
+
+    /// Reads across adjacent default-space blocks, zero-filling unbacked tails.
     pub fn read(&self, address: u64, len: usize) -> Result<Vec<u8>, MemoryError> {
+        self.read_in_space(0, address, len)
+    }
+
+    fn read_bytes(
+        &self,
+        space: AddressSpace,
+        start: u128,
+        len: usize,
+    ) -> Result<Vec<u8>, MemoryError> {
+        let capacity = (space.max_word_offset() as u128 + 1) * space.unit_bytes() as u128;
+        if start >= capacity || len as u128 > capacity - start {
+            return Err(MemoryError::AddressOverflow);
+        }
         if len == 0 {
             return Ok(Vec::new());
         }
-        let requested = AddressRange::from_start_len(address, len as u64)
-            .ok_or(MemoryError::AddressOverflow)?;
+        let end = start + len as u128 - 1;
+        let blocks: Box<dyn Iterator<Item = (u128, u128, &[u8])> + '_> = if space.id() == 0 {
+            Box::new(
+                self.blocks
+                    .iter()
+                    .map(|b| (b.range.start() as u128, b.range.end() as u128, b.data)),
+            )
+        } else {
+            Box::new(
+                self.typed_blocks
+                    .iter()
+                    .filter(move |b| b.start.space_id() == space.id())
+                    .map(|b| (b.byte_start, b.byte_start + b.byte_len as u128 - 1, b.data)),
+            )
+        };
         let mut bytes = Vec::new();
-        for block in &self.blocks {
-            let start = requested.start().max(block.range.start());
-            let end = requested.end().min(block.range.end());
-            if start > end {
+        for (block_start, block_end, data) in blocks {
+            let overlap_start = start.max(block_start);
+            let overlap_end = end.min(block_end);
+            if overlap_start > overlap_end {
                 continue;
             }
-            let at = (start - address) as usize;
+            let at = (overlap_start - start) as usize;
             if at < bytes.len() {
-                return Err(MemoryError::Overlap(start));
+                return Err(if space.id() == 0 {
+                    MemoryError::Overlap(overlap_start as u64)
+                } else {
+                    MemoryError::OverlapByte(space.id(), overlap_start)
+                });
             }
             if at > bytes.len() {
-                return Err(MemoryError::Unmapped(address + bytes.len() as u64));
+                return Err(if space.id() == 0 {
+                    MemoryError::Unmapped((start + bytes.len() as u128) as u64)
+                } else {
+                    MemoryError::UnmappedByte(space.id(), start + bytes.len() as u128)
+                });
             }
-            let count = (end - start + 1) as usize;
-            let file_size = block.data.len() as u64;
-            let file_start = (start - block.range.start()).min(file_size) as usize;
-            let backed = count.min(block.data.len() - file_start);
+            let count = (overlap_end - overlap_start + 1) as usize;
+            let file_start = (overlap_start - block_start).min(data.len() as u128) as usize;
+            let backed = count.min(data.len() - file_start);
             bytes.try_reserve(count).map_err(MemoryError::Allocation)?;
-            bytes.extend_from_slice(&block.data[file_start..file_start + backed]);
+            bytes.extend_from_slice(&data[file_start..file_start + backed]);
             bytes.resize(at + count, 0);
         }
         if bytes.len() != len {
-            return Err(MemoryError::Unmapped(address + bytes.len() as u64));
+            return Err(if space.id() == 0 {
+                MemoryError::Unmapped((start + bytes.len() as u128) as u64)
+            } else {
+                MemoryError::UnmappedByte(space.id(), start + bytes.len() as u128)
+            });
         }
         Ok(bytes)
     }
 }
 
+fn checked_span(space: AddressSpace, address: Address, len: u128) -> Result<u128, MemoryError> {
+    if address.space_id() != space.id() || address.word_offset() > space.max_word_offset() {
+        return Err(MemoryError::AddressOverflow);
+    }
+    let start = address.word_offset() as u128 * space.unit_bytes() as u128;
+    let capacity = (space.max_word_offset() as u128 + 1) * space.unit_bytes() as u128;
+    if len > capacity - start {
+        return Err(MemoryError::AddressOverflow);
+    }
+    Ok(start)
+}
+
 #[derive(Debug)]
 pub enum MemoryError {
     AddressOverflow,
+    InvalidDefaultSpace,
+    UnknownSpace(u32),
+    DuplicateSpace(u32),
+    EmptyMapping,
+    DataExceedsMapping,
+    UnmappedByte(u32, u128),
+    OverlapByte(u32, u128),
     Unmapped(u64),
     Overlap(u64),
     Allocation(std::collections::TryReserveError),
@@ -113,7 +297,17 @@ pub enum MemoryError {
 impl fmt::Display for MemoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::AddressOverflow => f.write_str("read exceeds the 64-bit address space"),
+            Self::AddressOverflow => f.write_str("range exceeds the address space"),
+            Self::InvalidDefaultSpace => f.write_str("default address space must have ID 0"),
+            Self::UnknownSpace(id) => write!(f, "unknown address space {id}"),
+            Self::DuplicateSpace(id) => write!(f, "duplicate address space {id}"),
+            Self::EmptyMapping => f.write_str("mapping is empty"),
+            Self::DataExceedsMapping => f.write_str("data exceeds mapping length"),
+            Self::UnmappedByte(id, at) => write!(f, "unmapped byte offset {at:#x} in space {id}"),
+            Self::OverlapByte(id, at) => write!(
+                f,
+                "overlapping mappings at byte offset {at:#x} in space {id}"
+            ),
             Self::Unmapped(at) => write!(f, "unmapped address {at:#x}"),
             Self::Overlap(at) => write!(f, "overlapping mappings at {at:#x}"),
             Self::Allocation(err) => write!(f, "cannot allocate read buffer: {err}"),
@@ -214,14 +408,57 @@ impl<'a> Program<'a> {
     }
 
     fn from_relocatable_elf(elf: Elf<'a>, base: u64) -> Result<Self, ImportError> {
-        let placed = relocatable_sections(&elf, base).map_err(ImportError::ElfLayout)?;
-        let mut memory = Memory::default();
+        let avr = elf.header.machine == 83
+            && elf.header.class == crate::elf::Class::Elf32
+            && elf.header.endian == Endian::Little;
+        let bits = match elf.header.flags & 0x7f {
+            6 | 107 => 24,
+            _ => 16,
+        };
+        let placed = if avr {
+            avr_relocatable_sections(&elf, base, bits)
+        } else {
+            relocatable_sections(&elf, base)
+        }
+        .map_err(ImportError::ElfLayout)?;
+        let mut memory = if avr {
+            let mut memory =
+                Memory::with_default_space(AddressSpace::new(0, bits, 2).unwrap()).unwrap();
+            memory
+                .register_space(AddressSpace::new(1, 16, 1).unwrap())
+                .unwrap();
+            memory
+        } else {
+            Memory::default()
+        };
         for section in placed {
             let index = section.index;
             let name = match elf.section_name(index) {
                 Some(bytes) if !bytes.is_empty() => escaped_name(bytes),
                 _ => format!("section[{index}]"),
             };
+            if avr {
+                let id = if section.flags & 4 != 0 { 0 } else { 1 };
+                let space = memory.space(id).unwrap();
+                let address = space
+                    .from_byte_offset(section.address)
+                    .ok_or(ImportError::MappingOverflow("ELF section", index))?;
+                memory
+                    .map(
+                        address,
+                        section.size,
+                        section.data,
+                        name,
+                        Permissions {
+                            read: true,
+                            write: section.flags & 1 != 0,
+                            execute: section.flags & 4 != 0,
+                        },
+                        section.file_offset,
+                    )
+                    .map_err(|_| ImportError::MappingOverflow("ELF section", index))?;
+                continue;
+            }
             let range = AddressRange::from_start_len(section.address, section.size)
                 .ok_or(ImportError::MappingOverflow("ELF section", index))?;
             memory.blocks.push(MemoryBlock {
@@ -248,8 +485,8 @@ impl<'a> Program<'a> {
         let pe = Pe::parse(bytes).map_err(ImportError::Pe)?;
         let reader = Reader::new(bytes, Endian::Little);
         let mut memory = Memory::default();
-        if pe.header_size != 0 {
-            let size = u64::from(pe.header_size);
+        let size = pe.effective_header_size();
+        if size != 0 {
             let range = AddressRange::from_start_len(pe.image_base, size)
                 .ok_or(ImportError::PeHeaderOverflow)?;
             memory.blocks.push(MemoryBlock {
@@ -265,17 +502,20 @@ impl<'a> Program<'a> {
             });
         }
         for (index, section) in pe.sections.iter().enumerate() {
-            let len = u64::from(section.virtual_size.max(section.raw_size));
+            let layout = pe
+                .effective_section_layout(section)
+                .ok_or(ImportError::MappingOverflow("PE section", index))?;
+            let len = u64::from(layout.virtual_size);
             if len == 0 {
                 continue;
             }
             let range = pe
                 .image_base
-                .checked_add(u64::from(section.virtual_address))
+                .checked_add(u64::from(layout.virtual_address))
                 .and_then(|start| AddressRange::from_start_len(start, len))
                 .ok_or(ImportError::MappingOverflow("PE section", index))?;
-            let file_offset = u64::from(section.raw_offset);
-            let data = mapped_bytes(&reader, file_offset, u64::from(section.raw_size))?;
+            let file_offset = u64::from(layout.raw_offset);
+            let data = mapped_bytes(&reader, file_offset, u64::from(layout.raw_size))?;
             memory.blocks.push(MemoryBlock {
                 name: escaped_name(&section.name),
                 range,

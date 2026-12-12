@@ -29,20 +29,31 @@ hexadecimal with a `0x` prefix. Raw imports use the supplied base.
 Executable ELF images use `PT_LOAD` segments. Relocatable ELF objects use
 synthetic addresses for allocated sections in table order, aligned from
 `0x10000` by default. Use `--reloc-base` to change that starting address.
-The map uses original file bytes and zero-filled sections. Symbols and
-relocations retain their file values. Allocated TLS and compressed sections
+AVR relocatable objects place code and data in separate spaces: the default
+code space uses byte offsets and space 1 is data. For example, `read object.o
+1:0x100 2` reads data. The map uses original file bytes and zero-filled
+sections. Symbols and relocations retain their file values. Allocated TLS and compressed sections
 remain unsupported by the relocatable map.
 
 PE reports file and section alignment, directory RVAs, and file offsets for
 unambiguously backed ranges. The certificate directory stores a file offset
-directly. PE maps headers and sections at its preferred image base using
-declared offsets and sizes. Thin Mach-O maps segments and skips the page-zero
-guard. The library provides typed address-space primitives for future loaders.
-Current program maps still use one flat address space.
+directly. PE maps aligned headers and sections at its preferred image base;
+directory payloads require both declared and effective file-backed ranges. Zero
+alignment leaves values unchanged; overflowing section layouts and declared raw
+ranges outside the file are rejected, even where Ghidra may recover. PE base
+relocation types and HIGHADJ companions are available through `relocations`.
+Thin Mach-O maps segments and skips the page-zero guard.
 
 The source baseline is Ghidra 12.3 DEV, commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7`, mirrored under `ref/ghidra/`.
 See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+The opt-in [Ghidra comparison corpus](tests/parity/README.md) compares selected
+raw, ELF executable, PE, and thin Mach-O bytes, two ELF symbol addresses,
+and AVR relocatable code/data space addresses and bytes.
+Run `cargo build && python3 tests/parity/run.py --headless /path/to/analyzeHeadless`.
+The local initial comparison passed against Ghidra 12.1.2 DEV; it has not yet
+been run against the 12.3 DEV source baseline.
 
 ## Port plan
 
@@ -55,7 +66,7 @@ See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 | Projects, UI, and extensibility | `Framework/DB`, `Project`, `Docking`, and feature modules | Verify project persistence and migrations, repeatable headless analysis, interactive code navigation, and extension and scripting interfaces. Track each mirrored module until it has a parity test. |
 
 The headless import foundation is implemented. Loader parity is in progress.
-Remaining work includes Ghidra's PE alignment adjustments and directory
-payloads, architecture-specific ELF object placement, multiple spaces in the
-program memory model, and a pinned comparison corpus. SLEIGH, disassembly,
+Remaining work includes broader PE directory payloads and recovery behavior,
+more architecture-specific ELF object placement, and expanding the comparison
+corpus to additional metadata and formats. SLEIGH, disassembly,
 analysis, decompilation, persistence, and the desktop interface are open.

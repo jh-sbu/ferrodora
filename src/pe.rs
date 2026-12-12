@@ -22,6 +22,29 @@ pub struct Pe {
     pub section_alignment: u32,
     pub directories: Vec<DataDirectory>,
     pub sections: Vec<PeSection>,
+    structural_header_size: u64,
+    file_len: u64,
+}
+
+/// Effective section layout used for the loader's memory image.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PeSectionLayout {
+    pub virtual_address: u32,
+    pub virtual_size: u32,
+    pub raw_offset: u32,
+    pub raw_size: u32,
+}
+
+fn align_up(value: u32, alignment: u32) -> Option<u32> {
+    if alignment == 0 {
+        return Some(value);
+    }
+    let remainder = value % alignment;
+    if remainder == 0 {
+        Some(value)
+    } else {
+        value.checked_add(alignment - remainder)
+    }
 }
 
 /// An optional-header data directory. Its address is an RVA except for the
@@ -76,7 +99,135 @@ impl From<ReadError> for PeError {
     }
 }
 
+/// Failure to resolve or decode an optional directory. These errors do not
+/// prevent the PE headers from being inspected.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DirectoryError {
+    Unbacked,
+    Malformed(&'static str),
+}
+
+impl fmt::Display for DirectoryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unbacked => write!(f, "directory is not backed by an unambiguous file range"),
+            Self::Malformed(message) => write!(f, "malformed directory: {message}"),
+        }
+    }
+}
+impl Error for DirectoryError {}
+
+/// A logical base relocation entry. HIGHADJ (type 4) consumes the next raw
+/// word as a signed adjustment, rather than treating it as another entry.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BaseRelocation {
+    pub type_nibble: u8,
+    pub target_rva: u32,
+    pub highadj_adjustment: Option<i16>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BaseRelocationBlock {
+    pub page_rva: u32,
+    pub entries: Vec<BaseRelocation>,
+}
+
 impl Pe {
+    /// Returns the directory bytes, `None` for an absent directory, or an
+    /// error when its declared range is invalid or cannot be mapped. `bytes`
+    /// must be the same file used to parse this metadata.
+    pub fn directory_bytes<'a>(
+        &self,
+        bytes: &'a [u8],
+        index: usize,
+    ) -> Result<Option<&'a [u8]>, DirectoryError> {
+        let Some(directory) = self.directories.get(index) else {
+            return Ok(None);
+        };
+        if directory.address == 0 && directory.size == 0 {
+            return Ok(None);
+        }
+        if directory.address == 0 || directory.size == 0 {
+            return Err(DirectoryError::Malformed(
+                "address and size must both be nonzero",
+            ));
+        }
+        let offset = if directory.is_file_offset() {
+            u64::from(directory.address)
+        } else {
+            self.rva_to_file_offset(directory.address, directory.size)
+                .ok_or(DirectoryError::Unbacked)?
+        };
+        let end = offset
+            .checked_add(u64::from(directory.size))
+            .ok_or(DirectoryError::Unbacked)?;
+        let start = usize::try_from(offset).map_err(|_| DirectoryError::Unbacked)?;
+        let end = usize::try_from(end).map_err(|_| DirectoryError::Unbacked)?;
+        bytes
+            .get(start..end)
+            .map(Some)
+            .ok_or(DirectoryError::Unbacked)
+    }
+
+    /// Decodes the base relocation table (directory 5), retaining unknown
+    /// relocation types for inspection without applying any fixups.
+    pub fn base_relocations(
+        &self,
+        bytes: &[u8],
+    ) -> Result<Option<Vec<BaseRelocationBlock>>, DirectoryError> {
+        let Some(data) = self.directory_bytes(bytes, 5)? else {
+            return Ok(None);
+        };
+        let mut blocks = Vec::new();
+        let mut pos = 0usize;
+        while pos < data.len() {
+            let header =
+                data.get(pos..)
+                    .and_then(|b| b.get(..8))
+                    .ok_or(DirectoryError::Malformed(
+                        "truncated relocation block header",
+                    ))?;
+            let page_rva = u32::from_le_bytes(header[..4].try_into().unwrap());
+            let size = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
+            if size < 8 || !size.is_multiple_of(2) {
+                return Err(DirectoryError::Malformed("invalid relocation block size"));
+            }
+            let end = pos
+                .checked_add(size)
+                .ok_or(DirectoryError::Malformed("relocation block size overflow"))?;
+            let block = data
+                .get(pos..end)
+                .ok_or(DirectoryError::Malformed("truncated relocation block"))?;
+            let mut entries = Vec::new();
+            let mut cursor = 8;
+            while cursor < size {
+                let word = u16::from_le_bytes([block[cursor], block[cursor + 1]]);
+                cursor += 2;
+                let type_nibble = (word >> 12) as u8;
+                let target_rva = page_rva
+                    .checked_add(u32::from(word & 0xfff))
+                    .ok_or(DirectoryError::Malformed("relocation target RVA overflow"))?;
+                let highadj_adjustment = if type_nibble == 4 {
+                    if cursor == size {
+                        return Err(DirectoryError::Malformed("missing HIGHADJ companion"));
+                    }
+                    let adjustment = i16::from_le_bytes([block[cursor], block[cursor + 1]]);
+                    cursor += 2;
+                    Some(adjustment)
+                } else {
+                    None
+                };
+                entries.push(BaseRelocation {
+                    type_nibble,
+                    target_rva,
+                    highadj_adjustment,
+                });
+            }
+            blocks.push(BaseRelocationBlock { page_rva, entries });
+            pos = end;
+        }
+        Ok(Some(blocks))
+    }
     pub fn parse(bytes: &[u8]) -> Result<Self, PeError> {
         let r = Reader::new(bytes, Endian::Little);
         if r.bytes(0, 2)? != b"MZ" {
@@ -163,6 +314,51 @@ impl Pe {
             section_alignment,
             directories,
             sections,
+            structural_header_size: optional
+                + optional_size.max(match width {
+                    PeWidth::Pe32 => 224,
+                    PeWidth::Pe32Plus => 240,
+                })
+                + count * 40,
+            file_len: bytes.len() as u64,
+        })
+    }
+
+    /// Header mapping length, including the structural minimum and file alignment.
+    pub fn effective_header_size(&self) -> u64 {
+        let size = self.structural_header_size.max(u64::from(self.header_size));
+        let alignment = u64::from(self.file_alignment);
+        let aligned = if alignment == 0 || size % alignment == 0 {
+            size
+        } else {
+            size + alignment - size % alignment
+        };
+        aligned.min(self.file_len)
+    }
+
+    /// Computes aligned section placement and its file-backed prefix.
+    pub fn effective_section_layout(&self, section: &PeSection) -> Option<PeSectionLayout> {
+        let virtual_address = align_up(section.virtual_address, self.section_alignment)?;
+        let aligned_raw = align_up(section.raw_size, self.file_alignment)?;
+        let virtual_size = if section.virtual_size == 0 {
+            aligned_raw
+        } else {
+            align_up(section.virtual_size, self.section_alignment)?
+        };
+        if u64::from(virtual_address) + u64::from(virtual_size) > u64::from(u32::MAX) + 1 {
+            return None;
+        }
+        let available = self.file_len.saturating_sub(u64::from(section.raw_offset));
+        let raw_size = if section.raw_offset == 0 {
+            0
+        } else {
+            u64::from(aligned_raw.min(virtual_size)).min(available) as u32
+        };
+        Some(PeSectionLayout {
+            virtual_address,
+            virtual_size,
+            raw_offset: section.raw_offset,
+            raw_size,
         })
     }
 
@@ -180,19 +376,20 @@ impl Pe {
         }
         let mut result = None;
         let mut overlaps = 0;
-        if start < u64::from(self.header_size) {
+        if start < self.effective_header_size() {
             overlaps += 1;
             if end <= u64::from(self.header_size) {
                 result = Some(start);
             }
         }
         for section in &self.sections {
-            let base = u64::from(section.virtual_address);
-            let virtual_end = base + u64::from(section.virtual_size.max(section.raw_size));
-            if start < virtual_end && end > base {
+            let layout = self.effective_section_layout(section)?;
+            let base = u64::from(layout.virtual_address);
+            let virtual_end = base + u64::from(layout.virtual_size);
+            if virtual_end > base && start < virtual_end && end > base {
                 overlaps += 1;
-                if start >= base && end <= base + u64::from(section.raw_size) {
-                    result = Some(u64::from(section.raw_offset) + start - base);
+                if start >= base && end <= base + u64::from(layout.raw_size.min(section.raw_size)) {
+                    result = Some(u64::from(layout.raw_offset) + start - base);
                 }
             }
         }

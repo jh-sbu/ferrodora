@@ -1,6 +1,7 @@
 use ferrodora::elf::Elf;
 use ferrodora::elf_relocation::{elf_relocations, elf_relr_offsets};
 use ferrodora::macho_universal::{Universal, is_universal};
+use ferrodora::pe::Pe;
 use ferrodora::program::{Format, Program};
 use ferrodora::symbol::elf_symbols;
 use std::error::Error;
@@ -15,11 +16,15 @@ const USAGE: &str = "Usage
   ferrodora relocations FILE
 
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
-Read outputs up to 1 MiB as hexadecimal.";
+Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
 const MAX_READ: usize = 1024 * 1024;
 
 fn number(value: &OsString) -> Result<u64, Box<dyn Error>> {
     let value = value.to_str().ok_or("number is not valid UTF-8")?;
+    parse_number(value)
+}
+
+fn parse_number(value: &str) -> Result<u64, Box<dyn Error>> {
     let parsed = match value
         .strip_prefix("0x")
         .or_else(|| value.strip_prefix("0X"))
@@ -132,6 +137,23 @@ fn info(out: &mut impl Write, program: &Program<'_>) -> io::Result<()> {
             )?;
         }
     }
+    if !program.memory.typed_blocks().is_empty() {
+        writeln!(out, "Additional address spaces")?;
+        for block in program.memory.typed_blocks() {
+            let space = program.memory.space(block.start.space_id()).unwrap();
+            let start = block.start.word_offset() as u128 * space.unit_bytes() as u128;
+            writeln!(
+                out,
+                "  {}:{start:#x}–{:#x} {} {} offset={:#x} file_size={:#x}",
+                space.id(),
+                start + block.byte_len as u128 - 1,
+                block.permissions,
+                block.name,
+                block.file_offset,
+                block.file_size()
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -187,6 +209,24 @@ fn print_relocations(out: &mut impl Write, elf: &Elf<'_>) -> Result<(), Box<dyn 
     Ok(())
 }
 
+fn print_pe_relocations(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    let pe = Pe::parse(bytes)?;
+    for block in pe.base_relocations(bytes)?.unwrap_or_default() {
+        for entry in block.entries {
+            write!(
+                out,
+                "{:#010x} type={:#x}",
+                entry.target_rva, entry.type_nibble
+            )?;
+            if let Some(adjustment) = entry.highadj_adjustment {
+                write!(out, " highadj={adjustment}")?;
+            }
+            writeln!(out)?;
+        }
+    }
+    Ok(())
+}
+
 enum Input {
     Auto,
     Raw(u64),
@@ -217,12 +257,20 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (path, read) = match (command, args) {
         ("info" | "symbols" | "relocations", [path]) => (path, None),
         ("read", [path, address, len]) => {
-            let address = number(address)?;
+            let address_str = address.to_str().ok_or("address is not valid UTF-8")?;
+            let (space, address) = if let Some((space, offset)) = address_str.split_once(':') {
+                (
+                    u32::try_from(parse_number(space)?).map_err(|_| "space ID is too large")?,
+                    parse_number(offset)?,
+                )
+            } else {
+                (0, number(address)?)
+            };
             let len = number(len)?;
             if len > MAX_READ as u64 {
                 return Err("read length exceeds 1 MiB".into());
             }
-            (path, Some((address, len as usize)))
+            (path, Some((space, address, len as usize)))
         }
         _ => return Err(USAGE.into()),
     };
@@ -230,6 +278,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         .map_err(|err| format!("{}: {err}", std::path::Path::new(path).display()))?;
     match command {
         "symbols" => return print_symbols(out, &Elf::parse(&bytes)?),
+        "relocations" if bytes.starts_with(b"MZ") => return print_pe_relocations(out, &bytes),
         "relocations" => return print_relocations(out, &Elf::parse(&bytes)?),
         _ => {}
     }
@@ -257,8 +306,16 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         }
         Input::Auto => Program::from_bytes(&bytes)?,
     };
-    if let Some((address, len)) = read {
-        for (row, chunk) in program.memory.read(address, len)?.chunks(16).enumerate() {
+    if let Some((space, address, len)) = read {
+        for (row, chunk) in program
+            .memory
+            .read_in_space(space, address, len)?
+            .chunks(16)
+            .enumerate()
+        {
+            if space != 0 {
+                write!(out, "{space}:")?;
+            }
             write!(out, "{:#018x}", address + (row * 16) as u64)?;
             for byte in chunk {
                 write!(out, " {byte:02x}")?;

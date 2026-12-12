@@ -17,6 +17,7 @@ pub struct ElfHeader {
     pub file_type: u16,
     pub machine: u16,
     pub entry: u64,
+    pub flags: u32,
 }
 #[derive(Debug)]
 pub struct ProgramHeader {
@@ -261,6 +262,12 @@ impl<'a> Elf<'a> {
                 file_type: r.u16(16).map_err(read)?,
                 machine: r.u16(18).map_err(read)?,
                 entry: entry.map_err(read)?,
+                flags: r
+                    .u32(match class {
+                        Class::Elf32 => 36,
+                        Class::Elf64 => 48,
+                    })
+                    .map_err(read)?,
             },
             program_headers,
             sections,

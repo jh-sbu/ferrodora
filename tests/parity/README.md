@@ -1,0 +1,30 @@
+# Headless loader comparison corpus
+
+This is an opt-in integration comparison, separate from `cargo test`. It imports the same pinned fixtures into Ghidra without analysis and Ferrodora, then compares independently exported facts. A mismatch or failed import/export makes the runner exit nonzero; no Ferrodora output is treated as a Ghidra golden file.
+
+Requirements: Python 3, Java and a Ghidra installation with `support/analyzeHeadless`, and Rust/Cargo. Run from the repository root:
+
+```sh
+cargo build
+python3 tests/parity/run.py --headless /opt/ghidra/support/analyzeHeadless
+```
+
+`GHIDRA_HEADLESS` supplies the default launcher path; `--headless` overrides it. `--ferrodora PATH` selects a different built binary. The runner prints the selected installation's application version, release and build date. Projects, settings and caches are isolated in a temporary directory. It verifies the committed fixture SHA-256 hashes before importing.
+
+The repository's upstream source reference is Ghidra 12.3 DEV commit `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7`; a comparison is authoritative for that baseline only when the selected Ghidra build corresponds to it. The locally available installation used for the initial run reports **12.1.2 DEV**, build date 2026-Jun-29, and is not that reference build. The launcher properties do not establish a source commit.
+
+## Scope and limitations
+
+| Fixture | Explicit compared facts |
+| --- | --- |
+| `avr.o` | AVR ELF relocatable `.text`, aligned `.text.second`, `.data`, and `.bss` address spaces, byte offsets and sizes; first two bytes of initialized sections |
+| `sample.raw` | Six mapped bytes at base `0x1000`, using Ghidra's raw binary loader and x86-64 language |
+| `sample.elf` | Bytes at `.text` and `.data` addresses; addresses of `_start` and `payload` global symbols |
+| `sample.pe` | Four bytes in an aligned PE32 `.text` section |
+| `sample.macho` | Four bytes in a thin Mach-O x86-64 `__TEXT,__text` section |
+
+The AVR ELF32 relocatable object was assembled from `avr.s` using `clang --target=avr -mmcu=atmega103 -c`; its committed hash pins the result. Ghidra is imported as `avr8:LE:16:default` with image base `8000` (word units) and data image base `100` (byte units). The runner compares Ghidra byte offsets with Ferrodora byte offsets, normalizing its default code space and space 1 to Ghidra `code` and `mem`, respectively. Ghidra 12.1.2 logs a conflict with its predefined `mem` block but maps the imported data section.
+
+The ELF executable is x86-64 little-endian with fixed addresses. Fixture hashes are embedded in `run.py`; `sample.s` and `sample.ld` document the executable's construction. The committed binary itself is authoritative, since assembler/linker versions may produce different files. To regenerate intentionally, run `as --64 -o /tmp/sample.o tests/parity/fixtures/sample.s` and `ld --build-id=none -T tests/parity/fixtures/sample.ld -o tests/parity/fixtures/sample.elf /tmp/sample.o`, then review the binary and update its hash. The PE and Mach-O binaries are generated deterministically by `python3 tests/parity/fixtures/generate.py`.
+
+Only the listed facts are compared. Section and segment boundaries, permissions, zero-fill, relocation records and effects, other ET_REL architectures and placement, PE directories and alignment edge cases, and universal Mach-O are not yet covered. In particular, matching these few bytes and symbols does not establish general loader parity. No discrepancies appeared in these selected facts in the initial local 12.1.2 DEV run.

@@ -32,6 +32,26 @@ pub fn relocatable_sections<'a>(
     elf: &Elf<'a>,
     base: u64,
 ) -> Result<Vec<PlacedSection<'a>>, LayoutError> {
+    place_sections(elf, base, None)
+}
+
+/// Place AVR code and data independently. Data begins at byte offset 0x100.
+pub(crate) fn avr_relocatable_sections<'a>(
+    elf: &Elf<'a>,
+    base: u64,
+    code_bits: u8,
+) -> Result<Vec<PlacedSection<'a>>, LayoutError> {
+    if !matches!(code_bits, 16 | 24) {
+        return Err(LayoutError("invalid AVR code width"));
+    }
+    place_sections(elf, base, Some(code_bits))
+}
+
+fn place_sections<'a>(
+    elf: &Elf<'a>,
+    base: u64,
+    avr: Option<u8>,
+) -> Result<Vec<PlacedSection<'a>>, LayoutError> {
     if elf.header.file_type != ET_REL {
         return Err(LayoutError("ELF is not relocatable"));
     }
@@ -39,14 +59,17 @@ pub fn relocatable_sections<'a>(
         Class::Elf32 => u32::MAX as u64,
         Class::Elf64 => u64::MAX,
     };
-    if base > limit {
-        return Err(LayoutError("base exceeds ELF address width"));
+    if base > limit || avr.is_some_and(|bits| base >= (1u64 << (bits + 1))) {
+        return Err(LayoutError("base exceeds address width"));
     }
-    let mut next = Some(base);
+    let mut next = [Some(base), Some(0x100)];
     let mut result = Vec::new();
     for (index, section) in elf.sections.iter().enumerate() {
         if section.flags & 2 == 0 || section.size == 0 {
             continue;
+        }
+        if avr.is_some() && section.address != 0 {
+            return Err(LayoutError("fixed AVR section addresses are unsupported"));
         }
         if section.flags & (0x400 | 0x800) != 0 {
             return Err(LayoutError(
@@ -56,11 +79,17 @@ pub fn relocatable_sections<'a>(
         if section.section_type == 0 {
             return Err(LayoutError("allocated null section is unsupported"));
         }
-        let alignment = section.alignment.max(1);
+        let mut alignment = section.alignment.max(1);
         if !alignment.is_power_of_two() {
             return Err(LayoutError("invalid section alignment"));
         }
-        let cursor = next.ok_or(LayoutError("section address overflow"))?;
+        let space = usize::from(avr.is_some() && section.flags & 4 == 0);
+        if avr.is_some() && space == 0 {
+            alignment = alignment
+                .checked_mul(2)
+                .ok_or(LayoutError("invalid section alignment"))?;
+        }
+        let cursor = next[space].ok_or(LayoutError("section address overflow"))?;
         let padding = cursor.wrapping_neg() & (alignment - 1);
         let address = cursor
             .checked_add(padding)
@@ -68,10 +97,15 @@ pub fn relocatable_sections<'a>(
         let last = address
             .checked_add(section.size - 1)
             .ok_or(LayoutError("section address overflow"))?;
-        if last > limit {
-            return Err(LayoutError("section exceeds ELF address width"));
+        let space_limit = match avr {
+            Some(bits) if space == 0 => (1u64 << (bits + 1)) - 1,
+            Some(_) => 0xffff,
+            None => limit,
+        };
+        if last > space_limit {
+            return Err(LayoutError("section exceeds address width"));
         }
-        next = last.checked_add(1);
+        next[space] = last.checked_add(1);
         let data = if section.section_type == 8 {
             &[][..]
         } else {
@@ -158,6 +192,21 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn avr_code_alignment_is_in_words() {
+        let bytes = object(false, false);
+        let mut elf = Elf::parse(&bytes).unwrap();
+        elf.sections[1].address = 0;
+        elf.sections[1].alignment = 4;
+        elf.sections[2].flags = 6;
+        elf.sections[2].alignment = 4;
+        let placed = avr_relocatable_sections(&elf, 0x10000, 16).unwrap();
+        assert_eq!(placed[0].address, 0x10000);
+        assert_eq!(placed[1].address, 0x10008);
+        assert!(avr_relocatable_sections(&elf, 0x20000, 16).is_err());
+        assert!(avr_relocatable_sections(&elf, 0, 64).is_err());
+    }
+
     #[test]
     fn rejects_bad_layouts_and_checks_width() {
         let b = object(false, false);

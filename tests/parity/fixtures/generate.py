@@ -1,0 +1,30 @@
+"""Generate the small PE and Mach-O fixtures (Python 3, no dependencies)."""
+from pathlib import Path
+import struct
+P = Path(__file__).resolve().parent
+
+def put(b, offset, fmt, value):
+    struct.pack_into('<' + fmt, b, offset, value)
+
+b = bytearray(0x400)
+b[:2] = b'MZ'
+put(b, 0x3c, 'I', 0x80)
+b[0x80:0x84] = b'PE\0\0'
+for offset, fmt, value in [(0x84,'H',0x14c),(0x86,'H',1),(0x94,'H',0xe0),(0x96,'H',0x102),(0x98,'H',0x10b),(0xa8,'I',0x1000),(0xb4,'I',0x400000),(0xb8,'I',0x1000),(0xbc,'I',0x200),(0xd0,'I',0x2000),(0xd4,'I',0x200),(0xdc,'H',3),(0xf4,'I',16)]:
+    put(b, offset, fmt, value)
+s = 0x178
+b[s:s+8] = b'.text\0\0\0'
+for offset, value in [(8,4),(12,0x1000),(16,0x200),(20,0x200),(36,0x60000020)]:
+    put(b, s+offset, 'I', value)
+b[0x200:0x204] = b'\x90\xc3\xde\xad'
+(P/'sample.pe').write_bytes(b)
+
+b = bytearray(0x104)
+b[:4] = b'\xcf\xfa\xed\xfe'
+for offset, fmt, value in [(4,'I',0x1000007),(8,'I',3),(12,'I',2),(16,'I',1),(20,'I',152),(32,'I',0x19),(36,'I',152),(56,'Q',0x2000),(64,'Q',4),(72,'Q',0x100),(80,'Q',4),(88,'I',7),(92,'I',5),(96,'I',1),(136,'Q',0x2000),(144,'Q',4),(152,'I',0x100),(168,'I',0x80000400)]:
+    put(b, offset, fmt, value)
+b[40:46] = b'__TEXT'
+b[104:110] = b'__text'
+b[120:126] = b'__TEXT'
+b[0x100:0x104] = b'\x90\xc3\xde\xad'
+(P/'sample.macho').write_bytes(b)
