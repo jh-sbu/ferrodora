@@ -18,7 +18,25 @@ pub struct Pe {
     pub image_base: u64,
     pub entry_rva: u32,
     pub header_size: u32,
+    pub file_alignment: u32,
+    pub section_alignment: u32,
+    pub directories: Vec<DataDirectory>,
     pub sections: Vec<PeSection>,
+}
+
+/// An optional-header data directory. Its address is an RVA except for the
+/// certificate table (index 4), whose address is a file offset.
+#[derive(Debug, Eq, PartialEq)]
+pub struct DataDirectory {
+    pub index: usize,
+    pub address: u32,
+    pub size: u32,
+}
+
+impl DataDirectory {
+    pub fn is_file_offset(&self) -> bool {
+        self.index == 4
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -87,6 +105,30 @@ impl Pe {
             PeWidth::Pe32Plus => opt.u64(24)?,
         };
         let header_size = opt.u32(60)?;
+        let section_alignment = opt.u32(32)?;
+        let file_alignment = opt.u32(36)?;
+        let count_offset = match width {
+            PeWidth::Pe32 => 92,
+            PeWidth::Pe32Plus => 108,
+        };
+        let directory_count = if optional_size <= count_offset {
+            0
+        } else {
+            u64::from(opt.u32(count_offset)?)
+        };
+        let directory_offset = count_offset + 4;
+        if directory_count > optional_size.saturating_sub(directory_offset) / 8 {
+            return Err(PeError::Invalid("data directories exceed optional header"));
+        }
+        let mut directories = Vec::with_capacity(directory_count as usize);
+        for index in 0..directory_count {
+            let pos = directory_offset + index * 8;
+            directories.push(DataDirectory {
+                index: index as usize,
+                address: opt.u32(pos)?,
+                size: opt.u32(pos + 4)?,
+            });
+        }
         r.bytes(0, u64::from(header_size))?;
         let section_table = optional + optional_size;
         r.bytes(section_table, count * 40)?;
@@ -117,8 +159,44 @@ impl Pe {
             image_base,
             entry_rva,
             header_size,
+            file_alignment,
+            section_alignment,
+            directories,
             sections,
         })
+    }
+
+    /// Maps a nonempty RVA range wholly contained in the headers or a section's
+    /// raw data. Overlapping virtual regions and ranges crossing regions are
+    /// rejected. Certificate directory addresses are already file offsets.
+    pub fn rva_to_file_offset(&self, rva: u32, len: u32) -> Option<u64> {
+        if len == 0 {
+            return None;
+        }
+        let start = u64::from(rva);
+        let end = start.checked_add(u64::from(len))?;
+        if end > u64::from(u32::MAX) + 1 {
+            return None;
+        }
+        let mut result = None;
+        let mut overlaps = 0;
+        if start < u64::from(self.header_size) {
+            overlaps += 1;
+            if end <= u64::from(self.header_size) {
+                result = Some(start);
+            }
+        }
+        for section in &self.sections {
+            let base = u64::from(section.virtual_address);
+            let virtual_end = base + u64::from(section.virtual_size.max(section.raw_size));
+            if start < virtual_end && end > base {
+                overlaps += 1;
+                if start >= base && end <= base + u64::from(section.raw_size) {
+                    result = Some(u64::from(section.raw_offset) + start - base);
+                }
+            }
+        }
+        if overlaps == 1 { result } else { None }
     }
 }
 
@@ -196,5 +274,65 @@ mod tests {
         let mut b = fixture(false);
         put16(&mut b, 0x98, 0);
         assert!(Pe::parse(&b).is_err());
+    }
+
+    #[test]
+    fn parses_directories_for_both_widths_and_checks_bounds() {
+        for plus in [false, true] {
+            let mut b = fixture(plus);
+            b.copy_within(0x108..0x130, 0x148);
+            b[0x108..0x148].fill(0);
+            put16(&mut b, 0x94, 0xb0);
+            put32(&mut b, 0xb8, 0x1000);
+            put32(&mut b, 0xbc, 0x200);
+            let count = if plus { 0x104 } else { 0xf4 };
+            put32(&mut b, count, 5);
+            put32(&mut b, count + 4, 0x1010);
+            put32(&mut b, count + 8, 7);
+            put32(&mut b, count + 4 + 4 * 8, 0x210);
+            put32(&mut b, count + 8 + 4 * 8, 8);
+            let pe = Pe::parse(&b).unwrap();
+            assert_eq!((pe.section_alignment, pe.file_alignment), (0x1000, 0x200));
+            assert_eq!(
+                (pe.directories[0].address, pe.directories[0].size),
+                (0x1010, 7)
+            );
+            assert!(!pe.directories[0].is_file_offset());
+            assert!(pe.directories[4].is_file_offset());
+            assert_eq!(
+                (pe.directories[4].address, pe.directories[4].size),
+                (0x210, 8)
+            );
+            put32(&mut b, count, 100);
+            assert!(Pe::parse(&b).is_err());
+        }
+        // A short PE32+ optional header can omit NumberOfRvaAndSizes.
+        let mut b = fixture(true);
+        b.copy_within(0x108..0x130, 0x104);
+        put16(&mut b, 0x94, 0x6c);
+        assert!(Pe::parse(&b).unwrap().directories.is_empty());
+    }
+
+    #[test]
+    fn maps_only_unambiguous_file_backed_ranges() {
+        let mut b = fixture(false);
+        put32(&mut b, 0xd4, 0x200);
+        let mut pe = Pe::parse(&b).unwrap();
+        assert_eq!(pe.rva_to_file_offset(0x20, 4), Some(0x20));
+        assert_eq!(pe.rva_to_file_offset(0x1005, 4), Some(0x205));
+        assert_eq!(pe.rva_to_file_offset(0x101f, 2), None);
+        assert_eq!(pe.rva_to_file_offset(0x1000, 0), None);
+        assert_eq!(pe.rva_to_file_offset(u32::MAX, 2), None);
+        pe.sections[0].virtual_size = 0x40;
+        assert_eq!(pe.rva_to_file_offset(0x1020, 1), None);
+        pe.sections.push(PeSection {
+            name: [0; 8],
+            virtual_address: 0x1008,
+            virtual_size: 8,
+            raw_offset: 0x200,
+            raw_size: 8,
+            characteristics: 0,
+        });
+        assert_eq!(pe.rva_to_file_offset(0x1004, 8), None);
     }
 }

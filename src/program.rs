@@ -4,11 +4,15 @@
 use crate::address::AddressRange;
 use crate::binary::{Endian, Reader};
 use crate::elf::{Elf, ElfError};
+use crate::elf_layout::{ET_REL, LayoutError, relocatable_sections};
 use crate::macho::{MachError, MachO};
+use crate::macho_universal::{Universal, is_universal};
 use crate::pe::{Pe, PeError};
 use std::fmt;
 
 const PT_LOAD: u32 = 1;
+/// Starting address for allocated sections in a relocatable ELF object.
+pub const DEFAULT_RELOCATABLE_BASE: u64 = 0x1_0000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Permissions {
@@ -149,6 +153,9 @@ impl<'a> Program<'a> {
         if bytes.starts_with(b"MZ") {
             return Self::from_pe(bytes);
         }
+        if is_universal(bytes) {
+            return Err(ImportError::UniversalRequiresSlice);
+        }
         match bytes.get(..4) {
             Some([0xce | 0xcf, 0xfa, 0xed, 0xfe] | [0xfe, 0xed, 0xfa, 0xce | 0xcf]) => {
                 Self::from_macho(bytes)
@@ -157,9 +164,12 @@ impl<'a> Program<'a> {
         }
     }
 
-    /// Imports ELF metadata and maps file-backed and zero-filled PT_LOAD bytes.
+    /// Imports ELF metadata and maps PT_LOAD segments or allocated object sections.
     pub fn from_elf(bytes: &'a [u8]) -> Result<Self, ImportError> {
         let elf = Elf::parse(bytes).map_err(ImportError::Elf)?;
+        if elf.header.file_type == ET_REL {
+            return Self::from_relocatable_elf(elf, DEFAULT_RELOCATABLE_BASE);
+        }
         let mut memory = Memory::default();
         // Segment payload is uninterpreted bytes. Endianness matters only for metadata.
         let reader = Reader::new(bytes, Endian::Little);
@@ -188,6 +198,42 @@ impl<'a> Program<'a> {
                 permissions: Permissions::from_flags(segment.flags, 4, 2, 1),
                 file_offset: segment.offset,
                 data,
+            });
+        }
+        memory.blocks.sort_by_key(|block| block.range.start());
+        Ok(Self {
+            format: Format::Elf(elf),
+            memory,
+        })
+    }
+
+    /// Imports a relocatable ELF object at an explicit synthetic base address.
+    pub fn from_elf_at(bytes: &'a [u8], base: u64) -> Result<Self, ImportError> {
+        let elf = Elf::parse(bytes).map_err(ImportError::Elf)?;
+        Self::from_relocatable_elf(elf, base)
+    }
+
+    fn from_relocatable_elf(elf: Elf<'a>, base: u64) -> Result<Self, ImportError> {
+        let placed = relocatable_sections(&elf, base).map_err(ImportError::ElfLayout)?;
+        let mut memory = Memory::default();
+        for section in placed {
+            let index = section.index;
+            let name = match elf.section_name(index) {
+                Some(bytes) if !bytes.is_empty() => escaped_name(bytes),
+                _ => format!("section[{index}]"),
+            };
+            let range = AddressRange::from_start_len(section.address, section.size)
+                .ok_or(ImportError::MappingOverflow("ELF section", index))?;
+            memory.blocks.push(MemoryBlock {
+                name,
+                range,
+                permissions: Permissions {
+                    read: true,
+                    write: section.flags & 1 != 0,
+                    execute: section.flags & 4 != 0,
+                },
+                file_offset: section.file_offset,
+                data: section.data,
             });
         }
         memory.blocks.sort_by_key(|block| block.range.start());
@@ -284,6 +330,20 @@ impl<'a> Program<'a> {
         })
     }
 
+    /// Imports a selected universal Mach-O slice. File offsets are slice-relative.
+    pub fn from_macho_slice(container: &Universal<'a>, index: usize) -> Result<Self, ImportError> {
+        let bytes = container
+            .slice(index)
+            .ok_or(ImportError::MachSlice(index))?;
+        let program = Self::from_macho(bytes)?;
+        if let Format::MachO(image) = &program.format
+            && image.cpu_type != container.arches[index].cpu_type
+        {
+            return Err(ImportError::MachSliceCpu(index));
+        }
+        Ok(program)
+    }
+
     /// Maps a raw byte slice at the supplied base address.
     pub fn from_raw(bytes: &'a [u8], base: u64) -> Result<Self, ImportError> {
         let mut memory = Memory::default();
@@ -329,12 +389,16 @@ fn escaped_name(bytes: &[u8]) -> String {
 #[derive(Debug)]
 pub enum ImportError {
     Elf(ElfError),
+    ElfLayout(LayoutError),
     Pe(PeError),
     MachO(MachError),
     Read(crate::binary::ReadError),
     Segment { index: usize, reason: &'static str },
     MappingOverflow(&'static str, usize),
     MachSegmentSize(usize),
+    MachSlice(usize),
+    MachSliceCpu(usize),
+    UniversalRequiresSlice,
     PeHeaderOverflow,
     RawAddressOverflow,
     UnknownFormat,
@@ -344,6 +408,7 @@ impl fmt::Display for ImportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Elf(err) => err.fmt(f),
+            Self::ElfLayout(err) => err.fmt(f),
             Self::Pe(err) => err.fmt(f),
             Self::MachO(err) => write!(f, "invalid Mach-O: {err}"),
             Self::Read(err) => err.fmt(f),
@@ -358,6 +423,18 @@ impl fmt::Display for ImportError {
                 )
             }
             Self::PeHeaderOverflow => f.write_str("PE headers exceed the 64-bit address space"),
+            Self::MachSlice(index) => {
+                write!(f, "universal Mach-O slice index {index} is out of range")
+            }
+            Self::MachSliceCpu(index) => {
+                write!(
+                    f,
+                    "universal Mach-O slice {index} CPU type differs from its index entry"
+                )
+            }
+            Self::UniversalRequiresSlice => {
+                f.write_str("select a slice from the universal Mach-O container")
+            }
             Self::RawAddressOverflow => f.write_str("raw mapping exceeds the 64-bit address space"),
             Self::UnknownFormat => f.write_str(
                 "unrecognized format (expected ELF, PE, or thin Mach-O; use --raw for raw bytes)",
@@ -370,6 +447,7 @@ impl std::error::Error for ImportError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Elf(err) => Some(err),
+            Self::ElfLayout(err) => Some(err),
             Self::Pe(err) => Some(err),
             Self::MachO(err) => Some(err),
             Self::Read(err) => Some(err),

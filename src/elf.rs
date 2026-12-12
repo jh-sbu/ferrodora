@@ -37,6 +37,7 @@ pub struct SectionHeader {
     pub name_offset: u32,
     pub link: u32,
     pub info: u32,
+    pub alignment: u64,
     pub entry_size: u64,
 }
 #[derive(Debug)]
@@ -221,6 +222,10 @@ impl<'a> Elf<'a> {
                 Class::Elf32 => u64::from(r.u32(p + 36).map_err(read)?),
                 Class::Elf64 => r.u64(p + 56).map_err(read)?,
             };
+            let alignment = match class {
+                Class::Elf32 => u64::from(r.u32(p + 32).map_err(read)?),
+                Class::Elf64 => r.u64(p + 48).map_err(read)?,
+            };
             sections.push(SectionHeader {
                 section_type,
                 flags,
@@ -230,6 +235,7 @@ impl<'a> Elf<'a> {
                 name_offset,
                 link,
                 info,
+                alignment,
                 entry_size,
             });
         }

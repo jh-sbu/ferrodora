@@ -1,5 +1,6 @@
 use ferrodora::elf::Elf;
 use ferrodora::elf_relocation::{elf_relocations, elf_relr_offsets};
+use ferrodora::macho_universal::{Universal, is_universal};
 use ferrodora::program::{Format, Program};
 use ferrodora::symbol::elf_symbols;
 use std::error::Error;
@@ -8,12 +9,12 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage
-  ferrodora info [--raw BASE] FILE
-  ferrodora read [--raw BASE] FILE ADDRESS LENGTH
+  ferrodora info [--raw BASE | --reloc-base BASE | --slice INDEX] FILE
+  ferrodora read [--raw BASE | --reloc-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
 
-Numbers accept decimal and 0x-prefixed hexadecimal.
+Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal.";
 const MAX_READ: usize = 1024 * 1024;
 
@@ -68,8 +69,13 @@ fn info(out: &mut impl Write, program: &Program<'_>) -> io::Result<()> {
         Format::Pe(pe) => {
             writeln!(
                 out,
-                "PE {:?} machine={:#x} image_base={:#x} entry_rva={:#x}",
-                pe.width, pe.machine, pe.image_base, pe.entry_rva
+                "PE {:?} machine={:#x} image_base={:#x} entry_rva={:#x} section_alignment={:#x} file_alignment={:#x}",
+                pe.width,
+                pe.machine,
+                pe.image_base,
+                pe.entry_rva,
+                pe.section_alignment,
+                pe.file_alignment
             )?;
             for section in &pe.sections {
                 writeln!(
@@ -81,6 +87,27 @@ fn info(out: &mut impl Write, program: &Program<'_>) -> io::Result<()> {
                     section.raw_offset,
                     section.raw_size
                 )?;
+            }
+            if pe.directories.iter().any(|entry| entry.size != 0) {
+                writeln!(out, "Data directories")?;
+                for entry in pe.directories.iter().filter(|entry| entry.size != 0) {
+                    let label = if entry.is_file_offset() {
+                        "offset"
+                    } else {
+                        "rva"
+                    };
+                    write!(
+                        out,
+                        "  [{}] {label}={:#x} size={:#x}",
+                        entry.index, entry.address, entry.size
+                    )?;
+                    if !entry.is_file_offset()
+                        && let Some(offset) = pe.rva_to_file_offset(entry.address, entry.size)
+                    {
+                        write!(out, " offset={offset:#x}")?;
+                    }
+                    writeln!(out)?;
+                }
             }
         }
         Format::MachO(image) => writeln!(
@@ -104,6 +131,18 @@ fn info(out: &mut impl Write, program: &Program<'_>) -> io::Result<()> {
                 block.file_size()
             )?;
         }
+    }
+    Ok(())
+}
+
+fn universal_info(out: &mut impl Write, universal: &Universal<'_>) -> io::Result<()> {
+    writeln!(out, "Universal Mach-O")?;
+    for (index, arch) in universal.arches.iter().enumerate() {
+        writeln!(
+            out,
+            "  [{index}] cpu={:#x} subtype={:#x} offset={:#x} size={:#x} align=2^{}",
+            arch.cpu_type, arch.cpu_subtype, arch.offset, arch.size, arch.alignment
+        )?;
     }
     Ok(())
 }
@@ -148,6 +187,13 @@ fn print_relocations(out: &mut impl Write, elf: &Elf<'_>) -> Result<(), Box<dyn 
     Ok(())
 }
 
+enum Input {
+    Auto,
+    Raw(u64),
+    Relocatable(u64),
+    Slice(usize),
+}
+
 fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (command, args) = args.split_first().ok_or(USAGE)?;
     let command = command.to_str().ok_or(USAGE)?;
@@ -155,11 +201,18 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         writeln!(out, "{USAGE}")?;
         return Ok(());
     }
-    let (base, args) = match args {
-        [flag, base, rest @ ..] if flag == "--raw" && matches!(command, "info" | "read") => {
-            (Some(number(base)?), rest)
-        }
-        _ => (None, args),
+    let (input, args) = match args {
+        [flag, value, rest @ ..] if matches!(command, "info" | "read") => match flag.to_str() {
+            Some("--raw") => (Input::Raw(number(value)?), rest),
+            Some("--reloc-base") => (Input::Relocatable(number(value)?), rest),
+            Some("--slice") => {
+                let index =
+                    usize::try_from(number(value)?).map_err(|_| "slice index is too large")?;
+                (Input::Slice(index), rest)
+            }
+            _ => (Input::Auto, args),
+        },
+        _ => (Input::Auto, args),
     };
     let (path, read) = match (command, args) {
         ("info" | "symbols" | "relocations", [path]) => (path, None),
@@ -180,9 +233,29 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         "relocations" => return print_relocations(out, &Elf::parse(&bytes)?),
         _ => {}
     }
-    let program = match base {
-        Some(base) => Program::from_raw(&bytes, base)?,
-        None => Program::from_bytes(&bytes)?,
+    let program = match input {
+        Input::Raw(base) => Program::from_raw(&bytes, base)?,
+        Input::Relocatable(base) => Program::from_elf_at(&bytes, base)?,
+        Input::Slice(index) => {
+            let universal = Universal::parse(&bytes)?;
+            let program = Program::from_macho_slice(&universal, index)?;
+            if read.is_none() {
+                writeln!(
+                    out,
+                    "Universal Mach-O slice [{index}] at container offset {:#x} (mapped file offsets are slice-relative)",
+                    universal.arches[index].offset
+                )?;
+            }
+            program
+        }
+        Input::Auto if is_universal(&bytes) => {
+            let universal = Universal::parse(&bytes)?;
+            if read.is_some() {
+                return Err("read requires --slice INDEX for universal Mach-O".into());
+            }
+            return Ok(universal_info(out, &universal)?);
+        }
+        Input::Auto => Program::from_bytes(&bytes)?,
     };
     if let Some((address, len)) = read {
         for (row, chunk) in program.memory.read(address, len)?.chunks(16).enumerate() {

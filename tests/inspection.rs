@@ -127,16 +127,24 @@ fn pe() -> Vec<u8> {
     b[0x80..0x84].copy_from_slice(b"PE\0\0");
     put16(&mut b, 0x84, 0x14c);
     put16(&mut b, 0x86, 1);
-    put16(&mut b, 0x94, 0x70);
+    put16(&mut b, 0x94, 0xe0);
     put16(&mut b, 0x98, 0x10b);
     put32(&mut b, 0xb4, 0x400000);
+    put32(&mut b, 0xb8, 0x1000);
+    put32(&mut b, 0xbc, 0x200);
     put32(&mut b, 0xd4, 0x200);
-    b[0x108..0x110].copy_from_slice(b".text\0\0\0");
-    put32(&mut b, 0x110, 4);
-    put32(&mut b, 0x114, 0x1000);
-    put32(&mut b, 0x118, 4);
-    put32(&mut b, 0x11c, 0x200);
-    put32(&mut b, 0x12c, 0x60000020);
+    put32(&mut b, 0xf4, 5);
+    put32(&mut b, 0x100, 0x1000);
+    put32(&mut b, 0x104, 4);
+    put32(&mut b, 0x118, 0x200);
+    put32(&mut b, 0x11c, 4);
+    let section = 0x178;
+    b[section..section + 8].copy_from_slice(b".text\0\0\0");
+    put32(&mut b, section + 8, 4);
+    put32(&mut b, section + 12, 0x1000);
+    put32(&mut b, section + 16, 4);
+    put32(&mut b, section + 20, 0x200);
+    put32(&mut b, section + 36, 0x60000020);
     b[0x200..].copy_from_slice(&[0x12, 0x34, 0x56, 0x78]);
     b
 }
@@ -166,6 +174,11 @@ fn pe_and_macho_autodetection_and_reads() {
     let headers = pe_file.run(&["read", "{file}", "0x400000", "2"]);
     assert!(headers.status.success());
     assert_eq!(stdout(&headers), "0x0000000000400000 4d 5a\n");
+    let info = pe_file.run(&["info", "{file}"]);
+    assert!(info.status.success());
+    assert!(stdout(&info).contains("section_alignment=0x1000 file_alignment=0x200"));
+    assert!(stdout(&info).contains("[1] rva=0x1000 size=0x4 offset=0x200"));
+    assert!(stdout(&info).contains("[4] offset=0x200 size=0x4"));
     for (bytes, format, address, expected) in [
         (pe(), "PE ", "0x401000", "0x0000000000401000 12 34 56 78\n"),
         (
