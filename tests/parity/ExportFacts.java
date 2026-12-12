@@ -3,6 +3,13 @@
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.symbol.Symbol;
 import java.io.PrintWriter;
+import java.io.File;
+import java.nio.file.AccessMode;
+import ghidra.app.util.bin.FileByteProvider;
+import ghidra.app.util.bin.format.pe.BoundImportDataDirectory;
+import ghidra.app.util.bin.format.pe.DelayImportDataDirectory;
+import ghidra.app.util.bin.format.pe.OptionalHeader;
+import ghidra.app.util.bin.format.pe.PortableExecutable;
 import java.util.List;
 
 public class ExportFacts extends GhidraScript {
@@ -37,6 +44,8 @@ public class ExportFacts extends GhidraScript {
                     if (symbols.size() != 1) throw new Exception("Expected one global symbol " + name);
                     out.printf("symbol:%s=%x%n", name, symbols.get(0).getAddress().getOffset() - currentProgram.getImageBase().getOffset());
                 }
+            } else if (args[0].equals("imports")) {
+                peImports(out);
             } else if (args[0].equals("pe")) {
                 bytes(out, 0x401000, 4);
             } else if (args[0].equals("macho")) {
@@ -50,6 +59,40 @@ public class ExportFacts extends GhidraScript {
                 out.printf("block=%x:%x:%s%n", block.getStart().getOffset(), block.getEnd().getOffset(), permissions);
             } else throw new Exception("Unknown fixture " + args[0]);
             if (out.checkError()) throw new Exception("Failed writing facts");
+        }
+    }
+    private void peImports(PrintWriter out) throws Exception {
+        try (var provider = new FileByteProvider(
+                new File(currentProgram.getExecutablePath()), null, AccessMode.READ)) {
+            var pe = new PortableExecutable(provider, PortableExecutable.SectionLayout.FILE);
+            var directories = pe.getNTHeader().getOptionalHeader().getDataDirectories();
+            var boundDir = (BoundImportDataDirectory)
+                directories[OptionalHeader.IMAGE_DIRECTORY_ENTRY_BOUND_IMPORT];
+            var bound = boundDir.getBoundImportDescriptors();
+            if (bound.length != 1 || bound[0].getNumberOfModuleForwarderRefs() != 1)
+                throw new Exception("Unexpected bound import count");
+            var forwarder = bound[0].getBoundImportForwarderRef(0);
+            out.printf("bound:0=dll=%s timestamp=0x%x forwarder=%s forwarder_timestamp=0x%x%n",
+                bound[0].getModuleName(), bound[0].getTimeDateStamp(),
+                forwarder.getModuleName(), forwarder.getTimeDateStamp());
+            var delayDir = (DelayImportDataDirectory)
+                directories[OptionalHeader.IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
+            var delay = delayDir.getDelayImportDescriptors();
+            if (delay.length != 1) throw new Exception("Unexpected delay descriptor count");
+            var descriptor = delay[0];
+            var thunks = descriptor.getThunksINT();
+            if (thunks.size() != 3 || thunks.get(2).getAddressOfData() != 0)
+                throw new Exception("Unexpected delay thunk count");
+            for (int i = 0; i < 2; i++) {
+                var thunk = thunks.get(i);
+                out.printf("delay:%d=dll=%s timestamp=0x%x iat_rva=0x%x", i,
+                    descriptor.getDLLName(), descriptor.getTimeStamp(), descriptor.getAddressOfIAT() + 4 * i);
+                if (thunk.isOrdinal()) out.printf(" ordinal=%d%n", thunk.getOrdinal());
+                else {
+                    var named = thunk.getImportByName();
+                    out.printf(" hint=%d %s%n", Short.toUnsignedInt(named.getHint()), named.getName());
+                }
+            }
         }
     }
     private void bytes(PrintWriter out, long address, int length) throws Exception {

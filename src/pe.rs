@@ -4,6 +4,9 @@
 use crate::binary::{Endian, ReadError, Reader};
 use std::{error::Error, fmt};
 
+mod bound_imports;
+pub use bound_imports::{PeBoundForwarder, PeBoundImport};
+
 /// Optional-header address width.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PeWidth {
@@ -158,6 +161,20 @@ pub struct PeImportLibrary<'a> {
     pub entries: Vec<PeImport<'a>>,
 }
 
+/// A delay-load descriptor, with address fields normalized to RVAs.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeDelayImportLibrary<'a> {
+    pub name: &'a [u8],
+    pub timestamp: u32,
+    pub attributes: u32,
+    pub module_handle_rva: Option<u32>,
+    pub iat_rva: u32,
+    pub lookup_rva: u32,
+    pub bound_iat_rva: Option<u32>,
+    pub unload_iat_rva: Option<u32>,
+    pub entries: Vec<PeImport<'a>>,
+}
+
 /// An import and the RVA of its corresponding IAT slot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PeImport<'a> {
@@ -188,11 +205,6 @@ impl Pe {
             }
             self.rva_string(bytes, rva, None, "unterminated import string")
         };
-        let width = match self.width {
-            PeWidth::Pe32 => 4u32,
-            PeWidth::Pe32Plus => 8,
-        };
-        let ordinal_flag = if width == 4 { 1u64 << 31 } else { 1u64 << 63 };
         let mut libraries = Vec::new();
         for descriptor in data.as_chunks::<20>().0 {
             if descriptor.iter().all(|&b| b == 0) {
@@ -206,62 +218,161 @@ impl Pe {
                 return Err(DirectoryError::Malformed("zero import address table RVA"));
             }
             let lookup = if lookup == 0 { iat } else { lookup };
-            let mut entries = Vec::new();
-            let mut offset = 0u32;
-            loop {
-                let len = offset
-                    .checked_add(width)
-                    .ok_or(DirectoryError::Malformed("import table size overflow"))?;
-                // Resolve the entire prefix so a terminator in an adjoining mapping
-                // cannot make a truncated table appear valid.
-                let table = self.rva_bytes(bytes, lookup, len)?;
-                let slot = &table[offset as usize..len as usize];
-                let value = if width == 4 {
-                    u64::from(u32::from_le_bytes(slot.try_into().unwrap()))
-                } else {
-                    u64::from_le_bytes(slot.try_into().unwrap())
-                };
-                if value == 0 {
-                    break;
-                }
-                let iat_rva = iat
-                    .checked_add(offset)
-                    .ok_or(DirectoryError::Malformed("import IAT RVA overflow"))?;
-                iat_rva
-                    .checked_add(width - 1)
-                    .ok_or(DirectoryError::Malformed("import IAT RVA overflow"))?;
-                let target = if value & ordinal_flag != 0 {
-                    if value & !(ordinal_flag | 0xffff) != 0 {
-                        return Err(DirectoryError::Malformed("invalid import ordinal"));
-                    }
-                    PeImportTarget::Ordinal(value as u16)
-                } else {
-                    if value > 0x7fff_ffff {
-                        return Err(DirectoryError::Malformed("import name RVA overflow"));
-                    }
-                    let rva = value as u32;
-                    let hint = self.rva_bytes(bytes, rva, 2)?;
-                    let name_rva = rva
-                        .checked_add(2)
-                        .ok_or(DirectoryError::Malformed("import name RVA overflow"))?;
-                    let name = string(name_rva)?;
-                    let record_len = u32::try_from(name.len())
-                        .ok()
-                        .and_then(|n| n.checked_add(3))
-                        .ok_or(DirectoryError::Malformed("import name size overflow"))?;
-                    self.rva_bytes(bytes, rva, record_len)?;
-                    PeImportTarget::Name {
-                        hint: u16::from_le_bytes(hint.try_into().unwrap()),
-                        name,
-                    }
-                };
-                entries.push(PeImport { iat_rva, target });
-                offset = len;
-            }
+            let entries = self.import_thunks(bytes, lookup, iat, false)?;
             libraries.push(PeImportLibrary { name, entries });
         }
         Err(DirectoryError::Malformed("unterminated import descriptors"))
     }
+    fn import_thunks<'a>(
+        &self,
+        bytes: &'a [u8],
+        lookup: u32,
+        iat: u32,
+        va_mode: bool,
+    ) -> Result<Vec<PeImport<'a>>, DirectoryError> {
+        let string = |rva| {
+            if rva == 0 {
+                return Err(DirectoryError::Malformed("zero import string RVA"));
+            }
+            self.rva_string(bytes, rva, None, "unterminated import string")
+        };
+        let width = match self.width {
+            PeWidth::Pe32 => 4u32,
+            PeWidth::Pe32Plus => 8,
+        };
+        let ordinal_flag = if width == 4 { 1u64 << 31 } else { 1u64 << 63 };
+        let mut entries = Vec::new();
+        let mut offset = 0u32;
+        loop {
+            let len = offset
+                .checked_add(width)
+                .ok_or(DirectoryError::Malformed("import table size overflow"))?;
+            // Resolve the entire prefix so a terminator in an adjoining mapping
+            // cannot make a truncated table appear valid.
+            let table = self.rva_bytes(bytes, lookup, len)?;
+            let slot = &table[offset as usize..len as usize];
+            let value = if width == 4 {
+                u64::from(u32::from_le_bytes(slot.try_into().unwrap()))
+            } else {
+                u64::from_le_bytes(slot.try_into().unwrap())
+            };
+            if value == 0 {
+                break;
+            }
+            let iat_rva = iat
+                .checked_add(offset)
+                .ok_or(DirectoryError::Malformed("import IAT RVA overflow"))?;
+            iat_rva
+                .checked_add(width - 1)
+                .ok_or(DirectoryError::Malformed("import IAT RVA overflow"))?;
+            let target = if value & ordinal_flag != 0 {
+                if value & !(ordinal_flag | 0xffff) != 0 {
+                    return Err(DirectoryError::Malformed("invalid import ordinal"));
+                }
+                PeImportTarget::Ordinal(value as u16)
+            } else {
+                let value = if va_mode {
+                    value
+                        .checked_sub(self.image_base)
+                        .ok_or(DirectoryError::Malformed(
+                            "delay import VA below image base",
+                        ))?
+                } else {
+                    value
+                };
+                if va_mode && value == 0 {
+                    return Err(DirectoryError::Malformed("zero delay import name RVA"));
+                }
+                if value > 0x7fff_ffff {
+                    return Err(DirectoryError::Malformed("import name RVA overflow"));
+                }
+                let rva = value as u32;
+                let hint = self.rva_bytes(bytes, rva, 2)?;
+                let name_rva = rva
+                    .checked_add(2)
+                    .ok_or(DirectoryError::Malformed("import name RVA overflow"))?;
+                let name = string(name_rva)?;
+                let record_len = u32::try_from(name.len())
+                    .ok()
+                    .and_then(|n| n.checked_add(3))
+                    .ok_or(DirectoryError::Malformed("import name size overflow"))?;
+                self.rva_bytes(bytes, rva, record_len)?;
+                PeImportTarget::Name {
+                    hint: u16::from_le_bytes(hint.try_into().unwrap()),
+                    name,
+                }
+            };
+            entries.push(PeImport { iat_rva, target });
+            offset = len;
+        }
+        Ok(entries)
+    }
+
+    /// Decodes the bounded delay-import descriptor array in directory 13.
+    /// Lookup tables provide names; IAT RVAs are reported without reading their
+    /// contents. `bytes` must be the file used to parse this PE.
+    pub fn delay_imports<'a>(
+        &self,
+        bytes: &'a [u8],
+    ) -> Result<Option<Vec<PeDelayImportLibrary<'a>>>, DirectoryError> {
+        let Some(data) = self.directory_bytes(bytes, 13)? else {
+            return Ok(None);
+        };
+        let mut libraries = Vec::new();
+        for descriptor in data.as_chunks::<32>().0 {
+            if descriptor.iter().all(|&b| b == 0) {
+                return Ok(Some(libraries));
+            }
+            let word = |p| u32::from_le_bytes(descriptor[p..p + 4].try_into().unwrap());
+            let attributes = word(0);
+            let va_mode = attributes & 1 == 0;
+            let normalize = |value: u32| -> Result<Option<u32>, DirectoryError> {
+                if value == 0 {
+                    return Ok(None);
+                }
+                let rva = if va_mode {
+                    let base = u32::try_from(self.image_base).map_err(|_| {
+                        DirectoryError::Malformed("delay import VA below image base")
+                    })?;
+                    value.checked_sub(base).ok_or(DirectoryError::Malformed(
+                        "delay import VA below image base",
+                    ))?
+                } else {
+                    value
+                };
+                if rva == 0 {
+                    return Err(DirectoryError::Malformed("zero delay import RVA"));
+                }
+                Ok(Some(rva))
+            };
+            let name_rva =
+                normalize(word(4))?.ok_or(DirectoryError::Malformed("zero delay import name"))?;
+            let module_handle_rva = normalize(word(8))?;
+            let iat_rva =
+                normalize(word(12))?.ok_or(DirectoryError::Malformed("zero delay import IAT"))?;
+            let lookup_rva = normalize(word(16))?
+                .ok_or(DirectoryError::Malformed("zero delay import lookup table"))?;
+            let bound_iat_rva = normalize(word(20))?;
+            let unload_iat_rva = normalize(word(24))?;
+            let name = self.rva_string(bytes, name_rva, None, "unterminated import string")?;
+            let entries = self.import_thunks(bytes, lookup_rva, iat_rva, va_mode)?;
+            libraries.push(PeDelayImportLibrary {
+                name,
+                timestamp: word(28),
+                attributes,
+                module_handle_rva,
+                iat_rva,
+                lookup_rva,
+                bound_iat_rva,
+                unload_iat_rva,
+                entries,
+            });
+        }
+        Err(DirectoryError::Malformed(
+            "unterminated delay import descriptors",
+        ))
+    }
+
     fn rva_bytes<'a>(
         &self,
         bytes: &'a [u8],

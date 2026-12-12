@@ -22,6 +22,7 @@ The repository's upstream source reference is Ghidra 12.3 DEV commit `89a3e1f6f0
 | `sample.raw` | Six mapped bytes at base `0x1000`, using Ghidra's raw binary loader and x86-64 language |
 | `sample.elf` | Bytes at `.text` and `.data` addresses; addresses of `_start` and `payload` global symbols |
 | `sample.pe` | Four bytes in an aligned PE32 `.text` section |
+| `imports.pe` | Bound module and forwarder names and timestamps; delay module name, timestamp, named and ordinal imports and IAT slot RVAs |
 | `exports.pe` | Relative virtual addresses of the two named, non-forwarded PE32 exports `alpha` and `beta` |
 | `sample.macho` | Four bytes in a thin Mach-O x86-64 `__TEXT,__text` section |
 | `sample.fat` | For both x86-64 and ARM64 slices: four mapped bytes and the selected block's inclusive start/end and read/write/execute permissions |
@@ -36,4 +37,6 @@ For `exports.pe`, the runner subtracts the imported image base from the addresse
 
 For the universal case the runner independently parses the big-endian fat32 table and extracts each slice to a temporary file for Ghidra to import as a thin Mach-O. Ferrodora imports the original container using `--slice`. The comparison identifies the Ghidra block by the selected address and the Ferrodora block by its segment name, then compares inclusive boundaries and permissions; Ghidra's section/block names and Ferrodora's segment name are not equated. The fixture has a single section occupying the full mapped segment in each slice, so this does not cover differing section and segment boundaries.
 
-Only the listed facts are compared. Other section and segment boundaries and permissions, zero-fill, relocation records and effects, other ET_REL architectures and placement, PE directories and alignment edge cases, and other universal Mach-O formats are not yet covered. In particular, matching these few bytes and symbols does not establish general loader parity.
+For `imports.pe`, Ghidra’s PE directory parsers independently read metadata from the original file, and the runner compares it with Ferrodora’s import commands. The bound directory resides in headers where its RVA equals its file offset, accommodating Ghidra’s raw-offset interpretation. The delay directory uses a section-backed RVA and compares lookup metadata, not runtime binding effects.
+
+Only the listed facts are compared. Other section and segment boundaries and permissions, zero-fill, relocation records and effects, other ET_REL architectures and placement, other PE directories and alignment edge cases, and other universal Mach-O formats are not yet covered. In particular, matching these few bytes and symbols does not establish general loader parity.

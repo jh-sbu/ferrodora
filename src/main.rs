@@ -14,7 +14,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --reloc-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
-  ferrodora imports FILE
+  ferrodora imports [--delay | --bound] FILE
 
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
@@ -221,6 +221,15 @@ fn print_pe_symbols(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Er
     Ok(())
 }
 
+fn print_pe_import_target(out: &mut impl Write, target: PeImportTarget<'_>) -> io::Result<()> {
+    match target {
+        PeImportTarget::Name { hint, name: symbol } => {
+            writeln!(out, " hint={hint} {}", name(symbol))
+        }
+        PeImportTarget::Ordinal(ordinal) => writeln!(out, " ordinal={ordinal}"),
+    }
+}
+
 fn print_pe_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
     let pe = Pe::parse(bytes)?;
     for library in pe.imports(bytes)?.unwrap_or_default() {
@@ -231,12 +240,57 @@ fn print_pe_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Er
                 name(library.name),
                 entry.iat_rva
             )?;
-            match entry.target {
-                PeImportTarget::Name { hint, name: symbol } => {
-                    writeln!(out, " hint={hint} {}", name(symbol))?;
-                }
-                PeImportTarget::Ordinal(ordinal) => writeln!(out, " ordinal={ordinal}")?,
-            }
+            print_pe_import_target(out, entry.target)?;
+        }
+    }
+    Ok(())
+}
+
+fn print_pe_delay_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    let pe = Pe::parse(bytes)?;
+    for library in pe.delay_imports(bytes)?.unwrap_or_default() {
+        if library.entries.is_empty() {
+            writeln!(
+                out,
+                "dll={} timestamp={:#x}",
+                name(library.name),
+                library.timestamp
+            )?;
+        }
+        for entry in library.entries {
+            write!(
+                out,
+                "dll={} timestamp={:#x} iat_rva={:#x}",
+                name(library.name),
+                library.timestamp,
+                entry.iat_rva
+            )?;
+            print_pe_import_target(out, entry.target)?;
+        }
+    }
+    Ok(())
+}
+
+fn print_pe_bound_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    let pe = Pe::parse(bytes)?;
+    for library in pe.bound_imports(bytes)?.unwrap_or_default() {
+        if library.forwarders.is_empty() {
+            writeln!(
+                out,
+                "dll={} timestamp={:#x}",
+                name(library.name),
+                library.timestamp
+            )?;
+        }
+        for forwarder in library.forwarders {
+            writeln!(
+                out,
+                "dll={} timestamp={:#x} forwarder={} forwarder_timestamp={:#x}",
+                name(library.name),
+                library.timestamp,
+                name(forwarder.name),
+                forwarder.timestamp
+            )?;
         }
     }
     Ok(())
@@ -310,6 +364,12 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         },
         _ => (Input::Auto, args),
     };
+    let (import_mode, args) = match (command, args) {
+        ("imports", [flag, rest @ ..]) if flag == "--delay" || flag == "--bound" => {
+            (flag.to_str(), rest)
+        }
+        _ => (None, args),
+    };
     let (path, read) = match (command, args) {
         ("info" | "symbols" | "relocations" | "imports", [path]) => (path, None),
         ("read", [path, address, len]) => {
@@ -333,7 +393,13 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(path)
         .map_err(|err| format!("{}: {err}", std::path::Path::new(path).display()))?;
     match command {
-        "imports" if bytes.starts_with(b"MZ") => return print_pe_imports(out, &bytes),
+        "imports" if bytes.starts_with(b"MZ") => {
+            return match import_mode {
+                Some("--delay") => print_pe_delay_imports(out, &bytes),
+                Some("--bound") => print_pe_bound_imports(out, &bytes),
+                _ => print_pe_imports(out, &bytes),
+            };
+        }
         "imports" => return Err("imports requires a PE file".into()),
         "symbols" if bytes.starts_with(b"MZ") => return print_pe_symbols(out, &bytes),
         "symbols" => return print_symbols(out, &Elf::parse(&bytes)?),

@@ -13,6 +13,7 @@ ROOT = HERE.parent.parent
 HASHES = {
     'avr.o': '4157a7d5e6c254432ee76f08b54bd66d3ccbc8902905ba06ed4745eb7c1d0a2e',
     'msp430.o': 'fd06f52647d137d6c414d5793edb2041d5473aace4d54c8587da6044cb8d9569',
+    'imports.pe': '11a7b6f397bc1fceaf5b0ae463da080b1f17f661be2f1ed8ef68c202501429d5',
     'exports.pe': '2767eb887ba32b3a78778919c341c24b5a2ef72a44acf299df9e5ffa25b57642',
     'sample.pe': '49d397ce63a7604ad783fcd834b598bb206564da3b186ee602c2e143d969df77',
     'sample.macho': '9a72196810ce5b0c7bc1f11873f0bd1487d0fef9c5f9c3b26e9e99f38c8a98a5',
@@ -20,7 +21,7 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-CASES = {'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': []}
+CASES = {'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
@@ -46,8 +47,8 @@ def main():
         env.update(XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'))
         for kind, addresses in CASES.items():
             fixture_name = kind + '.o' if kind in ('avr', 'msp430') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind
-            if kind == 'exports':
-                fixture_name = 'exports.pe'
+            if kind in ('exports', 'imports'):
+                fixture_name = kind + '.pe'
             fixture = HERE / 'fixtures' / fixture_name
             imported = fixture
             if kind.startswith('fat'):
@@ -106,6 +107,13 @@ def main():
                         continue
                     result = run([args.ferrodora, 'read', fixture, start, '2'], stdout=subprocess.PIPE).stdout
                     ferro['content:' + name] = ''.join(result.split()[1:])
+            if kind == 'imports':
+                for flag, expected_count in (('bound', 1), ('delay', 2)):
+                    lines = run([args.ferrodora, 'imports', '--' + flag, fixture], stdout=subprocess.PIPE).stdout.splitlines()
+                    if len(lines) != expected_count:
+                        raise ValueError('unexpected Ferrodora ' + flag + ' count')
+                    for index, line in enumerate(lines):
+                        ferro['%s:%d' % (flag, index)] = line
             if kind == 'exports':
                 import re
                 result = run([args.ferrodora, 'symbols', fixture], stdout=subprocess.PIPE).stdout

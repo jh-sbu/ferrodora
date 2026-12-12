@@ -37,6 +37,31 @@ exports[0x298:0x29e] = b'alpha\0'
 exports[0x29e:0x2a3] = b'beta\0'
 (P/'exports.pe').write_bytes(exports)
 
+# Bound imports in header space and delay imports in the mapped section.
+imports = bytearray(b)
+put(imports, s + 8, 'I', 0x200)
+put(imports, 0x150, 'I', 0x1a0)
+put(imports, 0x154, 'I', 0x38)
+put(imports, 0x1a0, 'I', 0x12345678)
+put(imports, 0x1a4, 'H', 24)
+put(imports, 0x1a6, 'H', 1)
+put(imports, 0x1a8, 'I', 0x23456789)
+put(imports, 0x1ac, 'H', 34)
+imports[0x1b8:0x1c2] = b'bound.dll\0'
+imports[0x1c2:0x1ce] = b'forward.dll\0'
+put(imports, 0x160, 'I', 0x1040)
+put(imports, 0x164, 'I', 0x40)
+for offset, value in [(0x240, 1), (0x244, 0x10a0), (0x24c, 0x10c0),
+                      (0x250, 0x10b0), (0x25c, 0x3456789a),
+                      (0x2b0, 0x10d0), (0x2b4, 0x8000002a),
+                      (0x2c0, 0x401000), (0x2c4, 0x401001)]:
+    put(imports, offset, 'I', value)
+imports[0x2a0:0x2aa] = b'delay.dll\0'
+put(imports, 0x2d0, 'H', 7)
+imports[0x2d2:0x2d8] = b'hello\0'
+(P/'imports.pe').write_bytes(imports)
+
+
 b = bytearray(0x104)
 b[:4] = b'\xcf\xfa\xed\xfe'
 for offset, fmt, value in [(4,'I',0x1000007),(8,'I',3),(12,'I',2),(16,'I',1),(20,'I',152),(32,'I',0x19),(36,'I',152),(56,'Q',0x2000),(64,'Q',4),(72,'Q',0x100),(80,'Q',4),(88,'I',7),(92,'I',5),(96,'I',1),(136,'Q',0x2000),(144,'Q',4),(152,'I',0x100),(168,'I',0x80000400)]:
