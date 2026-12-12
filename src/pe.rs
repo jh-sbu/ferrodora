@@ -151,8 +151,118 @@ pub struct PeExports<'a> {
     pub entries: Vec<PeExport<'a>>,
 }
 
+/// A library named by a regular import descriptor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeImportLibrary<'a> {
+    pub name: &'a [u8],
+    pub entries: Vec<PeImport<'a>>,
+}
+
+/// An import and the RVA of its corresponding IAT slot.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PeImport<'a> {
+    pub iat_rva: u32,
+    pub target: PeImportTarget<'a>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PeImportTarget<'a> {
+    Name { hint: u16, name: &'a [u8] },
+    Ordinal(u16),
+}
+
 impl Pe {
-    fn export_range<'a>(
+    /// Decodes regular imports from directory 1. Names are raw file bytes;
+    /// IAT RVAs identify slots and are not resolved or read independently.
+    /// `bytes` must be the file used to parse this PE.
+    pub fn imports<'a>(
+        &self,
+        bytes: &'a [u8],
+    ) -> Result<Option<Vec<PeImportLibrary<'a>>>, DirectoryError> {
+        let Some(data) = self.directory_bytes(bytes, 1)? else {
+            return Ok(None);
+        };
+        let string = |rva| {
+            if rva == 0 {
+                return Err(DirectoryError::Malformed("zero import string RVA"));
+            }
+            self.rva_string(bytes, rva, None, "unterminated import string")
+        };
+        let width = match self.width {
+            PeWidth::Pe32 => 4u32,
+            PeWidth::Pe32Plus => 8,
+        };
+        let ordinal_flag = if width == 4 { 1u64 << 31 } else { 1u64 << 63 };
+        let mut libraries = Vec::new();
+        for descriptor in data.as_chunks::<20>().0 {
+            if descriptor.iter().all(|&b| b == 0) {
+                return Ok(Some(libraries));
+            }
+            let word = |p| u32::from_le_bytes(descriptor[p..p + 4].try_into().unwrap());
+            let lookup = word(0);
+            let name = string(word(12))?;
+            let iat = word(16);
+            if iat == 0 {
+                return Err(DirectoryError::Malformed("zero import address table RVA"));
+            }
+            let lookup = if lookup == 0 { iat } else { lookup };
+            let mut entries = Vec::new();
+            let mut offset = 0u32;
+            loop {
+                let len = offset
+                    .checked_add(width)
+                    .ok_or(DirectoryError::Malformed("import table size overflow"))?;
+                // Resolve the entire prefix so a terminator in an adjoining mapping
+                // cannot make a truncated table appear valid.
+                let table = self.rva_bytes(bytes, lookup, len)?;
+                let slot = &table[offset as usize..len as usize];
+                let value = if width == 4 {
+                    u64::from(u32::from_le_bytes(slot.try_into().unwrap()))
+                } else {
+                    u64::from_le_bytes(slot.try_into().unwrap())
+                };
+                if value == 0 {
+                    break;
+                }
+                let iat_rva = iat
+                    .checked_add(offset)
+                    .ok_or(DirectoryError::Malformed("import IAT RVA overflow"))?;
+                iat_rva
+                    .checked_add(width - 1)
+                    .ok_or(DirectoryError::Malformed("import IAT RVA overflow"))?;
+                let target = if value & ordinal_flag != 0 {
+                    if value & !(ordinal_flag | 0xffff) != 0 {
+                        return Err(DirectoryError::Malformed("invalid import ordinal"));
+                    }
+                    PeImportTarget::Ordinal(value as u16)
+                } else {
+                    if value > 0x7fff_ffff {
+                        return Err(DirectoryError::Malformed("import name RVA overflow"));
+                    }
+                    let rva = value as u32;
+                    let hint = self.rva_bytes(bytes, rva, 2)?;
+                    let name_rva = rva
+                        .checked_add(2)
+                        .ok_or(DirectoryError::Malformed("import name RVA overflow"))?;
+                    let name = string(name_rva)?;
+                    let record_len = u32::try_from(name.len())
+                        .ok()
+                        .and_then(|n| n.checked_add(3))
+                        .ok_or(DirectoryError::Malformed("import name size overflow"))?;
+                    self.rva_bytes(bytes, rva, record_len)?;
+                    PeImportTarget::Name {
+                        hint: u16::from_le_bytes(hint.try_into().unwrap()),
+                        name,
+                    }
+                };
+                entries.push(PeImport { iat_rva, target });
+                offset = len;
+            }
+            libraries.push(PeImportLibrary { name, entries });
+        }
+        Err(DirectoryError::Malformed("unterminated import descriptors"))
+    }
+    fn rva_bytes<'a>(
         &self,
         bytes: &'a [u8],
         rva: u32,
@@ -168,11 +278,12 @@ impl Pe {
         bytes.get(start..end).ok_or(DirectoryError::Unbacked)
     }
 
-    fn export_string<'a>(
+    fn rva_string<'a>(
         &self,
         bytes: &'a [u8],
         rva: u32,
         limit: Option<u32>,
+        unterminated_message: &'static str,
     ) -> Result<&'a [u8], DirectoryError> {
         let offset = self
             .rva_to_file_offset(rva, 1)
@@ -200,7 +311,7 @@ impl Pe {
         let len = remaining[..max]
             .iter()
             .position(|&c| c == 0)
-            .ok_or(DirectoryError::Malformed("unterminated export string"))?;
+            .ok_or(DirectoryError::Malformed(unterminated_message))?;
         Ok(&remaining[..len])
     }
 
@@ -223,7 +334,7 @@ impl Pe {
             if let Some(value) = strings.get(&(rva, limit)) {
                 return Ok(*value);
             }
-            let value = self.export_string(bytes, rva, limit)?;
+            let value = self.rva_string(bytes, rva, limit, "unterminated export string")?;
             strings.insert((rva, limit), value);
             Ok(value)
         };
@@ -241,7 +352,7 @@ impl Pe {
             let len = count
                 .checked_mul(width)
                 .ok_or(DirectoryError::Malformed("export table size overflow"))?;
-            self.export_range(bytes, rva, len)
+            self.rva_bytes(bytes, rva, len)
         };
         let addresses = table(word(28), count, 4)?;
         let names = table(word(32), name_count, 4)?;

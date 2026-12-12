@@ -8,6 +8,7 @@ cargo run -- info /path/to/program
 cargo run -- read /path/to/program 0x401000 64
 cargo run -- symbols /path/to/elf
 cargo run -- symbols /path/to/library.dll
+cargo run -- imports /path/to/program.exe
 cargo run -- relocations /path/to/elf
 cargo run -- info /path/to/universal-macho
 cargo run -- info --slice 0 /path/to/universal-macho
@@ -46,6 +47,10 @@ alignment leaves values unchanged. Ferrodora rejects overflowing section
 layouts and declared raw ranges outside the file. For PE, `symbols` lists
 export RVAs, ordinals, aliases, and forwarder strings.
 `relocations` lists PE base relocation types and HIGHADJ companions.
+`imports` lists regular PE import libraries and their IAT slot RVAs, names and
+hints, or ordinals. The command escapes names for display and produces no
+output when the import directory is absent. It uses the declared file-backed
+directory range.
 Thin Mach-O maps segments and skips the page-zero guard.
 
 The source baseline is Ghidra 12.3 DEV, commit
@@ -55,7 +60,8 @@ See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 The opt-in [Ghidra comparison corpus](tests/parity/README.md) compares selected
 bytes and metadata for raw, ELF, PE, and Mach-O fixtures. Its ELF objects
 exercise AVR code and data spaces and MSP430 placement. Its universal Mach-O
-fixture exercises x86-64 and ARM64 slices.
+fixture exercises x86-64 and ARM64 slices, and its PE fixture compares named
+export RVAs.
 Run `cargo build --offline && python3 tests/parity/run.py --headless /path/to/analyzeHeadless`.
 The local comparison uses Ghidra 12.1.2 DEV. The 12.3 DEV source baseline
 remains unverified by this corpus.
@@ -71,7 +77,8 @@ remains unverified by this corpus.
 | Projects, UI, and extensibility | `Framework/DB`, `Project`, `Docking`, and feature modules | Verify project persistence and migrations, repeatable headless analysis, interactive code navigation, and extension and scripting interfaces. Track each mirrored module until it has a parity test. |
 
 The headless import foundation is implemented. Loader parity is in progress.
-Remaining work includes PE import and other directory payloads, PE recovery
-behavior, more architecture-specific ELF object placement, and expanding the
-comparison corpus to additional metadata and formats. SLEIGH, disassembly,
-analysis, decompilation, persistence, and the desktop interface are open.
+Remaining work includes PE delay and bound imports and other directory
+payloads, PE recovery behavior, more architecture-specific ELF object placement,
+and expanding the comparison corpus to additional metadata and formats.
+SLEIGH, disassembly, analysis, decompilation, persistence, and the desktop
+interface are open.

@@ -31,6 +31,12 @@ public class ExportFacts extends GhidraScript {
                     for (int i = 0; i < 2; i++) out.printf("%02x", currentProgram.getMemory().getByte(address.add(i)) & 0xff);
                     out.println();
                 }
+            } else if (args[0].equals("exports")) {
+                for (String name : new String[] {"alpha", "beta"}) {
+                    List<Symbol> symbols = currentProgram.getSymbolTable().getGlobalSymbols(name);
+                    if (symbols.size() != 1) throw new Exception("Expected one global symbol " + name);
+                    out.printf("symbol:%s=%x%n", name, symbols.get(0).getAddress().getOffset() - currentProgram.getImageBase().getOffset());
+                }
             } else if (args[0].equals("pe")) {
                 bytes(out, 0x401000, 4);
             } else if (args[0].equals("macho")) {

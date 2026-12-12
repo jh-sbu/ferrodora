@@ -1,7 +1,7 @@
 use ferrodora::elf::Elf;
 use ferrodora::elf_relocation::{elf_relocations, elf_relr_offsets};
 use ferrodora::macho_universal::{Universal, is_universal};
-use ferrodora::pe::Pe;
+use ferrodora::pe::{Pe, PeImportTarget};
 use ferrodora::program::{Format, Program};
 use ferrodora::symbol::elf_symbols;
 use std::error::Error;
@@ -14,6 +14,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --reloc-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
+  ferrodora imports FILE
 
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
@@ -220,6 +221,27 @@ fn print_pe_symbols(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Er
     Ok(())
 }
 
+fn print_pe_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    let pe = Pe::parse(bytes)?;
+    for library in pe.imports(bytes)?.unwrap_or_default() {
+        for entry in library.entries {
+            write!(
+                out,
+                "dll={} iat_rva={:#x}",
+                name(library.name),
+                entry.iat_rva
+            )?;
+            match entry.target {
+                PeImportTarget::Name { hint, name: symbol } => {
+                    writeln!(out, " hint={hint} {}", name(symbol))?;
+                }
+                PeImportTarget::Ordinal(ordinal) => writeln!(out, " ordinal={ordinal}")?,
+            }
+        }
+    }
+    Ok(())
+}
+
 fn print_relocations(out: &mut impl Write, elf: &Elf<'_>) -> Result<(), Box<dyn Error>> {
     let relocations = elf_relocations(elf)?;
     let relative = elf_relr_offsets(elf)?;
@@ -289,7 +311,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         _ => (Input::Auto, args),
     };
     let (path, read) = match (command, args) {
-        ("info" | "symbols" | "relocations", [path]) => (path, None),
+        ("info" | "symbols" | "relocations" | "imports", [path]) => (path, None),
         ("read", [path, address, len]) => {
             let address_str = address.to_str().ok_or("address is not valid UTF-8")?;
             let (space, address) = if let Some((space, offset)) = address_str.split_once(':') {
@@ -311,6 +333,8 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(path)
         .map_err(|err| format!("{}: {err}", std::path::Path::new(path).display()))?;
     match command {
+        "imports" if bytes.starts_with(b"MZ") => return print_pe_imports(out, &bytes),
+        "imports" => return Err("imports requires a PE file".into()),
         "symbols" if bytes.starts_with(b"MZ") => return print_pe_symbols(out, &bytes),
         "symbols" => return print_symbols(out, &Elf::parse(&bytes)?),
         "relocations" if bytes.starts_with(b"MZ") => return print_pe_relocations(out, &bytes),

@@ -22,6 +22,7 @@ The repository's upstream source reference is Ghidra 12.3 DEV commit `89a3e1f6f0
 | `sample.raw` | Six mapped bytes at base `0x1000`, using Ghidra's raw binary loader and x86-64 language |
 | `sample.elf` | Bytes at `.text` and `.data` addresses; addresses of `_start` and `payload` global symbols |
 | `sample.pe` | Four bytes in an aligned PE32 `.text` section |
+| `exports.pe` | Relative virtual addresses of the two named, non-forwarded PE32 exports `alpha` and `beta` |
 | `sample.macho` | Four bytes in a thin Mach-O x86-64 `__TEXT,__text` section |
 | `sample.fat` | For both x86-64 and ARM64 slices: four mapped bytes and the selected block's inclusive start/end and read/write/execute permissions |
 
@@ -29,7 +30,9 @@ The AVR ELF32 relocatable object was assembled from `avr.s` using `clang --targe
 
 The MSP430 ELF32 object was assembled from `msp430.s` with `/usr/bin/clang --target=msp430 -c`; its hash pins the result. Both imports use their default image base `0x1000`; the runner normalizes Ferrodora's default address space to Ghidra's `RAM` name. This fixture exercises section placement and alignment, not relocation records or the extended address model.
 
-The ELF executable is x86-64 little-endian with fixed addresses. Fixture hashes are embedded in `run.py`; `sample.s` and `sample.ld` document the executable's construction. The committed binary itself is authoritative, since assembler/linker versions may produce different files. To regenerate intentionally, run `as --64 -o /tmp/sample.o tests/parity/fixtures/sample.s` and `ld --build-id=none -T tests/parity/fixtures/sample.ld -o tests/parity/fixtures/sample.elf /tmp/sample.o`, then review the binary and update its hash. The PE, thin Mach-O and universal Mach-O binaries are generated deterministically by `python3 tests/parity/fixtures/generate.py`.
+The ELF executable is x86-64 little-endian with fixed addresses. Fixture hashes are embedded in `run.py`; `sample.s` and `sample.ld` document the executable's construction. The committed binary itself is authoritative, since assembler/linker versions may produce different files. To regenerate intentionally, run `as --64 -o /tmp/sample.o tests/parity/fixtures/sample.s` and `ld --build-id=none -T tests/parity/fixtures/sample.ld -o tests/parity/fixtures/sample.elf /tmp/sample.o`, then review the binary and update its hash. The PE fixtures, thin Mach-O and universal Mach-O binaries are generated deterministically by `python3 tests/parity/fixtures/generate.py`.
+
+For `exports.pe`, the runner subtracts the imported image base from the addresses of two Ghidra global symbols created during import. It compares the resulting RVAs with Ferrodora `symbols` output for the same two named exports.
 
 For the universal case the runner independently parses the big-endian fat32 table and extracts each slice to a temporary file for Ghidra to import as a thin Mach-O. Ferrodora imports the original container using `--slice`. The comparison identifies the Ghidra block by the selected address and the Ferrodora block by its segment name, then compares inclusive boundaries and permissions; Ghidra's section/block names and Ferrodora's segment name are not equated. The fixture has a single section occupying the full mapped segment in each slice, so this does not cover differing section and segment boundaries.
 

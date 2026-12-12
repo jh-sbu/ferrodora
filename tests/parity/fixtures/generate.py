@@ -19,6 +19,24 @@ for offset, value in [(8,4),(12,0x1000),(16,0x200),(20,0x200),(36,0x60000020)]:
 b[0x200:0x204] = b'\x90\xc3\xde\xad'
 (P/'sample.pe').write_bytes(b)
 
+# Separate PE32 fixture with two named, non-forwarded exports. The directory
+# and its tables live within the existing file-backed section.
+exports = bytearray(b)
+put(exports, s + 8, 'I', 0x200)  # mapped virtual extent covers export tables
+put(exports, 0xf8, 'I', 0x1040)  # export directory RVA
+put(exports, 0xfc, 'I', 0x80)    # directory extent (excluding code)
+for offset, value in [(0x24c, 0x1090), (0x250, 1), (0x254, 2),
+                      (0x258, 2), (0x25c, 0x1068), (0x260, 0x1070),
+                      (0x264, 0x1078), (0x268, 0x1000), (0x26c, 0x1001),
+                      (0x270, 0x1098), (0x274, 0x109e)]:
+    put(exports, offset, 'I', value)
+put(exports, 0x278, 'H', 0)
+put(exports, 0x27a, 'H', 1)
+exports[0x290:0x298] = b'fixture\0'
+exports[0x298:0x29e] = b'alpha\0'
+exports[0x29e:0x2a3] = b'beta\0'
+(P/'exports.pe').write_bytes(exports)
+
 b = bytearray(0x104)
 b[:4] = b'\xcf\xfa\xed\xfe'
 for offset, fmt, value in [(4,'I',0x1000007),(8,'I',3),(12,'I',2),(16,'I',1),(20,'I',152),(32,'I',0x19),(36,'I',152),(56,'Q',0x2000),(64,'Q',4),(72,'Q',0x100),(80,'Q',4),(88,'I',7),(92,'I',5),(96,'I',1),(136,'Q',0x2000),(144,'Q',4),(152,'I',0x100),(168,'I',0x80000400)]:
