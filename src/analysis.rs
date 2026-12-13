@@ -31,6 +31,7 @@ pub const BITS: u32 = 15;
 pub const EBITS: u32 = 16;
 pub const IFLASH: u32 = 17;
 pub const XRAM: u32 = 18;
+pub const IO: u32 = 19;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -193,6 +194,7 @@ pub enum Architecture {
     I80390,
     Mx51,
     Cip51,
+    I8085,
 }
 
 impl Architecture {
@@ -483,7 +485,8 @@ impl Architecture {
             | Self::M65C02
             | Self::I8048
             | Self::I8051
-            | Self::Cip51 => 2,
+            | Self::Cip51
+            | Self::I8085 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -813,6 +816,7 @@ impl LiftContext {
                         | Architecture::I80390
                         | Architecture::Mx51
                         | Architecture::Cip51
+                        | Architecture::I8085
                 ) =>
             {
                 1

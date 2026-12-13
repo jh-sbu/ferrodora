@@ -16,6 +16,7 @@ CHECKS = {
     'Ghidra/Processors/68000': 'LiftFacts.java (all 5 variants)',
     'Ghidra/Processors/8048': 'LiftFacts.java (default)',
     'Ghidra/Processors/8051': 'LiftFacts.java (all 5 variants)',
+    'Ghidra/Processors/8085': 'LiftFacts.java (default)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -148,6 +149,7 @@ LIFTING = {
     '80390:BE:24:default': '80390.hex, lifting.py',
     '8051:BE:24:mx51': 'mx51.hex, lifting.py',
     '8051:BE:24:cip-51': 'cip51.hex, lifting.py',
+    '8085:LE:16:default': '8085.hex, lifting.py',
 }
 
 

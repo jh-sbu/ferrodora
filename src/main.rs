@@ -854,6 +854,9 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-cip51") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Cip51), rest)
                 }
+                Some("--raw-8085") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::I8085), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

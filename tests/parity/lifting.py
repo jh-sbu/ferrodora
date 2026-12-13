@@ -172,6 +172,8 @@ MX51_SLA = '8051/data/languages/mx51.sla'
 MX51_SHA = '2d3f47ad3bc5b460ef2a0b7306ad0ad297a2ff9e71153c85c2eb8de823fb4111'
 CIP51_SLA = '8051/data/languages/cip-51.sla'
 CIP51_SHA = '5672affd2cae696230198b37b99d56cf677b2a495231870e9274d6e029bcf27c'
+I8085_SLA = '8085/data/languages/8085.sla'
+I8085_SHA = '4fb6e2bacb905f0cd4077bf3b061817c93e88fd0e8151d847073ce28d04f74a7'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -296,6 +298,7 @@ LANGUAGES = {
     '80390': ('80390:BE:24:default', I80390_SLA, '80390', I80390_SHA),
     'mx51': ('8051:BE:24:mx51', MX51_SLA, 'mx51', MX51_SHA),
     'cip51': ('8051:BE:24:cip-51', CIP51_SLA, 'cip51', CIP51_SHA),
+    '8085': ('8085:LE:16:default', I8085_SLA, '8085', I8085_SHA),
 }
 
 
@@ -645,6 +648,14 @@ def batches(arch, root):
             slots += [bytes([0xa5, i & 0xff]) + rng.randbytes(14) for i in range(3840)]
         yield 'opcodes', op_digest, slots
         return
+    if arch == '8085':
+        examples = (HERE / 'fixtures/8085.hex').read_text().split()
+        yield 'examples', '9468ce5ac86938ffcd400bc2d377cff660ac29ae300dfbfa389d3d8012742a5d', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(8085)
+        yield 'opcodes', 'c090d9567b2c18f6cda65c33cd55194d9799d1d6d33905aef28a8b3f6da8ad59', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(3840))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -818,6 +829,7 @@ def compare(headless, arch):
                 '65c02': '0x1000',
                 '8051': '0x1000',
                 'cip51': '0x1000',
+                '8085': '0x1000',
                 'avr8': '0x1000',
                 'avr8-extended': '0x1000',
                 'avr8-atmega256': '0x1000',
@@ -843,6 +855,7 @@ def compare(headless, arch):
                 '65c02': '0x1000',
                 '8051': '0x1000',
                 'cip51': '0x1000',
+                '8085': '0x1000',
                 'avr8': '0x2000',
                 'avr8-extended': '0x2000',
                 'avr8-atmega256': '0x2000',

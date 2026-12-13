@@ -15,7 +15,8 @@ fn default_base(arch: Architecture) -> u64 {
         | Architecture::M6502
         | Architecture::M65C02
         | Architecture::I8051
-        | Architecture::Cip51 => MSP430_BASE,
+        | Architecture::Cip51
+        | Architecture::I8085 => MSP430_BASE,
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
@@ -1119,6 +1120,7 @@ fn live_ghidra_comparison() {
         "80390" => Architecture::I80390,
         "mx51" => Architecture::Mx51,
         "cip51" => Architecture::Cip51,
+        "8085" => Architecture::I8085,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1349,6 +1351,15 @@ fn ghidra_8051_examples() {
     ] {
         examples(arch, hex, facts);
     }
+}
+
+#[test]
+fn ghidra_8085_examples() {
+    examples(
+        Architecture::I8085,
+        include_str!("parity/fixtures/8085.hex"),
+        include_str!("parity/fixtures/8085.facts"),
+    );
 }
 
 #[test]
