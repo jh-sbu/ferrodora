@@ -40,6 +40,10 @@ pub struct Instruction {
     pub text: String,
     pub ops: Vec<PcodeOp>,
     pub flow: Flow,
+    /// Context for the sequential instruction (including a call's return site).
+    pub fallthrough_context: LiftContext,
+    /// Context for a direct branch or call destination.
+    pub target_context: Option<LiftContext>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -47,11 +51,146 @@ pub enum Architecture {
     #[default]
     X86_64,
     AArch64,
+    Arm32,
+    Thumb,
 }
 
-fn architecture(program: &Program<'_>) -> Result<Architecture, Box<dyn Error>> {
+impl Architecture {
+    fn pointer_size(self) -> u32 {
+        match self {
+            Self::Arm32 | Self::Thumb => 4,
+            _ => 8,
+        }
+    }
+
+    fn address_mask(self) -> u64 {
+        u64::MAX >> (64 - 8 * self.pointer_size())
+    }
+}
+
+/// SLEIGH context at one instruction boundary. Pass the appropriate successor
+/// context from an instruction to lift a sequence or follow a direct BLX.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LiftContext {
+    arch: Architecture,
+    bits: u64,
+}
+
+impl LiftContext {
+    pub fn new(arch: Architecture) -> Self {
+        let bits = match arch {
+            // x86-64.pspec longMode=1, addrsize=2, opsize=1.
+            Architecture::X86_64 => 0x8900_0000_0000_0000,
+            // ARMtTHUMB.pspec sets TMode, the top context bit.
+            Architecture::Thumb => 1 << 63,
+            _ => 0,
+        };
+        Self { arch, bits }
+    }
+
+    pub fn architecture(self) -> Architecture {
+        self.arch
+    }
+
+    /// Resolve an ARM interworking pointer, e.g. a known BX register value.
+    pub fn arm_pointer(pointer: u32) -> (Self, u64) {
+        let arch = if pointer & 1 == 0 {
+            Architecture::Arm32
+        } else {
+            Architecture::Thumb
+        };
+        (Self::new(arch), u64::from(pointer & !1))
+    }
+}
+
+// Mapping symbols apply only within their own section. In ET_REL the
+// symbol value is an offset from the section's synthetic load address.
+fn arm_elf_mode(
+    program: &Program<'_>,
+    elf: &crate::elf::Elf<'_>,
+    pc: u64,
+) -> Result<Architecture, Box<dyn Error>> {
+    use Architecture::{Arm32, Thumb};
+    let block = program
+        .memory
+        .blocks()
+        .iter()
+        .find(|b| b.range.contains(pc));
+    let relocatable = elf.header.file_type == crate::elf_layout::ET_REL;
+    let section = elf
+        .sections
+        .iter()
+        .enumerate()
+        .find_map(|(index, section)| {
+            if section.flags & 4 == 0 {
+                return None;
+            }
+            let base = if relocatable {
+                let block = block?;
+                if section.offset != block.file_offset {
+                    return None;
+                }
+                block.range.start()
+            } else {
+                section.address
+            };
+            let offset = pc.checked_sub(base)?;
+            (offset < section.size).then_some((index as u32, if relocatable { offset } else { pc }))
+        });
+    if let Some((index, address)) = section {
+        let mut mapping = None;
+        let mut function = None;
+        for sym in crate::symbol::elf_symbols(elf)? {
+            if sym.section_index != index {
+                continue;
+            }
+            if sym.symbol_type == 2 {
+                let start = sym.value & !1;
+                if address == start || address.checked_sub(start).is_some_and(|d| d < sym.size) {
+                    function = Some(if sym.value & 1 != 0 { Thumb } else { Arm32 });
+                }
+            } else if sym.symbol_type == 0 && sym.binding == 0 && sym.value <= address {
+                let name = sym.name.split(|&b| b == b'.').next().unwrap();
+                if matches!(name, b"$a" | b"$t" | b"$d")
+                    && mapping.is_none_or(|(at, _)| at < sym.value)
+                {
+                    mapping = Some((sym.value, name));
+                }
+            }
+        }
+        match mapping {
+            Some((_, b"$d")) => return Err(format!("ARM data mapping at {pc:#x}").into()),
+            Some((_, b"$t")) => return Ok(Thumb),
+            Some(_) => return Ok(Arm32),
+            None => {
+                if let Some(arch) = function {
+                    return Ok(arch);
+                }
+            }
+        }
+    }
+    Ok(if elf.header.entry & 1 == 1 {
+        Thumb
+    } else {
+        Arm32
+    })
+}
+
+fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn Error>> {
     use Architecture::*;
     let arch = match &program.format {
+        Format::Elf(e)
+            if e.header.class == Class::Elf32
+                && e.header.endian == Endian::Little
+                && e.header.machine == 40 =>
+        {
+            return arm_elf_mode(program, e, pc);
+        }
+        Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32 => match p.machine {
+            0x1c0 => Some(Arm32),
+            0x1c2 | 0x1c4 => Some(Thumb),
+            _ => None,
+        },
         Format::Elf(e) if e.header.class == Class::Elf64 && e.header.endian == Endian::Little => {
             match e.header.machine {
                 62 => Some(X86_64),
@@ -65,6 +204,7 @@ fn architecture(program: &Program<'_>) -> Result<Architecture, Box<dyn Error>> {
             _ => None,
         },
         Format::MachO(m) if m.endian == Endian::Little => match m.cpu_type {
+            12 => Some(Arm32),
             0x1000007 => Some(X86_64),
             0x100000c => Some(AArch64),
             _ => None,
@@ -72,12 +212,12 @@ fn architecture(program: &Program<'_>) -> Result<Architecture, Box<dyn Error>> {
         Format::Raw => Some(X86_64),
         _ => None,
     };
-    arch.ok_or_else(|| "lifting requires little-endian x86-64 or AArch64".into())
+    arch.ok_or_else(|| "lifting requires little-endian x86-64, AArch64, ARM32 or Thumb".into())
 }
 
 /// Lift one instruction in default context. Raw programs default to x86-64.
 pub fn lift(program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error>> {
-    lift_at(program, pc, architecture(program)?)
+    LiftContext::new(architecture(program, pc)?).lift(program, pc)
 }
 
 /// Select the instruction set explicitly for raw bytes.
@@ -89,43 +229,67 @@ pub fn lift_raw(
     if !matches!(program.format, Format::Raw) {
         return Err("lift_raw requires a raw program".into());
     }
-    lift_at(program, pc, arch)
+    LiftContext::new(arch).lift(program, pc)
 }
 
-fn lift_at(
-    program: &Program<'_>,
-    pc: u64,
-    arch: Architecture,
-) -> Result<Instruction, Box<dyn Error>> {
-    if arch == Architecture::AArch64 && !pc.is_multiple_of(4) {
-        return Err(format!("unaligned AArch64 instruction at {pc:#x}").into());
-    }
-    let block = program
-        .memory
-        .blocks()
-        .iter()
-        .find(|b| {
-            b.range.contains(pc) && (b.permissions.execute || matches!(program.format, Format::Raw))
+impl LiftContext {
+    /// Lift at a physical instruction address using this explicit context.
+    pub fn lift(self, program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error>> {
+        let arch = self.arch;
+        let alignment = match arch {
+            Architecture::X86_64 => 1,
+            Architecture::Thumb => 2,
+            _ => 4,
+        };
+        if pc > arch.address_mask() || !pc.is_multiple_of(alignment) {
+            return Err(format!("invalid {arch:?} instruction at {pc:#x}").into());
+        }
+        let block = program
+            .memory
+            .blocks()
+            .iter()
+            .find(|b| {
+                b.range.contains(pc)
+                    && (b.permissions.execute || matches!(program.format, Format::Raw))
+            })
+            .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
+        let limit = match arch {
+            Architecture::X86_64 => 15,
+            _ => 4,
+        };
+        let available =
+            1 + (block.range.end().min(arch.address_mask()) - pc).min(limit - 1) as usize;
+        let bytes = program.memory.read(pc, available)?;
+        let decoded = sleigh::decode(self, &bytes, pc)
+            .ok_or_else(|| format!("invalid or truncated instruction at {pc:#x}"))?;
+        let sleigh::Decoded {
+            len,
+            text,
+            ops,
+            fallthrough_context,
+            target,
+        } = decoded;
+        let range =
+            AddressRange::from_start_len(pc, len as u64).ok_or("instruction address overflow")?;
+        let next = pc.wrapping_add(len as u64) & arch.address_mask();
+        let flow = instruction_flow(&ops, next);
+        Ok(Instruction {
+            range,
+            text,
+            ops,
+            flow,
+            fallthrough_context,
+            target_context: matches!(
+                flow,
+                Flow::Call {
+                    target: Some(_),
+                    ..
+                } | Flow::Jump(_)
+                    | Flow::Conditional { .. }
+            )
+            .then_some(target),
         })
-        .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
-    let limit = match arch {
-        Architecture::X86_64 => 15,
-        Architecture::AArch64 => 4,
-    };
-    let available = 1 + (block.range.end() - pc).min(limit - 1) as usize;
-    let bytes = program.memory.read(pc, available)?;
-    let (len, text, ops) = sleigh::decode(arch, &bytes, pc)
-        .ok_or_else(|| format!("invalid or truncated instruction at {pc:#x}"))?;
-    let range =
-        AddressRange::from_start_len(pc, len as u64).ok_or("instruction address overflow")?;
-    let next = pc.wrapping_add(len as u64);
-    let flow = instruction_flow(&ops, next);
-    Ok(Instruction {
-        range,
-        text,
-        ops,
-        flow,
-    })
+    }
 }
 
 // Relative p-code labels are local to one instruction. A conditional skip
@@ -183,19 +347,22 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         return_value: None,
     };
     let mut pc = entry;
-    let arch = architecture(program)?;
-    // RAX and X0 in the respective SLEIGH register spaces.
+    let arch = architecture(program, pc)?;
+    let mut context = LiftContext::new(arch);
+    // RAX, X0 and R0 in the respective SLEIGH register spaces.
     let return_offset = match arch {
         Architecture::X86_64 => 0,
         Architecture::AArch64 => 0x4000,
+        Architecture::Arm32 | Architecture::Thumb => 0x20,
     };
+    let return_size = arch.pointer_size();
     let mut result = None;
     let mut leaders = std::collections::BTreeSet::from([entry]);
     while !f.instructions.contains_key(&pc) {
         if f.instructions.len() >= 65536 {
             return Err("instruction budget exceeded".into());
         }
-        let ins = lift_at(program, pc, arch)?;
+        let ins = context.lift(program, pc)?;
         if f.instructions
             .range(..=ins.range.end())
             .next_back()
@@ -207,11 +374,11 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         for op in &ins.ops {
             if let Some(v) = op.output
                 && v.space == REGISTER
-                && (return_offset..return_offset + 8).contains(&v.offset)
+                && (return_offset..return_offset + u64::from(return_size)).contains(&v.offset)
             {
                 result = if !conditional
                     && v.offset == return_offset
-                    && v.size == 8
+                    && v.size == return_size
                     && op.opcode == Opcode::Copy
                     && op.inputs[0].space == CONSTANT
                 {
@@ -221,11 +388,18 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
                 };
             }
             conditional |= matches!(op.opcode, Opcode::Cbranch | Opcode::Branch);
-            if op.opcode == Opcode::Callother {
+            // ARM SetThumbMode updates the ISA state on BX, including BX LR.
+            let set_mode = matches!(arch, Architecture::Arm32 | Architecture::Thumb)
+                && op
+                    .inputs
+                    .first()
+                    .is_some_and(|v| v.space == CONSTANT && v.offset == 0x3e);
+            if op.opcode == Opcode::Callother && !set_mode {
                 result = None;
             }
         }
         let flow = ins.flow;
+        context = ins.target_context.unwrap_or(ins.fallthrough_context);
         f.instructions.insert(pc, ins);
         match flow {
             Flow::Next(next) => pc = next,

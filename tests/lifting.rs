@@ -36,6 +36,20 @@ fn compare(arch: Architecture, bytes: &[u8], expected: &str) {
 }
 
 #[test]
+fn ghidra_arm_examples() {
+    examples(
+        Architecture::Arm32,
+        include_str!("parity/fixtures/arm32.hex"),
+        include_str!("parity/fixtures/arm32.facts"),
+    );
+    examples(
+        Architecture::Thumb,
+        include_str!("parity/fixtures/thumb.hex"),
+        include_str!("parity/fixtures/thumb.facts"),
+    );
+}
+
+#[test]
 fn ghidra_long_mode_examples() {
     examples(
         Architecture::X86_64,
@@ -84,6 +98,8 @@ fn live_ghidra_comparison() {
     let arch = match std::env::var("FERRODORA_ARCH").unwrap().as_str() {
         "x86-64" => Architecture::X86_64,
         "aarch64" => Architecture::AArch64,
+        "arm32" => Architecture::Arm32,
+        "thumb" => Architecture::Thumb,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -233,5 +249,119 @@ fn aarch64_flow_and_alignment() {
     assert_eq!(
         lift_raw(&p, pc, Architecture::AArch64).unwrap().flow,
         Flow::Jump(0)
+    );
+}
+
+#[test]
+fn arm_interworking() {
+    use ferrodora::analysis::LiftContext;
+    for (arch, bytes, dest, offset) in [
+        (Architecture::Arm32, [0, 0, 0, 0xfa], Architecture::Thumb, 8),
+        (
+            Architecture::Thumb,
+            [0, 0xf0, 0, 0xe8],
+            Architecture::Arm32,
+            4,
+        ),
+    ] {
+        let program = Program::from_raw(&bytes, BASE).unwrap();
+        let ins = lift_raw(&program, BASE, arch).unwrap();
+        assert_eq!(
+            ins.flow,
+            Flow::Call {
+                target: Some(BASE + offset),
+                fallthrough: BASE + 4
+            }
+        );
+        assert_eq!(ins.fallthrough_context, LiftContext::new(arch));
+        assert_eq!(ins.target_context, Some(LiftContext::new(dest)));
+    }
+    let (ctx, pc) = LiftContext::arm_pointer(BASE as u32 + 1);
+    assert_eq!(ctx.architecture(), Architecture::Thumb);
+    assert_eq!(pc, BASE);
+}
+
+#[test]
+fn thumb_it_context() {
+    use ferrodora::analysis::LiftContext;
+    let p = Program::from_raw(&[0x0c, 0xbf, 1, 0x20, 2, 0x20, 3, 0x20], BASE).unwrap();
+    let mut ctx = LiftContext::new(Architecture::Thumb);
+    for (i, expected) in ["ite eq", "mov.eq r0,#0x1", "mov.ne r0,#0x2", "movs r0,#0x3"]
+        .into_iter()
+        .enumerate()
+    {
+        let ins = ctx.lift(&p, BASE + 2 * i as u64).unwrap();
+        assert_eq!(ins.text, expected);
+        assert_eq!(
+            ins.ops
+                .iter()
+                .any(|op| op.opcode == ferrodora::pcode::Opcode::Cbranch),
+            i == 1 || i == 2
+        );
+        ctx = ins.fallthrough_context;
+    }
+}
+
+#[test]
+fn arm_pe_return_values() {
+    for (machine, code) in [
+        (0x1c0u16, &[0x2a, 0, 0xa0, 0xe3, 0x1e, 0xff, 0x2f, 0xe1][..]),
+        (0x1c4, &[0x2a, 0x20, 0x70, 0x47]),
+    ] {
+        let mut image = include_bytes!("parity/fixtures/config32.pe").to_vec();
+        image[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+        image[0x200..0x200 + code.len()].copy_from_slice(code);
+        let program = Program::from_bytes(&image).unwrap();
+        assert_eq!(analyze(&program, BASE).unwrap().return_value, Some(42));
+    }
+}
+
+#[test]
+fn arm_elf_mapping_symbols() {
+    let image = include_bytes!("parity/fixtures/interwork.o");
+    for base in [0x10000, BASE] {
+        let p = Program::from_elf_at(image, base).unwrap();
+        for (offset, expected) in [(0, 42), (12, 7), (16, 9)] {
+            assert_eq!(
+                analyze(&p, base + offset).unwrap().return_value,
+                Some(expected)
+            );
+        }
+        assert!(lift(&p, base + 8).is_err());
+        assert_eq!(lift(&p, base + 14).unwrap().flow, Flow::Return);
+    }
+}
+
+#[test]
+fn arm_alignment_and_address_width() {
+    for (arch, code, pc) in [
+        (Architecture::Arm32, &[0, 0, 0xa0, 0xe1][..], 0xfffffffc),
+        (Architecture::Thumb, &[0, 0xbf], 0xfffffffe),
+    ] {
+        let p = Program::from_raw(code, pc).unwrap();
+        assert_eq!(lift_raw(&p, pc, arch).unwrap().flow, Flow::Next(0));
+        for bad in [pc / 2, 1 << 32] {
+            assert!(lift_raw(&Program::from_raw(code, bad).unwrap(), bad, arch).is_err());
+        }
+    }
+    let p = Program::from_raw(&[0, 0xf0, 0, 0xf8], 0xfffffffe).unwrap();
+    assert!(lift_raw(&p, 0xfffffffe, Architecture::Thumb).is_err());
+}
+
+#[test]
+fn arm_link_register_context_lasts_one_instruction() {
+    let p = Program::from_raw(&[0x0f, 0xe0, 0xa0, 0xe1, 0x10, 0xff, 0x2f, 0xe1], BASE).unwrap();
+    let first = lift_raw(&p, BASE, Architecture::Arm32).unwrap();
+    let bx = first.fallthrough_context.lift(&p, BASE + 4).unwrap();
+    assert_eq!(
+        bx.flow,
+        Flow::Call {
+            target: None,
+            fallthrough: BASE + 8
+        }
+    );
+    assert_eq!(
+        lift_raw(&p, BASE + 4, Architecture::Arm32).unwrap().flow,
+        Flow::Indirect
     );
 }

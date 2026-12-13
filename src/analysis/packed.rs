@@ -8,16 +8,19 @@ impl Architecture {
     fn data(self) -> &'static [u8] {
         match self {
             Self::X86_64 => include_bytes!("x86-64.packed"),
+            Self::Arm32 | Self::Thumb => include_bytes!("arm32.packed"),
             Self::AArch64 => include_bytes!("aarch64.packed"),
         }
     }
 
     fn language(self) -> &'static Language {
         static X86: LazyLock<Language> = LazyLock::new(|| parse(Architecture::X86_64));
-        static ARM: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64));
+        static ARM32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Arm32));
+        static ARM64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64));
         match self {
             Self::X86_64 => &X86,
-            Self::AArch64 => &ARM,
+            Self::AArch64 => &ARM64,
+            Self::Arm32 | Self::Thumb => &ARM32,
         }
     }
 
@@ -44,7 +47,10 @@ pub const TOKEN_FIELD: u8 = 27;
 pub const CONTEXT_FIELD: u8 = 29;
 pub const RELATIVE: u8 = 31;
 pub const CONTEXT_OP: u8 = 32;
+pub const END_SYM: u8 = 43;
+pub const COMMIT: u8 = 79;
 pub const AND: u8 = 47;
+pub const DIV: u8 = 48;
 pub const LSHIFT: u8 = 49;
 pub const MINUS: u8 = 50;
 pub const MULT: u8 = 51;
@@ -80,6 +86,7 @@ pub const START_BIT: u8 = 14;
 pub const SIZE: u8 = 15;
 pub const MIN_LEN: u8 = 18;
 pub const BASE: u8 = 19;
+pub const NUMBER: u8 = 20;
 pub const CONTEXT: u8 = 21;
 pub const PARENT: u8 = 22;
 pub const SUBSYM: u8 = 23;

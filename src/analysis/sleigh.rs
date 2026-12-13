@@ -2,12 +2,15 @@
 //! Resolve constructors first. Only then is inst_next known for RIP-relative
 //! expressions, operand exports, and the final p-code expansion.
 use super::packed::*;
-use super::{Architecture, CONSTANT, RAM, REGISTER, UNIQUE};
+use super::{Architecture, CONSTANT, LiftContext, RAM, REGISTER, UNIQUE};
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 
 struct Decoder<'a> {
     bytes: &'a [u8],
     context: u64,
+    arch: Architecture,
+    fallthrough: LiftContext,
+    target: LiftContext,
     pc: u64,
     next: u64,
 }
@@ -112,6 +115,7 @@ impl Decoder<'_> {
             NOT => !arg(0),
             PLUS_EXP => arg(0).wrapping_add(arg(1)),
             MULT => arg(0).wrapping_mul(arg(1)),
+            DIV => (arg(0) as i64).wrapping_div(arg(1) as i64) as u64,
             AND => arg(0) & arg(1),
             OR => arg(0) | arg(1),
             XOR => arg(0) ^ arg(1),
@@ -142,6 +146,23 @@ impl Decoder<'_> {
                         end: pos + def.get(MIN_LEN) as usize,
                         tree: None,
                     });
+                }
+                // ARM8_le commits either to inst_next (IT state, LRset,
+                // ThumbEE) or a direct BLX target. Snapshot at the directive,
+                // before a later context operation can restore TMode.
+                COMMIT if matches!(self.arch, Architecture::Arm32 | Architecture::Thumb) => {
+                    let mask = part.get(MASK) << (32 * (1 - part.get(NUMBER)));
+                    let dest = if part.symbol(part.get(ID)).kind == END_SYM {
+                        &mut self.fallthrough
+                    } else {
+                        &mut self.target
+                    };
+                    dest.bits = (dest.bits & !mask) | (self.context & mask);
+                    dest.arch = if dest.bits >> 63 == 1 {
+                        Architecture::Thumb
+                    } else {
+                        Architecture::Arm32
+                    };
                 }
                 CONTEXT_OP => {
                     let shift = 32 * (1 - part.get(WORD)) + part.get(SHIFT);
@@ -273,7 +294,7 @@ impl Decoder<'_> {
             START => self.pc,
             NEXT => self.next,
             CUR_SPACE => RAM.into(),
-            CUR_SIZE => 8,
+            CUR_SIZE => u64::from(self.arch.pointer_size()),
             HANDLE => {
                 let v = args[n.get(VAL) as usize].value;
                 match n.get(SELECT) {
@@ -301,7 +322,10 @@ impl Decoder<'_> {
         let parts = result.children();
         let field = |i: usize| self.fix(parts[i], args);
         let size = field(1) as u32;
-        let value = var(field(0) as u32, field(3), size);
+        let mut value = var(field(0) as u32, field(3), size);
+        if value.space == RAM {
+            value.offset &= self.arch.address_mask();
+        }
         if parts[2].kind == REAL {
             let ptr = if parts[3].kind == HANDLE {
                 args[parts[3].get(VAL) as usize].pointer
@@ -331,6 +355,9 @@ impl Decoder<'_> {
             self.fix(offset, args),
             self.fix(parts[2], args) as u32,
         );
+        if v.space == RAM {
+            v.offset &= self.arch.address_mask();
+        }
         if v.space == CONSTANT && v.size != 0 {
             v.offset &= mask(8 * u64::from(v.size))
         }
@@ -473,6 +500,15 @@ fn render(
     }
     if printed != 1 || value.space == UNIQUE {
         scalar_range = None;
+    } else if value.space == CONSTANT
+        && value.size == 4
+        && (value.offset as i64) < 0
+        && let Some(range) = &mut scalar_range
+    {
+        // Signed Scalar display uses the exported width (e.g. ARM ADR).
+        let shown = scalar(value.offset as i32 as u64);
+        text.replace_range(range.clone(), &shown);
+        range.end = range.start + shown.len();
     } else if value.space == RAM
         && let Some(range) = scalar_range.take()
     {
@@ -522,24 +558,33 @@ fn unimplemented_op() -> PcodeOp {
     }
 }
 
-pub(super) fn decode(
-    arch: Architecture,
-    bytes: &[u8],
-    pc: u64,
-) -> Option<(usize, String, Vec<PcodeOp>)> {
+pub(super) struct Decoded {
+    pub len: usize,
+    pub text: String,
+    pub ops: Vec<PcodeOp>,
+    pub fallthrough_context: LiftContext,
+    pub target: LiftContext,
+}
+
+pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Decoded> {
+    let arch = initial.arch;
+    let mut successor = LiftContext::new(arch);
+    if matches!(arch, Architecture::Arm32 | Architecture::Thumb) {
+        // Only TMode and TEEMode persist. LRset and condit are noflow
+        // fields and must be committed again for each instruction.
+        successor.bits |= initial.bits & (1 << 59);
+    }
     let mut decoder = Decoder {
         bytes,
-        context: match arch {
-            // x86-64.pspec: longMode=1, addrsize=2, opsize=1, rexprefix=0.
-            Architecture::X86_64 => 0x8900_0000_0000_0000,
-            // AARCH64.pspec disables ShowPAC, PAC_clobber, ShowBTI and ShowMemTag.
-            Architecture::AArch64 => 0,
-        },
+        arch,
+        context: initial.bits,
+        fallthrough: successor,
+        target: successor,
         pc,
         next: 0,
     };
     let tree = decoder.resolve(arch.root(), 0, 0)?;
-    decoder.next = pc.wrapping_add(tree.end as u64);
+    decoder.next = pc.wrapping_add(tree.end as u64) & arch.address_mask();
     let mut result = decoder.build(&tree)?;
     // An operand with no export cannot supply a varnode (e.g. indexed
     // USDOT). Ghidra replaces the entire failed expansion with UNIMPLEMENTED.
@@ -552,7 +597,13 @@ pub(super) fn decode(
     }
     let text = match arch {
         Architecture::X86_64 => result.text.trim().to_owned(),
-        Architecture::AArch64 => result.text,
+        _ => result.text,
     };
-    Some((tree.end, text, result.ops))
+    Some(Decoded {
+        len: tree.end,
+        text,
+        ops: result.ops,
+        fallthrough_context: decoder.fallthrough,
+        target: decoder.target,
+    })
 }

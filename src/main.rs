@@ -1,3 +1,4 @@
+use ferrodora::analysis::Architecture;
 use ferrodora::elf::Elf;
 use ferrodora::elf_relocation::{elf_relocations, elf_relr_offsets};
 use ferrodora::macho_universal::{Universal, is_universal};
@@ -17,7 +18,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
-  ferrodora lift [--raw BASE | --raw-aarch64 BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
+  ferrodora lift [--raw BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
   ferrodora analyze FILE ADDRESS
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -407,8 +408,7 @@ fn print_pe_relocations(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dy
 
 enum Input {
     Auto,
-    Raw(u64),
-    RawAarch64(u64),
+    Raw(u64, Architecture),
     PeBase(u64),
     Relocatable(u64),
     Fixups(u64),
@@ -454,9 +454,15 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         [flag, value, rest @ ..] if matches!(command, "info" | "read" | "lift") => {
             match flag.to_str() {
                 Some("--raw-aarch64") if command == "lift" => {
-                    (Input::RawAarch64(number(value)?), rest)
+                    (Input::Raw(number(value)?, Architecture::AArch64), rest)
                 }
-                Some("--raw") => (Input::Raw(number(value)?), rest),
+                Some("--raw-arm32") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Arm32), rest)
+                }
+                Some("--raw-thumb") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Thumb), rest)
+                }
+                Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),
                 Some("--reloc-base") => (Input::Relocatable(number(value)?), rest),
@@ -636,7 +642,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         _ => {}
     }
     let program = match input {
-        Input::Raw(base) | Input::RawAarch64(base) => Program::from_raw(&bytes, base)?,
+        Input::Raw(base, _) => Program::from_raw(&bytes, base)?,
         Input::PeBase(base) => Program::from_pe_at(&bytes, base)?,
         Input::Fixups(base) => Program::from_elf_relocated(&bytes, base)?,
         Input::Relocatable(base) => Program::from_elf_at(&bytes, base)?,
@@ -664,10 +670,10 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         Input::Auto => Program::from_bytes(&bytes)?,
     };
     if command == "lift" {
-        use ferrodora::analysis::{Architecture, lift, lift_raw};
+        use ferrodora::analysis::{lift, lift_raw};
         let pc = number(&args[1])?;
         match input {
-            Input::RawAarch64(_) => lift_raw(&program, pc, Architecture::AArch64),
+            Input::Raw(_, arch) => lift_raw(&program, pc, arch),
             _ => lift(&program, pc),
         }?
         .write_lift(out)?;
