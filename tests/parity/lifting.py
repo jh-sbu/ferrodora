@@ -178,6 +178,8 @@ BPF_SLA = 'BPF/data/languages/BPF_le.sla'
 BPF_SHA = '39b279b51f1060c75a7dc9e044112218e27bf0d59d6289eae52c1624cff5bf5c'
 CP1600_SLA = 'CP1600/data/languages/CP1600.sla'
 CP1600_SHA = '74a74f6bbedfd1bc9b02e37ef36ade68f31d118203568e77db5480b27a89cc1f'
+CR16C_SLA = 'CR16/data/languages/CR16C.sla'
+CR16C_SHA = '2d5729004661d36537815d1cb3e2b5de699dd97c6e6b1780395807fe4575c972'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -305,6 +307,7 @@ LANGUAGES = {
     '8085': ('8085:LE:16:default', I8085_SLA, '8085', I8085_SHA),
     'bpf': ('BPF:LE:32:default', BPF_SLA, 'bpf', BPF_SHA),
     'cp1600': ('CP1600:BE:16:default', CP1600_SLA, 'cp1600', CP1600_SHA),
+    'cr16c': ('CR16C:LE:16:default', CR16C_SLA, 'cr16c', CR16C_SHA),
 }
 
 
@@ -677,6 +680,14 @@ def batches(arch, root):
         rng = random.Random(1600)
         yield 'words', '8371005416efde239c4d9196e7a9879a238b6aa8bfa2aa8a25d54dea29500e02', (
             (i & 0x03ff).to_bytes(2, 'big') + rng.randbytes(14) for i in range(4096))
+        return
+    if arch == 'cr16c':
+        examples = (HERE / 'fixtures/cr16c.hex').read_text().split()
+        yield 'examples', '77ff370156e248b88672d2f8bcaa68d57e1a999dcfc7d8293af830d7edf1ef5a', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(1616)
+        yield 'words', '23577657a3701b8bb916914e113ad0a8a15e25ce7ed7c4925ab00d19462d1522', (
+            i.to_bytes(2, 'little') + rng.randbytes(14) for i in range(65536))
         return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()

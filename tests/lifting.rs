@@ -1124,6 +1124,7 @@ fn live_ghidra_comparison() {
         "8085" => Architecture::I8085,
         "bpf" => Architecture::Bpf,
         "cp1600" => Architecture::Cp1600,
+        "cr16c" => Architecture::Cr16C,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1380,6 +1381,15 @@ fn ghidra_cp1600_examples() {
         Architecture::Cp1600,
         include_str!("parity/fixtures/cp1600.hex"),
         include_str!("parity/fixtures/cp1600.facts"),
+    );
+}
+
+#[test]
+fn ghidra_cr16c_examples() {
+    examples(
+        Architecture::Cr16C,
+        include_str!("parity/fixtures/cr16c.hex"),
+        include_str!("parity/fixtures/cr16c.facts"),
     );
 }
 

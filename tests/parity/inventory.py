@@ -19,6 +19,7 @@ CHECKS = {
     'Ghidra/Processors/8085': 'LiftFacts.java (default)',
     'Ghidra/Processors/BPF': 'LiftFacts.java (default)',
     'Ghidra/Processors/CP1600': 'LiftFacts.java (default)',
+    'Ghidra/Processors/CR16': 'LiftFacts.java (CR16C)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -154,6 +155,7 @@ LIFTING = {
     '8085:LE:16:default': '8085.hex, lifting.py',
     'BPF:LE:32:default': 'bpf.hex, lifting.py',
     'CP1600:BE:16:default': 'cp1600.hex, lifting.py',
+    'CR16C:LE:16:default': 'cr16c.hex, lifting.py',
 }
 
 

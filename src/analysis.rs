@@ -198,6 +198,7 @@ pub enum Architecture {
     I8085,
     Bpf,
     Cp1600,
+    Cr16C,
 }
 
 impl Architecture {
@@ -512,7 +513,8 @@ impl Architecture {
             | Self::M68020
             | Self::Coldfire
             | Self::Cpu32
-            | Self::Bpf => 4,
+            | Self::Bpf
+            | Self::Cr16C => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -835,7 +837,8 @@ impl LiftContext {
                 || a == Architecture::Avr32
                 || a.is_pic()
                 || a.is_m68k()
-                || a == Architecture::Cp1600 =>
+                || a == Architecture::Cp1600
+                || a == Architecture::Cr16C =>
             {
                 2
             }
@@ -866,6 +869,7 @@ impl LiftContext {
                         | Architecture::Mx51
                         | Architecture::Bpf
                         | Architecture::Cp1600
+                        | Architecture::Cr16C
                 ) =>
             {
                 8

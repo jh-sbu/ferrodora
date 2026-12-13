@@ -182,6 +182,7 @@ cargo run -- lift --raw-80251 0x401000 i80251.bin 0x401000
 cargo run -- lift --raw-8085 0x1000 i8085.bin 0x1000
 cargo run -- lift --raw-bpf 0x401000 bpf.bin 0x401000
 cargo run -- lift --raw-cp1600 0x2000 cp1600.bin 0x2000
+cargo run -- lift --raw-cr16c 0x401000 cr16c.bin 0x401000
 cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
 cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
@@ -252,6 +253,7 @@ matched Ghidra on these samples.
 | 8085 | `8085:LE:16:default` (`ram`, `io`) | 3,885 |
 | BPF | `BPF:LE:32:default` (`ram`, `packet`, `mem`) | 3,876 |
 | CP1600 | `CP1600:BE:16:default` (word-addressed 16-bit BE `ram`) | 4,141 |
+| CR16 | `CR16C:LE:16:default` (16/32/48-bit CompactRISC) | 65,581 |
 
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -337,8 +339,9 @@ all 5 68000 variants (68040, 68030, 68020, ColdFire, and CPU32),
 8048 (`8048:LE:16:default`),
 all 5 8051 variants (`8051`, `80251`, `80390`, `mx51`, and `cip-51`),
 8085 (`8085:LE:16:default`),
-BPF (`BPF:LE:32:default`), and
-CP1600 (`CP1600:BE:16:default`). Continue extending the
+BPF (`BPF:LE:32:default`),
+CP1600 (`CP1600:BE:16:default`), and
+CR16 (`CR16C:LE:16:default`). Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

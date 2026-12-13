@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 126 languages run by default. Use `--arch` to select one.
+as above. All 127 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -213,7 +213,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('cip51', '8051', 'cip-51'),
                               ('8085', '8085', '8085'),
                               ('bpf', 'BPF', 'BPF_le'),
-                              ('cp1600', 'CP1600', 'CP1600')]:
+                              ('cp1600', 'CP1600', 'CP1600'),
+                              ('cr16c', 'CR16', 'CR16C')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -538,6 +539,17 @@ covers register, direct, indirect, immediate, shift/rotate, branch, and jump
 instructions. The live comparison sweeps 4,096 inputs covering all 1,024 10-bit
 opwords four times with seeded extension words, matching **4,141 inputs**
 against Ghidra 12.3 DEV.
+
+### National Semiconductor CR16C
+
+The CR16C language in `CR16.ldefs` (`CR16C:LE:16:default`, `CR16C.sla`) is
+covered across 16-, 32-, and 48-bit little-endian instructions on its 32-bit
+`ram` space.
+
+`cr16c.hex` (45 distinct mnemonics at base `0x401000`) covers integer
+arithmetic, shifts, bit operations, loads/stores, push/pop, branches, and
+jumps/calls. The live comparison sweeps all 65,536 initial 16-bit halfwords
+with seeded extension bytes, matching **65,581 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

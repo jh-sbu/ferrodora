@@ -125,6 +125,7 @@ impl Architecture {
             Self::I8085 => include_bytes!("8085.packed"),
             Self::Bpf => include_bytes!("bpf.packed"),
             Self::Cp1600 => include_bytes!("cp1600.packed"),
+            Self::Cr16C => include_bytes!("cr16c.packed"),
         }
     }
 
@@ -227,6 +228,7 @@ impl Architecture {
         static I8085: LazyLock<Language> = LazyLock::new(|| parse(Architecture::I8085));
         static BPF: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Bpf));
         static CP1600: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Cp1600));
+        static CR16C: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Cr16C));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -329,6 +331,7 @@ impl Architecture {
             Self::I8085 => &I8085,
             Self::Bpf => &BPF,
             Self::Cp1600 => &CP1600,
+            Self::Cr16C => &CR16C,
         }
     }
 
