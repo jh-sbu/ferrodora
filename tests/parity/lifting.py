@@ -48,6 +48,18 @@ X86_64_SLA = 'x86/data/languages/x86-64.sla'
 X86_64_SHA = '302318e581190f1d5d01c0d10a68e790cbfc2c8429b3127bd3804a19438233cc'
 X86_SLA = 'x86/data/languages/x86.sla'
 X86_SHA = '48c45845c7246d7396d7b8b3d0652ff8fc91d21da7a43dd60fc47c72b143c13f'
+MIPS32BE_SLA = 'MIPS/data/languages/mips32be.sla'
+MIPS32BE_SHA = '35e2a6d8dc08c96460189e2e033811e22a3ee1a26f05927ee75c5bae34a731db'
+MIPS32LE_SLA = 'MIPS/data/languages/mips32le.sla'
+MIPS32LE_SHA = '41292aab14b09adb46fa89382dac083ec90cba8603b5bf3309b404960e890f50'
+MIPS32R6BE_SLA = 'MIPS/data/languages/mips32R6be.sla'
+MIPS32R6BE_SHA = '1a820a1ee1b4acfa94a3dcea0358a421515fc0628c3aa305eb2800a5bce33548'
+MIPS32R6LE_SLA = 'MIPS/data/languages/mips32R6le.sla'
+MIPS32R6LE_SHA = '9c5f0c8a5b92cde6a1ad6ce695a9a7b30b9a3bfb8102185e073cfd896d640706'
+MIPS64BE_SLA = 'MIPS/data/languages/mips64be.sla'
+MIPS64BE_SHA = '2072fa316d24313e23d52163118426b0c3cc1e7119ec2919c0a9bec756f7e099'
+MIPS64LE_SLA = 'MIPS/data/languages/mips64le.sla'
+MIPS64LE_SHA = '8ba0d2aae851841093decf3ffc379291477b1ed52e046cbb19950635ea538b60'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -87,14 +99,28 @@ LANGUAGES = {
                 '1344c5d0875db3602a9d2a2752bf4d58d1fc6b495386465bb6a8bde29e5b4d6a'),
     'riscv64': ('RISCV:LE:64:default', 'RISCV/data/languages/riscv.lp64d.sla', 'riscv64',
                 'f9b79778dac6ed67836795cdc783b19be624fd78bbe51b937f54ce3b9f7af207'),
-    'mips32-be': ('MIPS:BE:32:default', 'MIPS/data/languages/mips32be.sla', 'mips32-be',
-                  '35e2a6d8dc08c96460189e2e033811e22a3ee1a26f05927ee75c5bae34a731db'),
-    'mips32-le': ('MIPS:LE:32:default', 'MIPS/data/languages/mips32le.sla', 'mips32-le',
-                  '41292aab14b09adb46fa89382dac083ec90cba8603b5bf3309b404960e890f50'),
-    'mips64-be': ('MIPS:BE:64:default', 'MIPS/data/languages/mips64be.sla', 'mips64-be',
-                  '2072fa316d24313e23d52163118426b0c3cc1e7119ec2919c0a9bec756f7e099'),
-    'mips64-le': ('MIPS:LE:64:default', 'MIPS/data/languages/mips64le.sla', 'mips64-le',
-                  '8ba0d2aae851841093decf3ffc379291477b1ed52e046cbb19950635ea538b60'),
+    'mips32-be': ('MIPS:BE:32:default', MIPS32BE_SLA, 'mips32-be', MIPS32BE_SHA),
+    'mips32-le': ('MIPS:LE:32:default', MIPS32LE_SLA, 'mips32-le', MIPS32LE_SHA),
+    'mips32-be-16e': ('MIPS:BE:32:16e', MIPS32BE_SLA, 'mips32-be-16e', MIPS32BE_SHA),
+    'mips32-le-16e': ('MIPS:LE:32:16e', MIPS32LE_SLA, 'mips32-le-16e', MIPS32LE_SHA),
+    'mips32-be-r6': ('MIPS:BE:32:R6', MIPS32R6BE_SLA, 'mips32-be-r6', MIPS32R6BE_SHA),
+    'mips32-le-r6': ('MIPS:LE:32:R6', MIPS32R6LE_SLA, 'mips32-le-r6', MIPS32R6LE_SHA),
+    'mips32-be-micro': ('MIPS:BE:32:micro', MIPS32BE_SLA, 'mips32-be-micro', MIPS32BE_SHA),
+    'mips32-le-micro': ('MIPS:LE:32:micro', MIPS32LE_SLA, 'mips32-le-micro', MIPS32LE_SHA),
+    'mips64-be': ('MIPS:BE:64:default', MIPS64BE_SLA, 'mips64-be', MIPS64BE_SHA),
+    'mips64-le': ('MIPS:LE:64:default', MIPS64LE_SLA, 'mips64-le', MIPS64LE_SHA),
+    'mips64-be-16e': ('MIPS:BE:64:16e', MIPS64BE_SLA, 'mips64-be-16e', MIPS64BE_SHA),
+    'mips64-le-16e': ('MIPS:LE:64:16e', MIPS64LE_SLA, 'mips64-le-16e', MIPS64LE_SHA),
+    'mips64-be-micro': ('MIPS:BE:64:micro', MIPS64BE_SLA, 'mips64-be-micro', MIPS64BE_SHA),
+    'mips64-le-micro': ('MIPS:LE:64:micro', MIPS64LE_SLA, 'mips64-le-micro', MIPS64LE_SHA),
+    'mips64-be-r6': ('MIPS:BE:64:R6', MIPS64BE_SLA, 'mips64-be-r6', MIPS64BE_SHA),
+    'mips64-le-r6': ('MIPS:LE:64:R6', MIPS64LE_SLA, 'mips64-le-r6', MIPS64LE_SHA),
+    'mips64-be-32addr': ('MIPS:BE:64:64-32addr', MIPS64BE_SLA, 'mips64-be-32addr', MIPS64BE_SHA),
+    'mips64-le-32addr': ('MIPS:LE:64:64-32addr', MIPS64LE_SLA, 'mips64-le-32addr', MIPS64LE_SHA),
+    'mips64-be-micro-32addr': ('MIPS:BE:64:micro64-32addr', MIPS64BE_SLA, 'mips64-be-micro-32addr', MIPS64BE_SHA),
+    'mips64-le-micro-32addr': ('MIPS:LE:64:micro64-32addr', MIPS64LE_SLA, 'mips64-le-micro-32addr', MIPS64LE_SHA),
+    'mips64-be-r6-32addr': ('MIPS:BE:64:64-32R6addr', MIPS64BE_SLA, 'mips64-be-r6-32addr', MIPS64BE_SHA),
+    'mips64-le-r6-32addr': ('MIPS:LE:64:64-32R6addr', MIPS64LE_SLA, 'mips64-le-r6-32addr', MIPS64LE_SHA),
 }
 
 
@@ -118,6 +144,16 @@ def mips_words(order):
         yield word.to_bytes(4, order) + slot.to_bytes(4, order) + bytes(8)
 
 
+def mips16e_halfwords(order):
+    rng = random.Random(161616)
+    for first in range(65536):
+        # Provide a valid MIPS16e delay slot (nop, li, or PC-relative addiu for ext_delay).
+        slot = rng.choice([0x6500, 0x6c2a, 0x0801])
+        # 2-byte delayed transfers (jr, jalr) place the slot in the second halfword.
+        second = slot if (first & 0xf89f) == 0xe800 else rng.randrange(65536)
+        yield first.to_bytes(2, order) + second.to_bytes(2, order) + slot.to_bytes(2, order) + bytes(10)
+
+
 def batches(arch, root):
     if arch in ('powerpc32', 'powerpc64'):
         examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
@@ -138,14 +174,38 @@ def batches(arch, root):
         digest = {
             'mips32-be': 'dc1d032a39eef98bc2e47a87dc69d87ca53ca8d4a7184876593e3b5b6a0d09d1',
             'mips32-le': '0c194c86bb271e01ec80c9b0fdccbaabe0f9f7acad2bf78414319c7c6e0526c0',
+            'mips32-be-16e': '0b58de381943c22c108d3bf70a18147a6a0f35639bb544cb748c32866ebab635',
+            'mips32-le-16e': 'ef91759c951364cd961788745d109746c6b246a2983546256ef6204ec5ee0e91',
+            'mips32-be-r6': '395f48f12d077b2978a7ddc36e760eff5cd28705e2368129f95aefb97b9c5905',
+            'mips32-le-r6': '1325bbefd8d20fc92c1ffddb1b57a48e358eb6808dc284ae65f274e1aa70f3c4',
+            'mips32-be-micro': '3b2e549a32b3bb30b17943bc1275e91aec4c5ae89f71a6fddc921e9afcdfd633',
+            'mips32-le-micro': '31e2f718d23209e2ac9ac71106434fe01b147e0cc960d1ca2af3a13e188dd706',
             'mips64-be': '07a9fa4d896367c8d2c7d2b0e83afcc912d070eef12cfa3456652aee5250e7a4',
             'mips64-le': '111e514b10b00aa59efd14327b19a13ebce9782d035441ad14b60c7045aa0fe7',
+            'mips64-be-16e': '0b58de381943c22c108d3bf70a18147a6a0f35639bb544cb748c32866ebab635',
+            'mips64-le-16e': 'ef91759c951364cd961788745d109746c6b246a2983546256ef6204ec5ee0e91',
+            'mips64-be-micro': '551377c5c4670a49668a00ecc3f6299f3bc641c573c97d9f005bbbb3c002834e',
+            'mips64-le-micro': '401bec2b3ef1a28ba3d4e47ca0d405e95b8a265d7def90592edb09141c38ed41',
+            'mips64-be-r6': '08ca05a89303a5361b7d775a61b7a0e044fe75d7b1d64b365b613540dea9af45',
+            'mips64-le-r6': 'd017bec41aeb4521b3a630a7495897abead1936e1821e0de4b74104070075143',
+            'mips64-be-32addr': '07a9fa4d896367c8d2c7d2b0e83afcc912d070eef12cfa3456652aee5250e7a4',
+            'mips64-le-32addr': '111e514b10b00aa59efd14327b19a13ebce9782d035441ad14b60c7045aa0fe7',
+            'mips64-be-micro-32addr': '551377c5c4670a49668a00ecc3f6299f3bc641c573c97d9f005bbbb3c002834e',
+            'mips64-le-micro-32addr': '401bec2b3ef1a28ba3d4e47ca0d405e95b8a265d7def90592edb09141c38ed41',
+            'mips64-be-r6-32addr': '08ca05a89303a5361b7d775a61b7a0e044fe75d7b1d64b365b613540dea9af45',
+            'mips64-le-r6-32addr': 'd017bec41aeb4521b3a630a7495897abead1936e1821e0de4b74104070075143',
         }[arch]
         yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
-        big = arch.endswith('-be')
-        digest = ('536bbe8496af68ac63301a37234ce9976734e41cbd5c105c88cb636879c3c056' if big else
-                  'a0f6c850e32313e23b5c3bca78f60dc4001a514eafc9e03a9b3246668171b55d')
-        yield 'encodings', digest, mips_words('big' if big else 'little')
+        big = '-be' in arch
+        order = 'big' if big else 'little'
+        if arch.endswith('-16e'):
+            digest = ('a5e61c732360463b6338bd1959ac43c338dd38882dffc03998c253665980e2b5' if big else
+                      'e190472b1daef4b387d0e5a2a87b0717515ef48eaf082b1822c1e36196044e81')
+            yield 'halfwords', digest, mips16e_halfwords(order)
+        else:
+            digest = ('536bbe8496af68ac63301a37234ce9976734e41cbd5c105c88cb636879c3c056' if big else
+                      'a0f6c850e32313e23b5c3bca78f60dc4001a514eafc9e03a9b3246668171b55d')
+            yield 'encodings', digest, mips_words(order)
         return
     if arch in ('arm32', 'thumb') or arch.startswith('arm-'):
         examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
@@ -288,8 +348,26 @@ def compare(headless, arch):
         'x86-16-real': 'x86',
         'mips32-be': 'mips32be',
         'mips32-le': 'mips32le',
+        'mips32-be-16e': 'mips32be',
+        'mips32-le-16e': 'mips32le',
+        'mips32-be-r6': 'mips32r6be',
+        'mips32-le-r6': 'mips32r6le',
+        'mips32-be-micro': 'mips32be',
+        'mips32-le-micro': 'mips32le',
         'mips64-be': 'mips64be',
         'mips64-le': 'mips64le',
+        'mips64-be-16e': 'mips64be',
+        'mips64-le-16e': 'mips64le',
+        'mips64-be-micro': 'mips64be',
+        'mips64-le-micro': 'mips64le',
+        'mips64-be-r6': 'mips64be',
+        'mips64-le-r6': 'mips64le',
+        'mips64-be-32addr': 'mips64be',
+        'mips64-le-32addr': 'mips64le',
+        'mips64-be-micro-32addr': 'mips64be',
+        'mips64-le-micro-32addr': 'mips64le',
+        'mips64-be-r6-32addr': 'mips64be',
+        'mips64-le-r6-32addr': 'mips64le',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():

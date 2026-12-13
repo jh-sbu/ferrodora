@@ -18,7 +18,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
-  ferrodora lift [--raw BASE | --raw-x86-64-compat32 BASE | --raw-x86-32 BASE | --raw-x86-32-smm BASE | --raw-x86-16-protected BASE | --raw-x86-16-real BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-arm-v8-be BASE | --raw-arm-v8t-be BASE | --raw-arm-v8-lebe BASE | --raw-arm-v8m-le BASE | --raw-arm-v8m-be BASE | --raw-arm-v7-le BASE | --raw-arm-v7-be BASE | --raw-arm-v7-lebe BASE | --raw-arm-cortex-le BASE | --raw-arm-cortex-be BASE | --raw-arm-v6-le BASE | --raw-arm-v6-be BASE | --raw-arm-v5t-le BASE | --raw-arm-v5t-be BASE | --raw-arm-v5-le BASE | --raw-arm-v5-be BASE | --raw-arm-v4t-le BASE | --raw-arm-v4t-be BASE | --raw-arm-v4-le BASE | --raw-arm-v4-be BASE | --raw-powerpc32 BASE | --raw-powerpc64 BASE | --raw-riscv32 BASE | --raw-riscv64 BASE | --raw-mips32-be BASE | --raw-mips32-le BASE | --raw-mips64-be BASE | --raw-mips64-le BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
+  ferrodora lift [--raw BASE | --raw-x86-64-compat32 BASE | --raw-x86-32 BASE | --raw-x86-32-smm BASE | --raw-x86-16-protected BASE | --raw-x86-16-real BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-arm-v8-be BASE | --raw-arm-v8t-be BASE | --raw-arm-v8-lebe BASE | --raw-arm-v8m-le BASE | --raw-arm-v8m-be BASE | --raw-arm-v7-le BASE | --raw-arm-v7-be BASE | --raw-arm-v7-lebe BASE | --raw-arm-cortex-le BASE | --raw-arm-cortex-be BASE | --raw-arm-v6-le BASE | --raw-arm-v6-be BASE | --raw-arm-v5t-le BASE | --raw-arm-v5t-be BASE | --raw-arm-v5-le BASE | --raw-arm-v5-be BASE | --raw-arm-v4t-le BASE | --raw-arm-v4t-be BASE | --raw-arm-v4-le BASE | --raw-arm-v4-be BASE | --raw-powerpc32 BASE | --raw-powerpc64 BASE | --raw-riscv32 BASE | --raw-riscv64 BASE | --raw-mips32-be BASE | --raw-mips32-le BASE | --raw-mips32-be-16e BASE | --raw-mips32-le-16e BASE | --raw-mips32-be-r6 BASE | --raw-mips32-le-r6 BASE | --raw-mips32-be-micro BASE | --raw-mips32-le-micro BASE | --raw-mips64-be BASE | --raw-mips64-le BASE | --raw-mips64-be-16e BASE | --raw-mips64-le-16e BASE | --raw-mips64-be-micro BASE | --raw-mips64-le-micro BASE | --raw-mips64-be-r6 BASE | --raw-mips64-le-r6 BASE | --raw-mips64-be-32addr BASE | --raw-mips64-le-32addr BASE | --raw-mips64-be-micro-32addr BASE | --raw-mips64-le-micro-32addr BASE | --raw-mips64-be-r6-32addr BASE | --raw-mips64-le-r6-32addr BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
   ferrodora analyze FILE ADDRESS
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -557,12 +557,76 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-mips32-le") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Mips32Le), rest)
                 }
+                Some("--raw-mips32-be-16e") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mips32Be16e), rest)
+                }
+                Some("--raw-mips32-le-16e") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mips32Le16e), rest)
+                }
+                Some("--raw-mips32-be-r6") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mips32BeR6), rest)
+                }
+                Some("--raw-mips32-le-r6") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mips32LeR6), rest)
+                }
+                Some("--raw-mips32-be-micro") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips32BeMicro),
+                    rest,
+                ),
+                Some("--raw-mips32-le-micro") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips32LeMicro),
+                    rest,
+                ),
                 Some("--raw-mips64-be") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Mips64Be), rest)
                 }
                 Some("--raw-mips64-le") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Mips64Le), rest)
                 }
+                Some("--raw-mips64-be-16e") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mips64Be16e), rest)
+                }
+                Some("--raw-mips64-le-16e") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mips64Le16e), rest)
+                }
+                Some("--raw-mips64-be-micro") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips64BeMicro),
+                    rest,
+                ),
+                Some("--raw-mips64-le-micro") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips64LeMicro),
+                    rest,
+                ),
+                Some("--raw-mips64-be-r6") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mips64BeR6), rest)
+                }
+                Some("--raw-mips64-le-r6") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mips64LeR6), rest)
+                }
+                Some("--raw-mips64-be-32addr") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips64Be32Addr),
+                    rest,
+                ),
+                Some("--raw-mips64-le-32addr") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips64Le32Addr),
+                    rest,
+                ),
+                Some("--raw-mips64-be-micro-32addr") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips64BeMicro32Addr),
+                    rest,
+                ),
+                Some("--raw-mips64-le-micro-32addr") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips64LeMicro32Addr),
+                    rest,
+                ),
+                Some("--raw-mips64-be-r6-32addr") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips64BeR632Addr),
+                    rest,
+                ),
+                Some("--raw-mips64-le-r6-32addr") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Mips64LeR632Addr),
+                    rest,
+                ),
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

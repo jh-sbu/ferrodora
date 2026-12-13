@@ -21,6 +21,26 @@ struct Tree {
     operands: Vec<Operand>,
     end: usize,
 }
+impl Tree {
+    fn delay_slots(&self) -> u8 {
+        if let Some(d) = self
+            .ctor
+            .children()
+            .iter()
+            .find(|p| p.kind == TEMPLATE)
+            .and_then(|p| p.find(DELAY))
+            .filter(|&d| d != 0)
+        {
+            return d as u8;
+        }
+        self.operands
+            .iter()
+            .filter_map(|o| o.tree.as_ref())
+            .map(Tree::delay_slots)
+            .find(|&d| d != 0)
+            .unwrap_or(0)
+    }
+}
 struct Operand {
     def: Node,
     start: usize,
@@ -159,9 +179,11 @@ impl Decoder<'_> {
                     });
                 }
                 // ARM commits either to inst_next (IT state, LRset,
-                // ThumbEE) or a direct BLX target. Snapshot at the directive,
-                // before a later context operation can restore TMode.
-                COMMIT if self.arch.is_arm() => {
+                // ThumbEE) or a direct BLX target; MIPS commits ext_delay /
+                // PAIR_INSTRUCTION_FLAG to inst_next or ISA_MODE to a JALX
+                // target. Snapshot at the directive, before a later context
+                // operation can restore mode bits.
+                COMMIT if self.arch.is_arm() || self.arch.is_mips() => {
                     let mask = part.get(MASK) << (32 * (1 - part.get(NUMBER)));
                     let dest = if part.symbol(part.get(ID)).kind == END_SYM {
                         &mut self.fallthrough
@@ -169,7 +191,11 @@ impl Decoder<'_> {
                         &mut self.target
                     };
                     dest.bits = (dest.bits & !mask) | (self.context & mask);
-                    dest.arch = self.arch.arm_with_tmode(dest.bits >> 63 == 1);
+                    if self.arch.is_arm() {
+                        dest.arch = self.arch.arm_with_tmode(dest.bits >> 63 == 1);
+                    } else {
+                        dest.arch = self.arch.mips_with_isa_mode((dest.bits >> 62) & 1 == 1);
+                    }
                 }
                 CONTEXT_OP => {
                     let shift = 32 * (1 - part.get(WORD)) + part.get(SHIFT);
@@ -602,6 +628,7 @@ fn unimplemented_op() -> PcodeOp {
 pub(super) struct Decoded {
     pub len: usize,
     pub delay_slots: u8,
+    pub delay_slot_bytes: u8,
     pub text: String,
     pub ops: Vec<PcodeOp>,
     pub fallthrough_context: LiftContext,
@@ -615,6 +642,10 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         // Only TMode and TEEMode persist. LRset and condit are noflow
         // fields and must be committed again for each instruction.
         successor.bits = initial.bits & ((1 << 63) | (1 << 59));
+    } else if arch.is_mips() {
+        // Only ISA_MODE, RELP, and REL6 persist; ext_* and
+        // PAIR_INSTRUCTION_FLAG are noflow fields.
+        successor.bits = initial.bits & ((1 << 62) | (1 << 35) | (1 << 34));
     }
     let mut decoder = Decoder {
         bytes,
@@ -627,20 +658,18 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         delay_ops: None,
     };
     let tree = decoder.resolve(arch.root(), 0, 0)?;
-    let delay_slots = tree
-        .ctor
-        .children()
-        .iter()
-        .find(|p| p.kind == TEMPLATE)
-        .and_then(|p| p.find(DELAY))
-        .unwrap_or(0) as u8;
+    let delay_slots = tree.delay_slots();
     let mut consumed = tree.end;
+    let mut delay_slot_bytes = 0u8;
     if delay_slots != 0 {
-        // The embedded MIPS languages use one four-byte slot. Restrict the
-        // nested decode to those bytes, rejecting a second delayed transfer.
         let slot_pc = arch.truncate_address(pc.wrapping_add(tree.end as u64));
-        let slot = decode(initial, bytes.get(tree.end..)?, slot_pc)?;
+        let slot = decode(decoder.fallthrough, bytes.get(tree.end..)?, slot_pc)?;
+        if slot.delay_slots != 0 {
+            return None;
+        }
         consumed += slot.len;
+        delay_slot_bytes = slot.len as u8;
+        decoder.fallthrough = slot.fallthrough_context;
         decoder.delay_ops = Some(slot.ops);
     }
     decoder.next = arch.truncate_address(pc.wrapping_add(consumed as u64));
@@ -662,6 +691,7 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
     Some(Decoded {
         len: tree.end,
         delay_slots,
+        delay_slot_bytes,
         text,
         ops: result.ops,
         fallthrough_context: decoder.fallthrough,

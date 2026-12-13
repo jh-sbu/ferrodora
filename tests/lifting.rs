@@ -357,6 +357,36 @@ fn ghidra_mips_examples() {
             include_str!("parity/fixtures/mips32-le.facts"),
         ),
         (
+            Mips32Be16e,
+            include_str!("parity/fixtures/mips32-be-16e.hex"),
+            include_str!("parity/fixtures/mips32-be-16e.facts"),
+        ),
+        (
+            Mips32Le16e,
+            include_str!("parity/fixtures/mips32-le-16e.hex"),
+            include_str!("parity/fixtures/mips32-le-16e.facts"),
+        ),
+        (
+            Mips32BeR6,
+            include_str!("parity/fixtures/mips32-be-r6.hex"),
+            include_str!("parity/fixtures/mips32-be-r6.facts"),
+        ),
+        (
+            Mips32LeR6,
+            include_str!("parity/fixtures/mips32-le-r6.hex"),
+            include_str!("parity/fixtures/mips32-le-r6.facts"),
+        ),
+        (
+            Mips32BeMicro,
+            include_str!("parity/fixtures/mips32-be-micro.hex"),
+            include_str!("parity/fixtures/mips32-be-micro.facts"),
+        ),
+        (
+            Mips32LeMicro,
+            include_str!("parity/fixtures/mips32-le-micro.hex"),
+            include_str!("parity/fixtures/mips32-le-micro.facts"),
+        ),
+        (
             Mips64Be,
             include_str!("parity/fixtures/mips64-be.hex"),
             include_str!("parity/fixtures/mips64-be.facts"),
@@ -365,6 +395,66 @@ fn ghidra_mips_examples() {
             Mips64Le,
             include_str!("parity/fixtures/mips64-le.hex"),
             include_str!("parity/fixtures/mips64-le.facts"),
+        ),
+        (
+            Mips64Be16e,
+            include_str!("parity/fixtures/mips64-be-16e.hex"),
+            include_str!("parity/fixtures/mips64-be-16e.facts"),
+        ),
+        (
+            Mips64Le16e,
+            include_str!("parity/fixtures/mips64-le-16e.hex"),
+            include_str!("parity/fixtures/mips64-le-16e.facts"),
+        ),
+        (
+            Mips64BeMicro,
+            include_str!("parity/fixtures/mips64-be-micro.hex"),
+            include_str!("parity/fixtures/mips64-be-micro.facts"),
+        ),
+        (
+            Mips64LeMicro,
+            include_str!("parity/fixtures/mips64-le-micro.hex"),
+            include_str!("parity/fixtures/mips64-le-micro.facts"),
+        ),
+        (
+            Mips64BeR6,
+            include_str!("parity/fixtures/mips64-be-r6.hex"),
+            include_str!("parity/fixtures/mips64-be-r6.facts"),
+        ),
+        (
+            Mips64LeR6,
+            include_str!("parity/fixtures/mips64-le-r6.hex"),
+            include_str!("parity/fixtures/mips64-le-r6.facts"),
+        ),
+        (
+            Mips64Be32Addr,
+            include_str!("parity/fixtures/mips64-be-32addr.hex"),
+            include_str!("parity/fixtures/mips64-be-32addr.facts"),
+        ),
+        (
+            Mips64Le32Addr,
+            include_str!("parity/fixtures/mips64-le-32addr.hex"),
+            include_str!("parity/fixtures/mips64-le-32addr.facts"),
+        ),
+        (
+            Mips64BeMicro32Addr,
+            include_str!("parity/fixtures/mips64-be-micro-32addr.hex"),
+            include_str!("parity/fixtures/mips64-be-micro-32addr.facts"),
+        ),
+        (
+            Mips64LeMicro32Addr,
+            include_str!("parity/fixtures/mips64-le-micro-32addr.hex"),
+            include_str!("parity/fixtures/mips64-le-micro-32addr.facts"),
+        ),
+        (
+            Mips64BeR632Addr,
+            include_str!("parity/fixtures/mips64-be-r6-32addr.hex"),
+            include_str!("parity/fixtures/mips64-be-r6-32addr.facts"),
+        ),
+        (
+            Mips64LeR632Addr,
+            include_str!("parity/fixtures/mips64-le-r6-32addr.hex"),
+            include_str!("parity/fixtures/mips64-le-r6-32addr.facts"),
         ),
     ] {
         examples(arch, hex, facts);
@@ -423,6 +513,72 @@ fn mips_delay_slot_flow() {
 }
 
 #[test]
+fn mips_variants_16e_r6_and_truncated_addresses() {
+    use ferrodora::analysis::LiftContext;
+
+    // MIPS16e: 2-byte alignment, 2-byte delay slots, ext_delay, and JALX interworking.
+    let m16_jalx = Program::from_raw(&[0x1c, 0x00, 0x04, 0x08, 0x65, 0x00], BASE).unwrap();
+    let ins = lift_raw(&m16_jalx, BASE, Architecture::Mips32Be16e).unwrap();
+    assert_eq!(ins.text, "jalx 0x00001020");
+    assert_eq!(ins.delay_slots, 1);
+    assert_eq!(ins.delay_slot_bytes, 2);
+    assert_eq!(
+        ins.flow,
+        Flow::Call {
+            target: Some(0x1020),
+            fallthrough: BASE + 6,
+        }
+    );
+    assert_eq!(
+        ins.fallthrough_context,
+        LiftContext::new(Architecture::Mips32Be16e)
+    );
+    assert_eq!(ins.target_context, Some(LiftContext::new(Architecture::Mips32Be)));
+
+    // Standard MIPS32 JALX switches target context to MIPS16e.
+    let m32_jalx = Program::from_raw(&[0x74, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00], BASE).unwrap();
+    let ins = lift_raw(&m32_jalx, BASE, Architecture::Mips32Be).unwrap();
+    assert_eq!(
+        ins.target_context,
+        Some(LiftContext::new(Architecture::Mips32Be16e))
+    );
+
+    // Reject odd addresses and nested MIPS16e delay slots.
+    let nested_16e = Program::from_raw(&[0xe8, 0x20, 0xe8, 0x20, 0x65, 0x00], BASE).unwrap();
+    assert!(lift_raw(&nested_16e, BASE, Architecture::Mips32Be16e).is_err());
+    let odd = Program::from_raw(&[0x65, 0x00], BASE + 1).unwrap();
+    assert!(lift_raw(&odd, BASE + 1, Architecture::Mips32Be16e).is_err());
+
+    // R6 compact branches have no delay slot, and R6-only encodings are rejected in pre-R6.
+    let bc_bytes = 0xc800_0002u32.to_be_bytes();
+    let bc = Program::from_raw(&bc_bytes, BASE).unwrap();
+    let ins = lift_raw(&bc, BASE, Architecture::Mips32BeR6).unwrap();
+    assert_eq!(ins.delay_slots, 0);
+    assert_eq!(ins.flow, Flow::Jump(BASE + 12));
+    let seleqz_bytes = 0x0085_1035u32.to_be_bytes();
+    let seleqz = Program::from_raw(&seleqz_bytes, BASE).unwrap();
+    assert_eq!(
+        lift_raw(&seleqz, BASE, Architecture::Mips32BeR6).unwrap().text,
+        "seleqz v0,a0,a1"
+    );
+    assert!(lift_raw(&seleqz, BASE, Architecture::Mips32Be).is_err());
+
+    // 64-32addr variants truncate ram to 32 bits while full MIPS64 accepts 64-bit addresses.
+    let high_pc = 0x1_0000_0000u64;
+    let nop = Program::from_raw(&[0, 0, 0, 0], high_pc).unwrap();
+    assert!(lift_raw(&nop, high_pc, Architecture::Mips64Be).is_ok());
+    assert!(lift_raw(&nop, high_pc, Architecture::Mips64Be32Addr).is_err());
+    let wrap_pc = 0xffff_fffcu64;
+    let wrap = Program::from_raw(&[0, 0, 0, 0], wrap_pc).unwrap();
+    assert_eq!(
+        lift_raw(&wrap, wrap_pc, Architecture::Mips64Be32Addr)
+            .unwrap()
+            .flow,
+        Flow::Next(0)
+    );
+}
+
+#[test]
 fn mips_elf_analysis_accounts_for_the_slot_once() {
     use Architecture::*;
     for (image, arch) in [
@@ -472,7 +628,7 @@ fn examples(arch: Architecture, hexes: &str, facts: &str) {
         let pc = default_base(arch) + bytes.len() as u64;
         let ins = lift_raw(&Program::from_raw(&slot[..len], pc).unwrap(), pc, arch).unwrap();
         assert_eq!(
-            ins.range.end() + 1 + 4 * u64::from(ins.delay_slots),
+            ins.range.end() + 1 + u64::from(ins.delay_slot_bytes),
             pc + len as u64,
             "{hex}"
         );
@@ -527,8 +683,26 @@ fn live_ghidra_comparison() {
         "riscv64" => Architecture::RiscV64,
         "mips32-be" => Architecture::Mips32Be,
         "mips32-le" => Architecture::Mips32Le,
+        "mips32-be-16e" => Architecture::Mips32Be16e,
+        "mips32-le-16e" => Architecture::Mips32Le16e,
+        "mips32-be-r6" => Architecture::Mips32BeR6,
+        "mips32-le-r6" => Architecture::Mips32LeR6,
+        "mips32-be-micro" => Architecture::Mips32BeMicro,
+        "mips32-le-micro" => Architecture::Mips32LeMicro,
         "mips64-be" => Architecture::Mips64Be,
         "mips64-le" => Architecture::Mips64Le,
+        "mips64-be-16e" => Architecture::Mips64Be16e,
+        "mips64-le-16e" => Architecture::Mips64Le16e,
+        "mips64-be-micro" => Architecture::Mips64BeMicro,
+        "mips64-le-micro" => Architecture::Mips64LeMicro,
+        "mips64-be-r6" => Architecture::Mips64BeR6,
+        "mips64-le-r6" => Architecture::Mips64LeR6,
+        "mips64-be-32addr" => Architecture::Mips64Be32Addr,
+        "mips64-le-32addr" => Architecture::Mips64Le32Addr,
+        "mips64-be-micro-32addr" => Architecture::Mips64BeMicro32Addr,
+        "mips64-le-micro-32addr" => Architecture::Mips64LeMicro32Addr,
+        "mips64-be-r6-32addr" => Architecture::Mips64BeR632Addr,
+        "mips64-le-r6-32addr" => Architecture::Mips64LeR632Addr,
         other => panic!("unknown architecture {other}"),
     };
     compare(

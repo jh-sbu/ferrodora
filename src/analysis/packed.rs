@@ -34,10 +34,28 @@ impl Architecture {
             Self::PowerPC64 => include_bytes!("powerpc64.packed"),
             Self::RiscV32 => include_bytes!("riscv32.packed"),
             Self::RiscV64 => include_bytes!("riscv64.packed"),
-            Self::Mips32Be => include_bytes!("mips32be.packed"),
-            Self::Mips32Le => include_bytes!("mips32le.packed"),
-            Self::Mips64Be => include_bytes!("mips64be.packed"),
-            Self::Mips64Le => include_bytes!("mips64le.packed"),
+            Self::Mips32Be | Self::Mips32Be16e | Self::Mips32BeMicro => {
+                include_bytes!("mips32be.packed")
+            }
+            Self::Mips32Le | Self::Mips32Le16e | Self::Mips32LeMicro => {
+                include_bytes!("mips32le.packed")
+            }
+            Self::Mips32BeR6 => include_bytes!("mips32r6be.packed"),
+            Self::Mips32LeR6 => include_bytes!("mips32r6le.packed"),
+            Self::Mips64Be
+            | Self::Mips64Be16e
+            | Self::Mips64BeMicro
+            | Self::Mips64BeR6
+            | Self::Mips64Be32Addr
+            | Self::Mips64BeMicro32Addr
+            | Self::Mips64BeR632Addr => include_bytes!("mips64be.packed"),
+            Self::Mips64Le
+            | Self::Mips64Le16e
+            | Self::Mips64LeMicro
+            | Self::Mips64LeR6
+            | Self::Mips64Le32Addr
+            | Self::Mips64LeMicro32Addr
+            | Self::Mips64LeR632Addr => include_bytes!("mips64le.packed"),
         }
     }
 
@@ -67,6 +85,8 @@ impl Architecture {
         static RISCV64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV64));
         static MIPS32BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32Be));
         static MIPS32LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32Le));
+        static MIPS32R6BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32BeR6));
+        static MIPS32R6LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32LeR6));
         static MIPS64BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Be));
         static MIPS64LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Le));
         match self {
@@ -89,10 +109,24 @@ impl Architecture {
             Self::ArmV4tBe => &ARM4T_BE,
             Self::ArmV4Le => &ARM4_LE,
             Self::ArmV4Be => &ARM4_BE,
-            Self::Mips32Be => &MIPS32BE,
-            Self::Mips32Le => &MIPS32LE,
-            Self::Mips64Be => &MIPS64BE,
-            Self::Mips64Le => &MIPS64LE,
+            Self::Mips32Be | Self::Mips32Be16e | Self::Mips32BeMicro => &MIPS32BE,
+            Self::Mips32Le | Self::Mips32Le16e | Self::Mips32LeMicro => &MIPS32LE,
+            Self::Mips32BeR6 => &MIPS32R6BE,
+            Self::Mips32LeR6 => &MIPS32R6LE,
+            Self::Mips64Be
+            | Self::Mips64Be16e
+            | Self::Mips64BeMicro
+            | Self::Mips64BeR6
+            | Self::Mips64Be32Addr
+            | Self::Mips64BeMicro32Addr
+            | Self::Mips64BeR632Addr => &MIPS64BE,
+            Self::Mips64Le
+            | Self::Mips64Le16e
+            | Self::Mips64LeMicro
+            | Self::Mips64LeR6
+            | Self::Mips64Le32Addr
+            | Self::Mips64LeMicro32Addr
+            | Self::Mips64LeR632Addr => &MIPS64LE,
             Self::RiscV32 => &RISCV32,
             Self::RiscV64 => &RISCV64,
             Self::PowerPC32 => &PPC32,

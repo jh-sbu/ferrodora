@@ -45,6 +45,8 @@ pub struct Instruction {
     /// Number of sequential instruction slots that execute before a MIPS
     /// control transfer takes effect. Other supported architectures use zero.
     pub delay_slots: u8,
+    /// Total byte length of any trailing delay slots.
+    pub delay_slot_bytes: u8,
     /// Context for the sequential instruction (including a call's return site).
     pub fallthrough_context: LiftContext,
     /// Context for a direct branch or call destination.
@@ -89,8 +91,26 @@ pub enum Architecture {
     RiscV64,
     Mips32Be,
     Mips32Le,
+    Mips32Be16e,
+    Mips32Le16e,
+    Mips32BeR6,
+    Mips32LeR6,
+    Mips32BeMicro,
+    Mips32LeMicro,
     Mips64Be,
     Mips64Le,
+    Mips64Be16e,
+    Mips64Le16e,
+    Mips64BeMicro,
+    Mips64LeMicro,
+    Mips64BeR6,
+    Mips64LeR6,
+    Mips64Be32Addr,
+    Mips64Le32Addr,
+    Mips64BeMicro32Addr,
+    Mips64LeMicro32Addr,
+    Mips64BeR632Addr,
+    Mips64LeR632Addr,
 }
 
 impl Architecture {
@@ -166,6 +186,88 @@ impl Architecture {
         }
     }
 
+    pub(crate) fn is_mips(self) -> bool {
+        matches!(
+            self,
+            Self::Mips32Be
+                | Self::Mips32Le
+                | Self::Mips32Be16e
+                | Self::Mips32Le16e
+                | Self::Mips32BeR6
+                | Self::Mips32LeR6
+                | Self::Mips32BeMicro
+                | Self::Mips32LeMicro
+                | Self::Mips64Be
+                | Self::Mips64Le
+                | Self::Mips64Be16e
+                | Self::Mips64Le16e
+                | Self::Mips64BeMicro
+                | Self::Mips64LeMicro
+                | Self::Mips64BeR6
+                | Self::Mips64LeR6
+                | Self::Mips64Be32Addr
+                | Self::Mips64Le32Addr
+                | Self::Mips64BeMicro32Addr
+                | Self::Mips64LeMicro32Addr
+                | Self::Mips64BeR632Addr
+                | Self::Mips64LeR632Addr
+        )
+    }
+
+    pub(crate) fn is_mips64(self) -> bool {
+        matches!(
+            self,
+            Self::Mips64Be
+                | Self::Mips64Le
+                | Self::Mips64Be16e
+                | Self::Mips64Le16e
+                | Self::Mips64BeMicro
+                | Self::Mips64LeMicro
+                | Self::Mips64BeR6
+                | Self::Mips64LeR6
+                | Self::Mips64Be32Addr
+                | Self::Mips64Le32Addr
+                | Self::Mips64BeMicro32Addr
+                | Self::Mips64LeMicro32Addr
+                | Self::Mips64BeR632Addr
+                | Self::Mips64LeR632Addr
+        )
+    }
+
+    pub(crate) fn mips_with_isa_mode(self, alt: bool) -> Self {
+        match self {
+            Self::Mips32Be | Self::Mips32Be16e => {
+                if alt {
+                    Self::Mips32Be16e
+                } else {
+                    Self::Mips32Be
+                }
+            }
+            Self::Mips32Le | Self::Mips32Le16e => {
+                if alt {
+                    Self::Mips32Le16e
+                } else {
+                    Self::Mips32Le
+                }
+            }
+            Self::Mips64Be | Self::Mips64Be16e => {
+                if alt {
+                    Self::Mips64Be16e
+                } else {
+                    Self::Mips64Be
+                }
+            }
+            Self::Mips64Le | Self::Mips64Le16e => {
+                if alt {
+                    Self::Mips64Le16e
+                } else {
+                    Self::Mips64Le
+                }
+            }
+            other => other,
+        }
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
             Self::X86_32
@@ -175,7 +277,19 @@ impl Architecture {
             | Self::PowerPC32
             | Self::RiscV32
             | Self::Mips32Be
-            | Self::Mips32Le => 4,
+            | Self::Mips32Le
+            | Self::Mips32Be16e
+            | Self::Mips32Le16e
+            | Self::Mips32BeR6
+            | Self::Mips32LeR6
+            | Self::Mips32BeMicro
+            | Self::Mips32LeMicro
+            | Self::Mips64Be32Addr
+            | Self::Mips64Le32Addr
+            | Self::Mips64BeMicro32Addr
+            | Self::Mips64LeMicro32Addr
+            | Self::Mips64BeR632Addr
+            | Self::Mips64LeR632Addr => 4,
             a if a.is_arm() => 4,
             _ => 8,
         }
@@ -221,6 +335,24 @@ impl LiftContext {
             // RV32.pspec and RV64.pspec set MXL in context bits 4..5.
             Architecture::RiscV32 => 1 << 58,
             Architecture::RiscV64 => 2 << 58,
+            // MIPS pspecs set ISA_MODE (SLA bit 1 -> 62), RELP (SLA bit 28 -> 35),
+            // and REL6 (SLA bit 29 -> 34).
+            Architecture::Mips32Be
+            | Architecture::Mips32Le
+            | Architecture::Mips64Be
+            | Architecture::Mips64Le
+            | Architecture::Mips64Be32Addr
+            | Architecture::Mips64Le32Addr => 1 << 35,
+            Architecture::Mips32Be16e
+            | Architecture::Mips32Le16e
+            | Architecture::Mips64Be16e
+            | Architecture::Mips64Le16e => (1 << 62) | (1 << 35),
+            Architecture::Mips32BeR6
+            | Architecture::Mips32LeR6
+            | Architecture::Mips64BeR6
+            | Architecture::Mips64LeR6
+            | Architecture::Mips64BeR632Addr
+            | Architecture::Mips64LeR632Addr => 1 << 34,
             _ => 0,
         };
         Self { arch, bits }
@@ -390,6 +522,7 @@ impl LiftContext {
         let alignment = match arch {
             a if a.is_x86() => 1,
             a if a.is_arm() && self.bits >> 63 == 1 => 2,
+            a if a.is_mips() && (self.bits >> 62) & 1 == 1 => 2,
             Architecture::RiscV32 | Architecture::RiscV64 => 2,
             _ => 4,
         };
@@ -407,10 +540,7 @@ impl LiftContext {
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
             a if a.is_x86() => 15,
-            Architecture::Mips32Be
-            | Architecture::Mips32Le
-            | Architecture::Mips64Be
-            | Architecture::Mips64Le => 8,
+            a if a.is_mips() => 8,
             _ => 4,
         };
         let available =
@@ -421,6 +551,7 @@ impl LiftContext {
         let sleigh::Decoded {
             len,
             delay_slots,
+            delay_slot_bytes,
             text,
             ops,
             fallthrough_context,
@@ -428,7 +559,7 @@ impl LiftContext {
         } = decoded;
         let range =
             AddressRange::from_start_len(pc, len as u64).ok_or("instruction address overflow")?;
-        let next = arch.truncate_address(pc.wrapping_add(len as u64 + u64::from(delay_slots) * 4));
+        let next = arch.truncate_address(pc.wrapping_add(len as u64 + u64::from(delay_slot_bytes)));
         let flow = instruction_flow(&ops, next, delay_slots != 0);
         Ok(Instruction {
             range,
@@ -436,6 +567,7 @@ impl LiftContext {
             ops,
             flow,
             delay_slots,
+            delay_slot_bytes,
             fallthrough_context,
             target_context: matches!(
                 flow,
@@ -552,11 +684,13 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         Architecture::PowerPC64 => 0x18,
         Architecture::RiscV32 => 0x2028,
         Architecture::RiscV64 => 0x2050,
-        Architecture::Mips32Be | Architecture::Mips32Le => 8,
-        Architecture::Mips64Be | Architecture::Mips64Le => 0x10,
+        a if a.is_mips64() => 0x10,
+        a if a.is_mips() => 8,
+        _ => unreachable!(),
     };
     let return_size = match arch {
         Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => 2,
+        a if a.is_mips64() => 8,
         _ => arch.pointer_size(),
     };
     let mut result = None;
@@ -604,10 +738,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
                 v.space == CONSTANT
                     && match arch {
                         a if a.is_arm() => v.offset == 0x3e,
-                        Architecture::Mips32Be
-                        | Architecture::Mips32Le
-                        | Architecture::Mips64Be
-                        | Architecture::Mips64Le => v.offset == 0,
+                        a if a.is_mips() => v.offset == 0,
                         _ => false,
                     }
             });
@@ -669,7 +800,7 @@ impl Instruction {
     fn execution_range(&self) -> AddressRange {
         AddressRange::new(
             self.range.start(),
-            self.range.end() + u64::from(self.delay_slots) * 4,
+            self.range.end() + u64::from(self.delay_slot_bytes),
         )
         .expect("the entire delay slot was read from the executable block")
     }

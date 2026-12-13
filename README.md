@@ -161,8 +161,11 @@ cargo run -- lift --raw-riscv32 0x1000 rv32.bin 0x1000
 cargo run -- lift --raw-riscv64 0x1000 rv64.bin 0x1000
 cargo run -- lift --raw-mips32-be 0x1000 mips.bin 0x1000
 cargo run -- lift --raw-mips32-le 0x1000 mipsel.bin 0x1000
+cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
+cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
 cargo run -- lift --raw-mips64-le 0x1000 mips64el.bin 0x1000
+cargo run -- lift --raw-mips64-be-32addr 0x1000 mips64n32.bin 0x1000
 cargo run -- lift --raw-powerpc32 0x1000 ppc32.bin 0x1000
 cargo run -- lift --raw-powerpc64 0x1000 ppc64.bin 0x1000
 cargo run -- lift tests/parity/fixtures/interwork.o 0x1000c
@@ -191,12 +194,15 @@ and link-register state. Use `target_context` for a direct branch or call,
 including BLX, which switches modes at the destination. Indirect exchanges
 require a known target pointer to determine the mode.
 
-For MIPS delayed transfers, supply both the instruction and its four-byte
-slot in the same block. The reported length is four bytes. The p-code
-includes the slot at the position specified by SLEIGH. Function analysis
-counts the slot in the block range and follows the transfer without lifting
-the slot twice. Truncated or nested delay slots are rejected. MIPS16,
-microMIPS and Release 6 modes are outside this scope.
+For MIPS delayed transfers, supply both the instruction and its delay slot in
+the same block (4 bytes in standard mode, or 2/4 bytes in MIPS16e mode). The
+reported length is the first instruction's length. The p-code includes the slot
+at the position specified by SLEIGH, including `ext_delay` context committed to
+MIPS16e slots and `ISA_MODE` target context on `jalx`. Function analysis counts
+the slot in the block range and follows the transfer without lifting the slot
+twice. Truncated or nested delay slots are rejected. All 22 MIPS variants
+(MIPS32/MIPS64 default, MIPS16e, microMIPS, Release 6, and 32-bit-addressed
+MIPS64 in both byte orders) are supported.
 
 The native Rust interpreter embeds the pinned Ghidra SLEIGH tables. No Ghidra
 installation or JVM is needed to build or run Ferrodora. ELF selection checks
@@ -209,8 +215,7 @@ matched Ghidra on these samples.
 | AArch64 | `AARCH64:LE:64:v8A` | 91,406 |
 | ARM | All 22 `ARM:*` variants (v4–v8, T/Thumb, Cortex, v8-m, LE/BE/LEBE) | 1,835,698 |
 | RISC-V | `RISCV:LE:32:default`, `RISCV:LE:64:default` | 139,302 |
-| MIPS32 | `MIPS:BE:32:default`, `MIPS:LE:32:default` | 131,110 |
-| MIPS64 | `MIPS:BE:64:default`, `MIPS:LE:64:default` | 131,122 |
+| MIPS | All 22 `MIPS:*` variants (32/64-bit, default, 16e, micro, R6, 64-32addr, BE/LE) | 1,442,364 |
 | PowerPC | `PowerPC:BE:32:default`, `PowerPC:BE:64:default` | 131,088 |
 
 AArch64 coverage excludes big-endian data and the separate Apple Silicon
@@ -286,8 +291,8 @@ for the pinned corpus. Loader coverage is scoped to the formats, architectures
 and relocation types described above. Processor lifting comparisons cover
 all six x86 modes (16-bit Real/Protected, 32-bit default/SMM, 64-bit default/compat32),
 all 22 ARM variants (v4 through v8, Thumb, Cortex, v8-m, and LE/BE/LEBE byte orders),
-little-endian AArch64 v8A, little-endian RISC-V, big-endian PowerPC and both MIPS byte
-orders at 32 and 64 bits. Continue extending the
+all 22 MIPS variants (32/64-bit default, 16e, micro, R6, and 64-32addr in both byte orders),
+little-endian AArch64 v8A, little-endian RISC-V, and big-endian PowerPC. Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

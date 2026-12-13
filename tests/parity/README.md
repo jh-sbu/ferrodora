@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All thirty-seven languages run by default. Use `--arch` to select one.
+as above. All fifty-five languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -155,6 +155,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('riscv64', 'RISCV', 'riscv.lp64d'),
                               ('mips32be', 'MIPS', 'mips32be'),
                               ('mips32le', 'MIPS', 'mips32le'),
+                              ('mips32r6be', 'MIPS', 'mips32R6be'),
+                              ('mips32r6le', 'MIPS', 'mips32R6le'),
                               ('mips64be', 'MIPS', 'mips64be'),
                               ('mips64le', 'MIPS', 'mips64le'),
                               ('powerpc32', 'PowerPC', 'ppc_32_be'),
@@ -281,16 +283,27 @@ Rebuild the objects in `fixtures/` using
 
 ### MIPS32 and MIPS64
 
-The four default languages cover both byte orders. Each MIPS32 batch
-includes 19 examples and each MIPS64 batch includes 25. A separate sweep
-visits every high halfword with a seeded low halfword, followed by a valid
-`li`, `lw`, `sw` or `addu` to exercise delay slots. The two byte orders
-encode the same sequence of words. The comparison covers 262,232 inputs.
+All 22 MIPS languages in `mips.ldefs` are covered across all 6 compiled SLA
+tables (`mips32be`, `mips32le`, `mips32R6be`, `mips32R6le`, `mips64be`, and
+`mips64le`), including default, MIPS16e (`16e`), microMIPS (`micro`), Release 6
+(`R6`), and 32-bit-addressed MIPS64 (`64-32addr`, `micro64-32addr`,
+`64-32R6addr`) variants in both byte orders.
+
+Each variant has checked-in `.hex` and `.facts` fixtures (18 to 39 examples per
+variant). For the 18 word-mode variants, a sweep visits every high halfword with
+a seeded low halfword, followed by a valid `li`, `lw`, `sw` or `addu` to
+exercise delay slots (65,536 inputs per variant). For the 4 MIPS16e variants, a
+sweep visits all 65,536 initial halfwords with a seeded second halfword and a
+valid MIPS16e delay slot (`nop`, `li`, or PC-relative `addiu` for `ext_delay`).
+Across all 22 MIPS languages, **1,442,364 inputs** matched Ghidra 12.3 DEV
+(262,232 for the four default variants, plus 1,180,132 across the other 18
+variants).
 
 Each line of the MIPS hex fixtures holds one instruction and, when needed,
 its delay slot. Ghidra reports the first instruction's length and inlines
-the slot's p-code at the template directive. The tests check both details.
-Rebuild the function fixtures from `fixtures/` with
+the slot's p-code at the template directive. The tests check both details,
+along with `jalx` interworking, R6 compact branches, and 32-bit address
+truncation. Rebuild the function fixtures from `fixtures/` with
 
 ```sh
 for t in mips mipsel mips64 mips64el; do
