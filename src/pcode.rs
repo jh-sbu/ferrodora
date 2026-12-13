@@ -1,7 +1,8 @@
 //! P-code data representations, without evaluation or execution.
 //!
-//! Opcode numbers and canonical mnemonics follow Ghidra's `PcodeOp.java`, and
-//! the varnode fields follow `Varnode.java`, under
+//! Ferrodora adapted Ghidra's `PcodeOp.java` opcode numbers and mnemonics
+//! into a Rust enum with generated conversions. Varnode fields follow
+//! `Varnode.java`. Both upstream files are under
 //! `Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/pcode/`.
 
 use std::{error::Error, fmt, str::FromStr};

@@ -1,5 +1,5 @@
-//! Names of the RISC-V control registers exposed by the pinned SLEIGH language.
-//! Values are word offsets in the `csreg` address space.
+//! Ferrodora adapted the `csreg` table from Ghidra's `riscv.reg.sinc` into
+//! a Rust lookup by word offset, omitting unnamed registers.
 pub(super) fn name(address: u64) -> Option<&'static str> {
     Some(match address {
         0x001 => "fflags",

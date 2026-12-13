@@ -1,6 +1,7 @@
-//! Read the trusted, uncompressed SLA v4 resource. Record layout and IDs
-//! follow Ghidra's marshal.hh (PackedFormat) and slaformat.cc. Only the
-//! embedded languages are parsed here, never bytes from an imported program.
+//! Read trusted, uncompressed SLA v4 resources embedded in Ferrodora.
+//! Ferrodora adapted a subset of the element and attribute IDs from Ghidra's
+//! `slaformat.cc` into Rust constants. The record layout follows `PackedFormat`
+//! in `marshal.hh`. Never parse bytes from an imported program here.
 use super::Architecture;
 use std::collections::HashMap;
 use std::sync::LazyLock;
