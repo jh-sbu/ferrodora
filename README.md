@@ -153,11 +153,15 @@ cargo run -- lift --raw-x86-32-smm 0x1000 image.bin 0x1000
 cargo run -- lift --raw-x86-16-protected 0x1000 image.bin 0x1000
 cargo run -- lift --raw-x86-16-real 0x10000 image.bin 0x10000
 cargo run -- lift --raw-aarch64 0x1000 arm64.bin 0x1000
+cargo run -- lift --raw-aarch64-be 0x1000 arm64be.bin 0x1000
+cargo run -- lift --raw-aarch64-le-ilp32 0x1000 arm64ilp32.bin 0x1000
+cargo run -- lift --raw-aarch64-apple 0x1000 arm64amx.bin 0x1000
 cargo run -- lift --raw-arm32 0x1000 arm.bin 0x1000
 cargo run -- lift --raw-thumb 0x1000 thumb.bin 0x1000
 cargo run -- lift --raw-arm-v8-be 0x1000 armbe.bin 0x1000
 cargo run -- lift --raw-arm-v8m-le 0x1000 arm8m.bin 0x1000
 cargo run -- lift --raw-riscv32 0x1000 rv32.bin 0x1000
+cargo run -- lift --raw-riscv32-andestar-v5 0x1000 andestar.bin 0x1000
 cargo run -- lift --raw-riscv64 0x1000 rv64.bin 0x1000
 cargo run -- lift --raw-mips32-be 0x1000 mips.bin 0x1000
 cargo run -- lift --raw-mips32-le 0x1000 mipsel.bin 0x1000
@@ -216,14 +220,13 @@ matched Ghidra on these samples.
 | Processor | Ghidra language | Inputs |
 | --- | --- | ---: |
 | x86 | `x86:LE:64:default`, `x86:LE:64:compat32`, `x86:LE:32:default`, `x86:LE:32:System Management Mode`, `x86:LE:16:Protected Mode`, `x86:LE:16:Real Mode` | 492,301 |
-| AArch64 | `AARCH64:LE:64:v8A` | 91,406 |
+| AArch64 | All 5 `AARCH64:*` variants (`v8A` LE/BE, `ilp32` LE/BE, `AppleSilicon`) | 457,169 |
 | ARM | All 22 `ARM:*` variants (v4–v8, T/Thumb, Cortex, v8-m, LE/BE/LEBE) | 1,835,698 |
-| RISC-V | `RISCV:LE:32:default`, `RISCV:LE:64:default` | 139,302 |
+| RISC-V | All 12 `RISCV:*` variants (RV32/RV64 default, `AndeStar_v5`, RV32I/IC/IMC/G/GC, RV64I/IC/G/GC) | 835,818 |
 | MIPS | All 22 `MIPS:*` variants (32/64-bit, default, 16e, micro, R6, 64-32addr, BE/LE) | 1,442,364 |
 | PowerPC | All 23 `PowerPC:*` variants (32/64-bit, default, 4xx, QUICC, MPC8270, e500, e500mc, 64-32addr, A2, A2ALT, VLE, BE/LE) | 1,507,615 |
 
-AArch64 coverage excludes big-endian data and the separate Apple Silicon
-language. When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
+When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
 
 ## Analyze and navigate a function
@@ -296,7 +299,9 @@ and relocation types described above. Processor lifting comparisons cover
 all six x86 modes (16-bit Real/Protected, 32-bit default/SMM, 64-bit default/compat32),
 all 22 ARM variants (v4 through v8, Thumb, Cortex, v8-m, and LE/BE/LEBE byte orders),
 all 22 MIPS variants (32/64-bit default, 16e, micro, R6, and 64-32addr in both byte orders),
-little-endian AArch64 v8A, little-endian RISC-V, and big-endian PowerPC. Continue extending the
+all 23 PowerPC variants (32/64-bit default, 4xx, QUICC, MPC8270, e500, e500mc, 64-32addr, A2, A2ALT, and VLE in BE/LE),
+all 5 AArch64 variants (v8A LE/BE, ilp32 LE/BE, and AppleSilicon), and
+all 12 RISC-V variants (RV32/RV64 default, AndeStar_v5, and deprecated RV32/RV64 profiles). Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

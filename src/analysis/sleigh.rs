@@ -2,7 +2,7 @@
 //! Resolve constructors first. Only then is inst_next known for RIP-relative
 //! expressions, operand exports, and the final p-code expansion.
 use super::packed::*;
-use super::{Architecture, CONSTANT, CSREG, LiftContext, RAM, REGISTER, UNIQUE};
+use super::{Architecture, CONSTANT, CSREG, EXEC_TABLE, LiftContext, RAM, REGISTER, UNIQUE};
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 
 struct Decoder<'a> {
@@ -262,14 +262,22 @@ fn space(id: u64) -> u32 {
         3 => RAM,
         4 => REGISTER,
         5 => CSREG,
+        6 => EXEC_TABLE,
         _ => unreachable!(),
     }
 }
-fn scalar(v: u64) -> String {
+fn scalar(v: u64, size: u32) -> String {
+    let bits = (size * 8).clamp(1, 64);
+    let masked = v & mask(u64::from(bits));
     if (v as i64) < 0 {
-        format!("-{:#x}", v.wrapping_neg())
+        let signed = ((masked << (64 - bits)) as i64) >> (64 - bits);
+        if signed < 0 {
+            format!("-{:#x}", (signed as u64).wrapping_neg())
+        } else {
+            format!("{:#x}", signed as u64)
+        }
     } else {
-        format!("{v:#x}")
+        format!("{masked:#x}")
     }
 }
 
@@ -289,7 +297,7 @@ impl Decoder<'_> {
                         (index, item.string(NAME).to_owned())
                     } else {
                         let v = item.get(VAL);
-                        (v, scalar(v))
+                        (v, scalar(v, self.arch.pointer_size()))
                     };
                     return Some(Export {
                         value: var(CONSTANT, v, 0),
@@ -310,7 +318,7 @@ impl Decoder<'_> {
             )
         } else {
             let v = self.eval(op.def.children()[1], op.start, t);
-            (var(CONSTANT, v, 0), scalar(v))
+            (var(CONSTANT, v, 0), scalar(v, self.arch.pointer_size()))
         };
         Some(Export {
             value,
@@ -359,6 +367,8 @@ impl Decoder<'_> {
         let mut value = var(field(0) as u32, field(3), size);
         if value.space == RAM {
             value.offset = self.arch.truncate_address(value.offset);
+        } else if value.space == EXEC_TABLE {
+            value.offset &= 0xffff;
         }
         if parts[2].kind == REAL {
             let ptr = if parts[3].kind == HANDLE {
@@ -391,6 +401,8 @@ impl Decoder<'_> {
         );
         if v.space == RAM {
             v.offset = self.arch.truncate_address(v.offset);
+        } else if v.space == EXEC_TABLE {
+            v.offset &= 0xffff;
         } else if v.space == CSREG && offset.kind == HANDLE {
             // A CSR handle contains a word index. Fixed varnodes already
             // carry byte offsets, including floating-point control registers.
@@ -547,12 +559,11 @@ fn render(
     if printed != 1 || value.space == UNIQUE {
         scalar_range = None;
     } else if value.space == CONSTANT
-        && value.size == 4
-        && (value.offset as i64) < 0
+        && value.size != 0
         && let Some(range) = &mut scalar_range
     {
-        // Signed Scalar display uses the exported width (e.g. ARM ADR).
-        let shown = scalar(value.offset as i32 as u64);
+        // Scalar display uses the exported width (e.g. ARM ADR, AArch64 ILP32 NEON).
+        let shown = scalar(value.offset, value.size);
         text.replace_range(range.clone(), &shown);
         range.end = range.start + shown.len();
     } else if value.space == CSREG
@@ -562,6 +573,11 @@ fn render(
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{:#06x}", value.offset));
         text.replace_range(range, &name);
+    } else if value.space == EXEC_TABLE
+        && let Some(range) = scalar_range.take()
+    {
+        let formatted = format!("{:#06x}", value.offset);
+        text.replace_range(range, &formatted);
     } else if value.space == RAM
         && let Some(range) = scalar_range.take()
     {

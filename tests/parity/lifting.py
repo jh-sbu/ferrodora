@@ -96,6 +96,18 @@ PPC64_ISA_VLE_BE_SLA = 'PowerPC/data/languages/ppc_64_isa_vle_be.sla'
 PPC64_ISA_VLE_BE_SHA = '0fe64048c017fbd3d7bcabcba89d445c39460b38413b0b3c85b8a04061e3b4da'
 PPC64_ISA_VLE_ALT_BE_SLA = 'PowerPC/data/languages/ppc_64_isa_altivec_vle_be.sla'
 PPC64_ISA_VLE_ALT_BE_SHA = 'cbb8570b31616df089430332e51dcd55a5562ab702ba3b2aacbe0ea6a12fe82b'
+AARCH64_SLA = 'AARCH64/data/languages/AARCH64.sla'
+AARCH64_SHA = '7cb361638886770685619f74488782a8afbdeb7fc8c8e89e974f13782c1e3c7f'
+AARCH64_BE_SLA = 'AARCH64/data/languages/AARCH64BE.sla'
+AARCH64_BE_SHA = '3635af997f3e7960ed2c1ea57cf99828eee67e9fc9a33c6ad6755fa3b8947e80'
+AARCH64_APPLE_SLA = 'AARCH64/data/languages/AARCH64_AppleSilicon.sla'
+AARCH64_APPLE_SHA = '477367360e96c199d908d24bfadd6fed10247de9419210e4429467a280cbe99a'
+RISCV32_SLA = 'RISCV/data/languages/riscv.ilp32d.sla'
+RISCV32_SHA = '1344c5d0875db3602a9d2a2752bf4d58d1fc6b495386465bb6a8bde29e5b4d6a'
+ANDESTAR_V5_SLA = 'RISCV/data/languages/andestar_v5.sla'
+ANDESTAR_V5_SHA = '23faf9754555e0af08bdb7dca13618cdd0a399598a957517d1a95b622308264f'
+RISCV64_SLA = 'RISCV/data/languages/riscv.lp64d.sla'
+RISCV64_SHA = 'f9b79778dac6ed67836795cdc783b19be624fd78bbe51b937f54ce3b9f7af207'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -125,8 +137,11 @@ LANGUAGES = {
     'x86-32-smm': ('x86:LE:32:System Management Mode', X86_SLA, 'x86-32-smm', X86_SHA),
     'x86-16-protected': ('x86:LE:16:Protected Mode', X86_SLA, 'x86-16-protected', X86_SHA),
     'x86-16-real': ('x86:LE:16:Real Mode', X86_SLA, 'x86-16-real', X86_SHA),
-    'aarch64': ('AARCH64:LE:64:v8A', 'AARCH64/data/languages/AARCH64.sla', 'aarch64',
-                '7cb361638886770685619f74488782a8afbdeb7fc8c8e89e974f13782c1e3c7f'),
+    'aarch64': ('AARCH64:LE:64:v8A', AARCH64_SLA, 'aarch64', AARCH64_SHA),
+    'aarch64-be': ('AARCH64:BE:64:v8A', AARCH64_BE_SLA, 'aarch64-be', AARCH64_BE_SHA),
+    'aarch64-le-ilp32': ('AARCH64:LE:32:ilp32', AARCH64_SLA, 'aarch64-le-ilp32', AARCH64_SHA),
+    'aarch64-be-ilp32': ('AARCH64:BE:32:ilp32', AARCH64_BE_SLA, 'aarch64-be-ilp32', AARCH64_BE_SHA),
+    'aarch64-apple': ('AARCH64:LE:64:AppleSilicon', AARCH64_APPLE_SLA, 'aarch64-apple', AARCH64_APPLE_SHA),
     'powerpc32': ('PowerPC:BE:32:default', PPC32_BE_SLA, 'powerpc32', PPC32_BE_SHA),
     'powerpc32-le': ('PowerPC:LE:32:default', PPC32_LE_SLA, 'powerpc32-le', PPC32_LE_SHA),
     'powerpc32-be-4xx': ('PowerPC:BE:32:4xx', PPC32_4XX_BE_SLA, 'powerpc32-be-4xx', PPC32_4XX_BE_SHA),
@@ -150,10 +165,18 @@ LANGUAGES = {
     'powerpc64-le-a2alt-32addr': ('PowerPC:LE:64:A2ALT-32addr', PPC64_ISA_ALT_LE_SLA, 'powerpc64-le-a2alt-32addr', PPC64_ISA_ALT_LE_SHA),
     'powerpc64-be-vle-32addr': ('PowerPC:BE:64:VLE-32addr', PPC64_ISA_VLE_BE_SLA, 'powerpc64-be-vle-32addr', PPC64_ISA_VLE_BE_SHA),
     'powerpc64-be-vlealt-32addr': ('PowerPC:BE:64:VLEALT-32addr', PPC64_ISA_VLE_ALT_BE_SLA, 'powerpc64-be-vlealt-32addr', PPC64_ISA_VLE_ALT_BE_SHA),
-    'riscv32': ('RISCV:LE:32:default', 'RISCV/data/languages/riscv.ilp32d.sla', 'riscv32',
-                '1344c5d0875db3602a9d2a2752bf4d58d1fc6b495386465bb6a8bde29e5b4d6a'),
-    'riscv64': ('RISCV:LE:64:default', 'RISCV/data/languages/riscv.lp64d.sla', 'riscv64',
-                'f9b79778dac6ed67836795cdc783b19be624fd78bbe51b937f54ce3b9f7af207'),
+    'riscv32': ('RISCV:LE:32:default', RISCV32_SLA, 'riscv32', RISCV32_SHA),
+    'riscv32-andestar-v5': ('RISCV:LE:32:AndeStar_v5', ANDESTAR_V5_SLA, 'riscv32-andestar-v5', ANDESTAR_V5_SHA),
+    'riscv32-i': ('RISCV:LE:32:RV32I', RISCV32_SLA, 'riscv32-i', RISCV32_SHA),
+    'riscv32-ic': ('RISCV:LE:32:RV32IC', RISCV32_SLA, 'riscv32-ic', RISCV32_SHA),
+    'riscv32-imc': ('RISCV:LE:32:RV32IMC', RISCV32_SLA, 'riscv32-imc', RISCV32_SHA),
+    'riscv32-g': ('RISCV:LE:32:RV32G', RISCV32_SLA, 'riscv32-g', RISCV32_SHA),
+    'riscv32-gc': ('RISCV:LE:32:RV32GC', RISCV32_SLA, 'riscv32-gc', RISCV32_SHA),
+    'riscv64': ('RISCV:LE:64:default', RISCV64_SLA, 'riscv64', RISCV64_SHA),
+    'riscv64-i': ('RISCV:LE:64:RV64I', RISCV64_SLA, 'riscv64-i', RISCV64_SHA),
+    'riscv64-ic': ('RISCV:LE:64:RV64IC', RISCV64_SLA, 'riscv64-ic', RISCV64_SHA),
+    'riscv64-g': ('RISCV:LE:64:RV64G', RISCV64_SLA, 'riscv64-g', RISCV64_SHA),
+    'riscv64-gc': ('RISCV:LE:64:RV64GC', RISCV64_SLA, 'riscv64-gc', RISCV64_SHA),
     'mips32-be': ('MIPS:BE:32:default', MIPS32BE_SLA, 'mips32-be', MIPS32BE_SHA),
     'mips32-le': ('MIPS:LE:32:default', MIPS32LE_SLA, 'mips32-le', MIPS32LE_SHA),
     'mips32-be-16e': ('MIPS:BE:32:16e', MIPS32BE_SLA, 'mips32-be-16e', MIPS32BE_SHA),
@@ -338,28 +361,42 @@ def batches(arch, root):
                 rng.randrange(0xe800, 65536).to_bytes(2, order) + i.to_bytes(2, order) + bytes(12)
                 for i in range(65536))
         return
-    if arch == 'aarch64':
-        examples = (HERE / 'fixtures/aarch64.hex').read_text().split()
-        yield 'examples', '24b5ecdf14df4a49d2d02823d231ce3a0431d00b2945e748d597f0c35df316c0', (
+    if arch.startswith('aarch64'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = (
+            '098753b1b2ec06f711cd947b733bfe3ea2fc90701b18adc74dbf060956612a80'
+            if arch == 'aarch64-apple' else
+            '24b5ecdf14df4a49d2d02823d231ce3a0431d00b2945e748d597f0c35df316c0'
+        )
+        yield 'examples', digest, (
             bytes.fromhex(s).ljust(16, b'\0') for s in examples)
         rng = random.Random(640)
         yield 'encodings', 'f3d31e2f28b04039da8307c5a9a640332a6a63c278662f10ac91492a40a8ad62', (
             (i << 16 | rng.randrange(65536)).to_bytes(4, 'little') + bytes(12) for i in range(65536))
         patterns = root / 'patterns.bin'
         subprocess.run(['cargo', 'test', '--offline', '--lib', 'aarch64_patterns', '--', '--ignored'],
-                       cwd=ROOT, check=True, env=dict(os.environ, FERRODORA_PATTERNS=str(patterns)))
-        yield 'patterns', '933f379373a0b38ff469007eea5b2befb7fbf712d846057b0fd88b01c39eebaf', (
-            patterns.read_bytes(),)
+                       cwd=ROOT, check=True,
+                       env=dict(os.environ, FERRODORA_ARCH=arch, FERRODORA_PATTERNS=str(patterns)))
+        pat_digest = (
+            '3dc2d4e89615b2d9ee12be2362f43847236b29927fd216a52037bf303bf9b50f'
+            if arch == 'aarch64-apple' else
+            '933f379373a0b38ff469007eea5b2befb7fbf712d846057b0fd88b01c39eebaf'
+        )
+        yield 'patterns', pat_digest, (patterns.read_bytes(),)
         return
-    if arch in ('riscv32', 'riscv64'):
+    if arch.startswith('riscv'):
         examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
-        digest = ('369b5b240dd38bc2e17436050ef17cf462a2ce00c755301448763401f5dd2276'
-                  if arch == 'riscv32' else
-                  'bc2e03c17337b46cc994fc06bcf38f7d54b18e4660d742c482a95fbf1cafe33c')
+        is32 = arch.startswith('riscv32')
+        if arch == 'riscv32-andestar-v5':
+            digest = 'e260174f83da8c3a04655bda1e599b697bbdf2d90b6a84e3912acd43ad5b26b6'
+        elif is32:
+            digest = '369b5b240dd38bc2e17436050ef17cf462a2ce00c755301448763401f5dd2276'
+        else:
+            digest = 'bc2e03c17337b46cc994fc06bcf38f7d54b18e4660d742c482a95fbf1cafe33c'
         yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
-        rng = random.Random(320032 if arch == 'riscv32' else 640064)
+        rng = random.Random(320032 if is32 else 640064)
         digest = ('54e56973ee2698349dfabbc47336e2d82a7db776ac8ef3df87c42c71c52f7bf1'
-                  if arch == 'riscv32' else
+                  if is32 else
                   '508b38189f6478b69e0b749b1535ae9e2866400ceb6da4165b288e00c122eff3')
         yield 'parcels', digest, (
             i.to_bytes(2, 'little') + rng.randbytes(14) for i in range(65536))
@@ -428,6 +465,20 @@ def compare(headless, arch):
         'x86-32-smm': 'x86',
         'x86-16-protected': 'x86',
         'x86-16-real': 'x86',
+        'aarch64-be': 'aarch64_be',
+        'aarch64-le-ilp32': 'aarch64',
+        'aarch64-be-ilp32': 'aarch64_be',
+        'aarch64-apple': 'aarch64_apple',
+        'riscv32-andestar-v5': 'andestar_v5',
+        'riscv32-i': 'riscv32',
+        'riscv32-ic': 'riscv32',
+        'riscv32-imc': 'riscv32',
+        'riscv32-g': 'riscv32',
+        'riscv32-gc': 'riscv32',
+        'riscv64-i': 'riscv64',
+        'riscv64-ic': 'riscv64',
+        'riscv64-g': 'riscv64',
+        'riscv64-gc': 'riscv64',
         'mips32-be': 'mips32be',
         'mips32-le': 'mips32le',
         'mips32-be-16e': 'mips32be',

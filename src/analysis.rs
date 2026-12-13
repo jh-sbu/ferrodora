@@ -17,6 +17,7 @@ pub const REGISTER: u32 = 1;
 pub const CONSTANT: u32 = 2;
 pub const UNIQUE: u32 = 3;
 pub const CSREG: u32 = 4;
+pub const EXEC_TABLE: u32 = 5;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -63,6 +64,10 @@ pub enum Architecture {
     X86_16Protected,
     X86_16Real,
     AArch64,
+    AArch64Be,
+    AArch64LeIlp32,
+    AArch64BeIlp32,
+    AArch64Apple,
     Arm32,
     Thumb,
     ArmV8Be,
@@ -109,7 +114,17 @@ pub enum Architecture {
     PowerPC64BeVle32Addr,
     PowerPC64BeVleAlt32Addr,
     RiscV32,
+    RiscV32AndeStarV5,
+    RiscV32I,
+    RiscV32IC,
+    RiscV32IMC,
+    RiscV32G,
+    RiscV32GC,
     RiscV64,
+    RiscV64I,
+    RiscV64IC,
+    RiscV64G,
+    RiscV64GC,
     Mips32Be,
     Mips32Le,
     Mips32Be16e,
@@ -324,12 +339,49 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_aarch64(self) -> bool {
+        matches!(
+            self,
+            Self::AArch64
+                | Self::AArch64Be
+                | Self::AArch64LeIlp32
+                | Self::AArch64BeIlp32
+                | Self::AArch64Apple
+        )
+    }
+
+    pub(crate) fn is_riscv32(self) -> bool {
+        matches!(
+            self,
+            Self::RiscV32
+                | Self::RiscV32AndeStarV5
+                | Self::RiscV32I
+                | Self::RiscV32IC
+                | Self::RiscV32IMC
+                | Self::RiscV32G
+                | Self::RiscV32GC
+        )
+    }
+
+    pub(crate) fn is_riscv64(self) -> bool {
+        matches!(
+            self,
+            Self::RiscV64 | Self::RiscV64I | Self::RiscV64IC | Self::RiscV64G | Self::RiscV64GC
+        )
+    }
+
+    pub(crate) fn is_riscv(self) -> bool {
+        self.is_riscv32() || self.is_riscv64()
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
             | Self::X86_16Real
+            | Self::AArch64LeIlp32
+            | Self::AArch64BeIlp32
             | Self::PowerPC32
             | Self::PowerPC32Le
             | Self::PowerPC32Be4xx
@@ -349,7 +401,6 @@ impl Architecture {
             | Self::PowerPC64LeA2Alt32Addr
             | Self::PowerPC64BeVle32Addr
             | Self::PowerPC64BeVleAlt32Addr
-            | Self::RiscV32
             | Self::Mips32Be
             | Self::Mips32Le
             | Self::Mips32Be16e
@@ -364,7 +415,7 @@ impl Architecture {
             | Self::Mips64LeMicro32Addr
             | Self::Mips64BeR632Addr
             | Self::Mips64LeR632Addr => 4,
-            a if a.is_arm() => 4,
+            a if a.is_arm() || a.is_riscv32() => 4,
             _ => 8,
         }
     }
@@ -407,8 +458,8 @@ impl LiftContext {
             // ARMtTHUMB.pspec and ARMCortex.pspec set TMode, the top context bit.
             a if a.is_arm_thumb_default() => 1 << 63,
             // RV32.pspec and RV64.pspec set MXL in context bits 4..5.
-            Architecture::RiscV32 => 1 << 58,
-            Architecture::RiscV64 => 2 << 58,
+            a if a.is_riscv32() => 1 << 58,
+            a if a.is_riscv64() => 2 << 58,
             // MIPS pspecs set ISA_MODE (SLA bit 1 -> 62), RELP (SLA bit 28 -> 35),
             // and REL6 (SLA bit 29 -> 34).
             Architecture::Mips32Be
@@ -545,6 +596,9 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             }
             (62, Class::Elf64, Endian::Little) => Some(X86_64),
             (183, Class::Elf64, Endian::Little) => Some(AArch64),
+            (183, Class::Elf64, Endian::Big) => Some(AArch64Be),
+            (183, Class::Elf32, Endian::Little) => Some(AArch64LeIlp32),
+            (183, Class::Elf32, Endian::Big) => Some(AArch64BeIlp32),
             (243, Class::Elf32, Endian::Little) => Some(RiscV32),
             (243, Class::Elf64, Endian::Little) => Some(RiscV64),
             _ => None,
@@ -599,7 +653,7 @@ impl LiftContext {
             a if a.is_x86() => 1,
             a if a.is_arm() && self.bits >> 63 == 1 => 2,
             a if a.is_mips() && (self.bits >> 62) & 1 == 1 => 2,
-            Architecture::RiscV32 | Architecture::RiscV64 => 2,
+            a if a.is_riscv() => 2,
             _ => 4,
         };
         if pc > arch.max_address() || !pc.is_multiple_of(alignment) {
@@ -733,7 +787,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         | Architecture::X86_32Smm
         | Architecture::X86_16Protected
         | Architecture::X86_16Real => 0,
-        Architecture::AArch64 => 0x4000,
+        a if a.is_aarch64() => 0x4000,
         Architecture::Arm32
         | Architecture::Thumb
         | Architecture::ArmV8Be
@@ -758,15 +812,15 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         | Architecture::ArmV4Be => 0x20,
         a if a.is_powerpc32_gpr() => 0xc,
         a if a.is_powerpc64_gpr() => 0x18,
-        Architecture::RiscV32 => 0x2028,
-        Architecture::RiscV64 => 0x2050,
+        a if a.is_riscv32() => 0x2028,
+        a if a.is_riscv64() => 0x2050,
         a if a.is_mips64() => 0x10,
         a if a.is_mips() => 8,
         _ => unreachable!(),
     };
     let return_size = match arch {
         Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => 2,
-        a if a.is_mips64() || a.is_powerpc64_gpr() => 8,
+        a if a.is_aarch64() || a.is_mips64() || a.is_powerpc64_gpr() => 8,
         _ => arch.pointer_size(),
     };
     let mut result = None;
@@ -865,6 +919,7 @@ fn operand(v: Varnode) -> String {
         CONSTANT => "const",
         UNIQUE => "unique",
         CSREG => "csreg",
+        EXEC_TABLE => "ExecTable",
         _ => "unknown",
     };
     format!("{name}:{:x}:{}", v.offset, v.size)

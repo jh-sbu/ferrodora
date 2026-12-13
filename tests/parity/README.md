@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All seventy-six languages run by default. Use `--arch` to select one.
+as above. All ninety languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -135,6 +135,8 @@ import os, zlib
 root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
 for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86'),
                               ('aarch64', 'AARCH64', 'AARCH64'),
+                              ('aarch64_be', 'AARCH64', 'AARCH64BE'),
+                              ('aarch64_apple', 'AARCH64', 'AARCH64_AppleSilicon'),
                               ('arm32', 'ARM', 'ARM8_le'),
                               ('arm8_be', 'ARM', 'ARM8_be'),
                               ('arm8m_le', 'ARM', 'ARM8m_le'),
@@ -152,6 +154,7 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('arm4_le', 'ARM', 'ARM4_le'),
                               ('arm4_be', 'ARM', 'ARM4_be'),
                               ('riscv32', 'RISCV', 'riscv.ilp32d'),
+                              ('andestar_v5', 'RISCV', 'andestar_v5'),
                               ('riscv64', 'RISCV', 'riscv.lp64d'),
                               ('mips32be', 'MIPS', 'mips32be'),
                               ('mips32le', 'MIPS', 'mips32le'),
@@ -237,24 +240,31 @@ execution semantics, or function-level control flow.
 
 ### AArch64 lifting
 
-The target is `AARCH64:LE:64:v8A` with the default processor context.
-The 48 examples in `aarch64.hex` include integer and floating-point
-operations, bitfield aliases, PC-relative addressing, branches, stack
-accesses, exclusives, system operations and vector instructions.
-`cargo test --offline` compares them with `aarch64.facts` and checks each
-truncated prefix. The live comparison also exercises two generated batches.
+All five AArch64 languages in `AARCH64.ldefs` and `AppleSilicon.ldefs` are
+covered across all three compiled SLA tables (`AARCH64.sla`, `AARCH64BE.sla`,
+and `AARCH64_AppleSilicon.sla`), including `v8A` (LE/BE), `ilp32` (LE/BE with
+32-bit RAM truncation), and `AppleSilicon` (with AMX matrix extensions).
+
+Each variant has checked-in `.hex` and `.facts` fixtures (48 examples for `v8A`
+and `ilp32`, plus 5 AMX examples for `AppleSilicon`, covering integer and
+floating-point operations, bitfield aliases, PC-relative addressing, branches,
+stack accesses, exclusives, system operations, vector instructions, and AMX).
+`cargo test --offline` compares them with their `.facts` files and checks each
+truncated prefix. The live comparison also exercises two generated batches per
+variant:
 
 * 65,536 words cover every high halfword with a seeded low halfword.
-* 25,822 distinct words come from the instruction decision tree. The
+* 25,822 distinct words (`v8A` and `ilp32`) or 25,956 distinct words
+  (`AppleSilicon`) come from the instruction decision tree. The
   `aarch64_patterns` test fills unconstrained bits with zeros, ones,
   alternating bits and two mixed values, then sorts and deduplicates.
 
-Across all three batches, 48,593 instructions (246,034 p-code records)
-and 42,813 rejected inputs matched. The records include 33 instances of
-`UNIMPLEMENTED`. Ghidra emits this for missing templates such as `setffr`
-and logs expansion errors for some indexed `bfdot` and `usdot` forms.
-The comparison checks those records exactly. The batches sample the
-encoding space and do not verify CPU execution or alternative contexts.
+Across all five AArch64 languages, **457,169 inputs** matched Ghidra 12.3 DEV
+(91,406 for `AARCH64:LE:64:v8A`, plus 365,763 across the other four variants).
+The records include `UNIMPLEMENTED` where Ghidra emits it for missing templates
+such as `setffr` and expansion errors for some indexed `bfdot` and `usdot`
+forms. The batches sample the encoding space in each variant's default context
+and do not verify CPU execution or alternative contexts.
 
 ### ARM32 and Thumb lifting
 
@@ -288,12 +298,23 @@ mapping symbols. Rebuild the mixed object in `fixtures/` with
 
 ### Little-endian RISC-V
 
-Each default RV32 and RV64 language has 19 examples covering compressed
-and full-width instructions, branches, floating point, atomics and control
-registers. The live comparison visits all 65,536 initial halfwords with
-seeded trailing bytes and all 4,096 CSR indices in `csrrw a0,csr,a1`.
-The `csreg` space uses word indices in assembly and byte offsets in p-code.
-These batches sample 32-bit encodings and check all compressed encodings.
+All 12 RISC-V languages across `riscv.ldefs`, `andestar_v5.ldefs`, and
+`old/riscv_deprecated.ldefs` are covered across all three compiled SLA tables
+(`riscv.ilp32d.sla`, `andestar_v5.sla`, and `riscv.lp64d.sla`), including
+`default`, `AndeStar_v5`, and the deprecated RV32 (`RV32I`, `RV32IC`,
+`RV32IMC`, `RV32G`, `RV32GC`) and RV64 (`RV64I`, `RV64IC`, `RV64G`, `RV64GC`)
+languages.
+
+Each RV32 and RV64 language has 19 checked-in examples (25 for `AndeStar_v5`,
+adding `addigp`, `bbc`, `bfos`, CoDense `exec.it` / `ex9.it` targeting the
+16-bit `ExecTable` space, and `vln8.v`) covering compressed and full-width
+instructions, branches, floating point, atomics, and control registers. The
+live comparison visits all 65,536 initial halfwords with seeded trailing bytes
+and all 4,096 CSR indices in `csrrw a0,csr,a1`. The `csreg` space uses word
+indices in assembly and byte offsets in p-code. Across all 12 RISC-V languages,
+**835,818 inputs** matched Ghidra 12.3 DEV (139,302 for `RISCV:LE:32:default`
+and `RISCV:LE:64:default`, plus 696,516 across the other 10 variants). These
+batches sample 32-bit encodings and check all compressed encodings.
 
 Rebuild the objects in `fixtures/` using
 `clang -target riscv32 -march=rv32gc -c riscv32.s -o riscv32.o` and

@@ -29,7 +29,9 @@ impl Architecture {
             Self::ArmV4tBe => include_bytes!("arm4t_be.packed"),
             Self::ArmV4Le => include_bytes!("arm4_le.packed"),
             Self::ArmV4Be => include_bytes!("arm4_be.packed"),
-            Self::AArch64 => include_bytes!("aarch64.packed"),
+            Self::AArch64 | Self::AArch64LeIlp32 => include_bytes!("aarch64.packed"),
+            Self::AArch64Be | Self::AArch64BeIlp32 => include_bytes!("aarch64_be.packed"),
+            Self::AArch64Apple => include_bytes!("aarch64_apple.packed"),
             Self::PowerPC32 => include_bytes!("powerpc32.packed"),
             Self::PowerPC32Le => include_bytes!("powerpc32_le.packed"),
             Self::PowerPC32Be4xx => include_bytes!("powerpc32_4xx_be.packed"),
@@ -54,8 +56,16 @@ impl Architecture {
             }
             Self::PowerPC64BeVle32Addr => include_bytes!("powerpc64_isa_vle_be.packed"),
             Self::PowerPC64BeVleAlt32Addr => include_bytes!("powerpc64_isa_altivec_vle_be.packed"),
-            Self::RiscV32 => include_bytes!("riscv32.packed"),
-            Self::RiscV64 => include_bytes!("riscv64.packed"),
+            Self::RiscV32
+            | Self::RiscV32I
+            | Self::RiscV32IC
+            | Self::RiscV32IMC
+            | Self::RiscV32G
+            | Self::RiscV32GC => include_bytes!("riscv32.packed"),
+            Self::RiscV32AndeStarV5 => include_bytes!("andestar_v5.packed"),
+            Self::RiscV64 | Self::RiscV64I | Self::RiscV64IC | Self::RiscV64G | Self::RiscV64GC => {
+                include_bytes!("riscv64.packed")
+            }
             Self::Mips32Be | Self::Mips32Be16e | Self::Mips32BeMicro => {
                 include_bytes!("mips32be.packed")
             }
@@ -101,6 +111,9 @@ impl Architecture {
         static ARM4_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::ArmV4Le));
         static ARM4_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::ArmV4Be));
         static ARM64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64));
+        static ARM64_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64Be));
+        static ARM64_APPLE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::AArch64Apple));
         static PPC32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC32));
         static PPC32_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC32Le));
         static PPC32_4XX_BE: LazyLock<Language> =
@@ -134,6 +147,8 @@ impl Architecture {
         static PPC64_ISA_VLE_ALT_BE: LazyLock<Language> =
             LazyLock::new(|| parse(Architecture::PowerPC64BeVleAlt32Addr));
         static RISCV32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV32));
+        static ANDESTAR_V5: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::RiscV32AndeStarV5));
         static RISCV64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV64));
         static MIPS32BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32Be));
         static MIPS32LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32Le));
@@ -144,7 +159,9 @@ impl Architecture {
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
-            Self::AArch64 => &ARM64,
+            Self::AArch64 | Self::AArch64LeIlp32 => &ARM64,
+            Self::AArch64Be | Self::AArch64BeIlp32 => &ARM64_BE,
+            Self::AArch64Apple => &ARM64_APPLE,
             Self::Arm32 | Self::Thumb | Self::ArmV8LeBe => &ARM32,
             Self::ArmV8Be | Self::ArmV8BeThumb => &ARM8_BE,
             Self::ArmV8mLe => &ARM8M_LE,
@@ -179,8 +196,16 @@ impl Architecture {
             | Self::Mips64Le32Addr
             | Self::Mips64LeMicro32Addr
             | Self::Mips64LeR632Addr => &MIPS64LE,
-            Self::RiscV32 => &RISCV32,
-            Self::RiscV64 => &RISCV64,
+            Self::RiscV32
+            | Self::RiscV32I
+            | Self::RiscV32IC
+            | Self::RiscV32IMC
+            | Self::RiscV32G
+            | Self::RiscV32GC => &RISCV32,
+            Self::RiscV32AndeStarV5 => &ANDESTAR_V5,
+            Self::RiscV64 | Self::RiscV64I | Self::RiscV64IC | Self::RiscV64G | Self::RiscV64GC => {
+                &RISCV64
+            }
             Self::PowerPC32 => &PPC32,
             Self::PowerPC32Le => &PPC32_LE,
             Self::PowerPC32Be4xx => &PPC32_4XX_BE,
@@ -518,11 +543,13 @@ fn aarch64_patterns() {
             }
         }
     }
+    let arch = match std::env::var("FERRODORA_ARCH").as_deref() {
+        Ok("aarch64-be") | Ok("aarch64-be-ilp32") => Architecture::AArch64Be,
+        Ok("aarch64-apple") => Architecture::AArch64Apple,
+        _ => Architecture::AArch64,
+    };
     let mut words = std::collections::BTreeSet::new();
-    walk(
-        *Architecture::AArch64.root().children().last().unwrap(),
-        &mut words,
-    );
+    walk(*arch.root().children().last().unwrap(), &mut words);
     let mut data = vec![];
     for w in words {
         data.extend(w.to_le_bytes());

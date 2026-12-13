@@ -230,11 +230,67 @@ fn x86_32_pe_autodetection_and_segmented_bounds() {
 
 #[test]
 fn ghidra_aarch64_examples() {
-    examples(
-        Architecture::AArch64,
-        include_str!("parity/fixtures/aarch64.hex"),
-        include_str!("parity/fixtures/aarch64.facts"),
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            AArch64,
+            include_str!("parity/fixtures/aarch64.hex"),
+            include_str!("parity/fixtures/aarch64.facts"),
+        ),
+        (
+            AArch64Be,
+            include_str!("parity/fixtures/aarch64-be.hex"),
+            include_str!("parity/fixtures/aarch64-be.facts"),
+        ),
+        (
+            AArch64LeIlp32,
+            include_str!("parity/fixtures/aarch64-le-ilp32.hex"),
+            include_str!("parity/fixtures/aarch64-le-ilp32.facts"),
+        ),
+        (
+            AArch64BeIlp32,
+            include_str!("parity/fixtures/aarch64-be-ilp32.hex"),
+            include_str!("parity/fixtures/aarch64-be-ilp32.facts"),
+        ),
+        (
+            AArch64Apple,
+            include_str!("parity/fixtures/aarch64-apple.hex"),
+            include_str!("parity/fixtures/aarch64-apple.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn aarch64_variant_differences_and_ilp32_wraparound() {
+    // Apple Silicon AMX instruction decodes on AArch64Apple but not on generic v8A.
+    let amx = Program::from_raw(&[0x20, 0x12, 0x20, 0x00], BASE).unwrap();
+    assert_eq!(
+        lift_raw(&amx, BASE, Architecture::AArch64Apple)
+            .unwrap()
+            .text,
+        "__amxenable"
     );
+    assert!(lift_raw(&amx, BASE, Architecture::AArch64).is_err());
+
+    // ILP32 truncates ram addresses to 32 bits, while 64-bit variants continue past 2^32.
+    let nop = [0x1f, 0x20, 0x03, 0xd5];
+    let edge = 0xffff_fffcu64;
+    let p_edge = Program::from_raw(&nop, edge).unwrap();
+    for arch in [Architecture::AArch64LeIlp32, Architecture::AArch64BeIlp32] {
+        assert_eq!(lift_raw(&p_edge, edge, arch).unwrap().flow, Flow::Next(0));
+    }
+    for arch in [
+        Architecture::AArch64,
+        Architecture::AArch64Be,
+        Architecture::AArch64Apple,
+    ] {
+        assert_eq!(
+            lift_raw(&p_edge, edge, arch).unwrap().flow,
+            Flow::Next(0x1_0000_0000)
+        );
+    }
 }
 
 #[test]
@@ -488,16 +544,80 @@ fn powerpc_elf_class_and_endian_select_the_matching_language() {
 
 #[test]
 fn ghidra_riscv_examples() {
-    examples(
-        Architecture::RiscV32,
-        include_str!("parity/fixtures/riscv32.hex"),
-        include_str!("parity/fixtures/riscv32.facts"),
-    );
-    examples(
-        Architecture::RiscV64,
-        include_str!("parity/fixtures/riscv64.hex"),
-        include_str!("parity/fixtures/riscv64.facts"),
-    );
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            RiscV32,
+            include_str!("parity/fixtures/riscv32.hex"),
+            include_str!("parity/fixtures/riscv32.facts"),
+        ),
+        (
+            RiscV32AndeStarV5,
+            include_str!("parity/fixtures/riscv32-andestar-v5.hex"),
+            include_str!("parity/fixtures/riscv32-andestar-v5.facts"),
+        ),
+        (
+            RiscV32I,
+            include_str!("parity/fixtures/riscv32-i.hex"),
+            include_str!("parity/fixtures/riscv32-i.facts"),
+        ),
+        (
+            RiscV32IC,
+            include_str!("parity/fixtures/riscv32-ic.hex"),
+            include_str!("parity/fixtures/riscv32-ic.facts"),
+        ),
+        (
+            RiscV32IMC,
+            include_str!("parity/fixtures/riscv32-imc.hex"),
+            include_str!("parity/fixtures/riscv32-imc.facts"),
+        ),
+        (
+            RiscV32G,
+            include_str!("parity/fixtures/riscv32-g.hex"),
+            include_str!("parity/fixtures/riscv32-g.facts"),
+        ),
+        (
+            RiscV32GC,
+            include_str!("parity/fixtures/riscv32-gc.hex"),
+            include_str!("parity/fixtures/riscv32-gc.facts"),
+        ),
+        (
+            RiscV64,
+            include_str!("parity/fixtures/riscv64.hex"),
+            include_str!("parity/fixtures/riscv64.facts"),
+        ),
+        (
+            RiscV64I,
+            include_str!("parity/fixtures/riscv64-i.hex"),
+            include_str!("parity/fixtures/riscv64-i.facts"),
+        ),
+        (
+            RiscV64IC,
+            include_str!("parity/fixtures/riscv64-ic.hex"),
+            include_str!("parity/fixtures/riscv64-ic.facts"),
+        ),
+        (
+            RiscV64G,
+            include_str!("parity/fixtures/riscv64-g.hex"),
+            include_str!("parity/fixtures/riscv64-g.facts"),
+        ),
+        (
+            RiscV64GC,
+            include_str!("parity/fixtures/riscv64-gc.hex"),
+            include_str!("parity/fixtures/riscv64-gc.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn riscv_andestar_custom_instructions() {
+    // AndeStar v5 CoDense exec.it decodes on AndeStar_v5 and targets ExecTable, not on default RV32.
+    let exec_it = Program::from_raw(&[0x10, 0x81], BASE).unwrap();
+    let ins = lift_raw(&exec_it, BASE, Architecture::RiscV32AndeStarV5).unwrap();
+    assert_eq!(ins.text, "exec.it 0x0804");
+    assert!(lift_raw(&exec_it, BASE, Architecture::RiscV32).is_err());
 }
 
 #[test]
@@ -865,6 +985,10 @@ fn live_ghidra_comparison() {
         "x86-16-protected" => Architecture::X86_16Protected,
         "x86-16-real" => Architecture::X86_16Real,
         "aarch64" => Architecture::AArch64,
+        "aarch64-be" => Architecture::AArch64Be,
+        "aarch64-le-ilp32" => Architecture::AArch64LeIlp32,
+        "aarch64-be-ilp32" => Architecture::AArch64BeIlp32,
+        "aarch64-apple" => Architecture::AArch64Apple,
         "arm32" => Architecture::Arm32,
         "thumb" => Architecture::Thumb,
         "arm-v8-be" => Architecture::ArmV8Be,
@@ -911,7 +1035,17 @@ fn live_ghidra_comparison() {
         "powerpc64-be-vle-32addr" => Architecture::PowerPC64BeVle32Addr,
         "powerpc64-be-vlealt-32addr" => Architecture::PowerPC64BeVleAlt32Addr,
         "riscv32" => Architecture::RiscV32,
+        "riscv32-andestar-v5" => Architecture::RiscV32AndeStarV5,
+        "riscv32-i" => Architecture::RiscV32I,
+        "riscv32-ic" => Architecture::RiscV32IC,
+        "riscv32-imc" => Architecture::RiscV32IMC,
+        "riscv32-g" => Architecture::RiscV32G,
+        "riscv32-gc" => Architecture::RiscV32GC,
         "riscv64" => Architecture::RiscV64,
+        "riscv64-i" => Architecture::RiscV64I,
+        "riscv64-ic" => Architecture::RiscV64IC,
+        "riscv64-g" => Architecture::RiscV64G,
+        "riscv64-gc" => Architecture::RiscV64GC,
         "mips32-be" => Architecture::Mips32Be,
         "mips32-le" => Architecture::Mips32Le,
         "mips32-be-16e" => Architecture::Mips32Be16e,
