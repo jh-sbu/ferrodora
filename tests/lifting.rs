@@ -239,16 +239,126 @@ fn ghidra_aarch64_examples() {
 
 #[test]
 fn ghidra_powerpc_examples() {
-    examples(
-        Architecture::PowerPC32,
-        include_str!("parity/fixtures/powerpc32.hex"),
-        include_str!("parity/fixtures/powerpc32.facts"),
-    );
-    examples(
-        Architecture::PowerPC64,
-        include_str!("parity/fixtures/powerpc64.hex"),
-        include_str!("parity/fixtures/powerpc64.facts"),
-    );
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            PowerPC32,
+            include_str!("parity/fixtures/powerpc32.hex"),
+            include_str!("parity/fixtures/powerpc32.facts"),
+        ),
+        (
+            PowerPC32Le,
+            include_str!("parity/fixtures/powerpc32-le.hex"),
+            include_str!("parity/fixtures/powerpc32-le.facts"),
+        ),
+        (
+            PowerPC32Be4xx,
+            include_str!("parity/fixtures/powerpc32-be-4xx.hex"),
+            include_str!("parity/fixtures/powerpc32-be-4xx.facts"),
+        ),
+        (
+            PowerPC32Le4xx,
+            include_str!("parity/fixtures/powerpc32-le-4xx.hex"),
+            include_str!("parity/fixtures/powerpc32-le-4xx.facts"),
+        ),
+        (
+            PowerPC32BeMpc8270,
+            include_str!("parity/fixtures/powerpc32-be-mpc8270.hex"),
+            include_str!("parity/fixtures/powerpc32-be-mpc8270.facts"),
+        ),
+        (
+            PowerPC32BeQuicc,
+            include_str!("parity/fixtures/powerpc32-be-quicc.hex"),
+            include_str!("parity/fixtures/powerpc32-be-quicc.facts"),
+        ),
+        (
+            PowerPC32LeQuicc,
+            include_str!("parity/fixtures/powerpc32-le-quicc.hex"),
+            include_str!("parity/fixtures/powerpc32-le-quicc.facts"),
+        ),
+        (
+            PowerPC32BeE500,
+            include_str!("parity/fixtures/powerpc32-be-e500.hex"),
+            include_str!("parity/fixtures/powerpc32-be-e500.facts"),
+        ),
+        (
+            PowerPC32LeE500,
+            include_str!("parity/fixtures/powerpc32-le-e500.hex"),
+            include_str!("parity/fixtures/powerpc32-le-e500.facts"),
+        ),
+        (
+            PowerPC32BeE500mc,
+            include_str!("parity/fixtures/powerpc32-be-e500mc.hex"),
+            include_str!("parity/fixtures/powerpc32-be-e500mc.facts"),
+        ),
+        (
+            PowerPC32LeE500mc,
+            include_str!("parity/fixtures/powerpc32-le-e500mc.hex"),
+            include_str!("parity/fixtures/powerpc32-le-e500mc.facts"),
+        ),
+        (
+            PowerPC64,
+            include_str!("parity/fixtures/powerpc64.hex"),
+            include_str!("parity/fixtures/powerpc64.facts"),
+        ),
+        (
+            PowerPC64Le,
+            include_str!("parity/fixtures/powerpc64-le.hex"),
+            include_str!("parity/fixtures/powerpc64-le.facts"),
+        ),
+        (
+            PowerPC64Be32Addr,
+            include_str!("parity/fixtures/powerpc64-be-32addr.hex"),
+            include_str!("parity/fixtures/powerpc64-be-32addr.facts"),
+        ),
+        (
+            PowerPC64Le32Addr,
+            include_str!("parity/fixtures/powerpc64-le-32addr.hex"),
+            include_str!("parity/fixtures/powerpc64-le-32addr.facts"),
+        ),
+        (
+            PowerPC64BeA232Addr,
+            include_str!("parity/fixtures/powerpc64-be-a2-32addr.hex"),
+            include_str!("parity/fixtures/powerpc64-be-a2-32addr.facts"),
+        ),
+        (
+            PowerPC64LeA232Addr,
+            include_str!("parity/fixtures/powerpc64-le-a2-32addr.hex"),
+            include_str!("parity/fixtures/powerpc64-le-a2-32addr.facts"),
+        ),
+        (
+            PowerPC64BeA2Alt,
+            include_str!("parity/fixtures/powerpc64-be-a2alt.hex"),
+            include_str!("parity/fixtures/powerpc64-be-a2alt.facts"),
+        ),
+        (
+            PowerPC64LeA2Alt,
+            include_str!("parity/fixtures/powerpc64-le-a2alt.hex"),
+            include_str!("parity/fixtures/powerpc64-le-a2alt.facts"),
+        ),
+        (
+            PowerPC64BeA2Alt32Addr,
+            include_str!("parity/fixtures/powerpc64-be-a2alt-32addr.hex"),
+            include_str!("parity/fixtures/powerpc64-be-a2alt-32addr.facts"),
+        ),
+        (
+            PowerPC64LeA2Alt32Addr,
+            include_str!("parity/fixtures/powerpc64-le-a2alt-32addr.hex"),
+            include_str!("parity/fixtures/powerpc64-le-a2alt-32addr.facts"),
+        ),
+        (
+            PowerPC64BeVle32Addr,
+            include_str!("parity/fixtures/powerpc64-be-vle-32addr.hex"),
+            include_str!("parity/fixtures/powerpc64-be-vle-32addr.facts"),
+        ),
+        (
+            PowerPC64BeVleAlt32Addr,
+            include_str!("parity/fixtures/powerpc64-be-vlealt-32addr.hex"),
+            include_str!("parity/fixtures/powerpc64-be-vlealt-32addr.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
 }
 
 #[test]
@@ -259,6 +369,106 @@ fn powerpc_register_aliases_follow_the_processor_spec() {
         assert_eq!(
             lift_raw(&program, BASE, arch).unwrap().text,
             "mtdcr DMASA2,r1"
+        );
+    }
+
+    // MPC8270 shares the QUICC-III SLA table but uses ppc_32_mpc8270.pspec.
+    let spr30 = 0x7c700aa6u32.to_be_bytes();
+    let p30 = Program::from_raw(&spr30, BASE).unwrap();
+    assert_eq!(
+        lift_raw(&p30, BASE, Architecture::PowerPC32BeMpc8270)
+            .unwrap()
+            .text,
+        "mfspr r3,PID0"
+    );
+    assert_eq!(
+        lift_raw(&p30, BASE, Architecture::PowerPC32BeQuicc)
+            .unwrap()
+            .text,
+        "mfspr r3,spr030"
+    );
+
+    let spr50 = 0x7c7012a6u32.to_be_bytes();
+    let p50 = Program::from_raw(&spr50, BASE).unwrap();
+    assert_eq!(
+        lift_raw(&p50, BASE, Architecture::PowerPC32BeMpc8270)
+            .unwrap()
+            .text,
+        "mfspr r3,spr050"
+    );
+    assert_eq!(
+        lift_raw(&p50, BASE, Architecture::PowerPC32BeQuicc)
+            .unwrap()
+            .text,
+        "mfspr r3,EIE"
+    );
+}
+
+#[test]
+fn powerpc_variants_distinguish_extensions_endianness_and_address_width() {
+    // Little-endian li r3, 0x2a.
+    let li_le = 0x3860002au32.to_le_bytes();
+    let p_le = Program::from_raw(&li_le, BASE).unwrap();
+    for arch in [
+        Architecture::PowerPC32Le,
+        Architecture::PowerPC32Le4xx,
+        Architecture::PowerPC32LeQuicc,
+        Architecture::PowerPC32LeE500,
+        Architecture::PowerPC32LeE500mc,
+        Architecture::PowerPC64Le,
+        Architecture::PowerPC64Le32Addr,
+        Architecture::PowerPC64LeA232Addr,
+        Architecture::PowerPC64LeA2Alt,
+        Architecture::PowerPC64LeA2Alt32Addr,
+    ] {
+        assert_eq!(lift_raw(&p_le, BASE, arch).unwrap().text, "li r3,0x2a");
+    }
+
+    // EVX (evaddw) vs Altivec (vaddubm) on e500 / A2 / A2ALT.
+    let evaddw = 0x10642a00u32.to_be_bytes();
+    let p_evx = Program::from_raw(&evaddw, BASE).unwrap();
+    for arch in [
+        Architecture::PowerPC32BeE500,
+        Architecture::PowerPC64BeA232Addr,
+        Architecture::PowerPC64BeVle32Addr,
+    ] {
+        assert_eq!(
+            lift_raw(&p_evx, BASE, arch).unwrap().text,
+            "evaddw r3,r4,r5"
+        );
+    }
+
+    let vaddubm = 0x10221800u32.to_be_bytes();
+    let p_alt = Program::from_raw(&vaddubm, BASE).unwrap();
+    for arch in [
+        Architecture::PowerPC64BeA2Alt,
+        Architecture::PowerPC64BeA2Alt32Addr,
+        Architecture::PowerPC64BeVleAlt32Addr,
+    ] {
+        assert_eq!(
+            lift_raw(&p_alt, BASE, arch).unwrap().text,
+            "vaddubm v1,v2,v3"
+        );
+    }
+
+    // 32-bit address truncation wraps at 2^32, whereas 64-bit addressing continues.
+    let nop_be = 0x60000000u32.to_be_bytes();
+    let edge = 0xffff_fffcu64;
+    let p_edge = Program::from_raw(&nop_be, edge).unwrap();
+    for arch in [
+        Architecture::PowerPC32BeE500,
+        Architecture::PowerPC64Be32Addr,
+        Architecture::PowerPC64BeA232Addr,
+        Architecture::PowerPC64BeA2Alt32Addr,
+        Architecture::PowerPC64BeVle32Addr,
+        Architecture::PowerPC64BeVleAlt32Addr,
+    ] {
+        assert_eq!(lift_raw(&p_edge, edge, arch).unwrap().flow, Flow::Next(0));
+    }
+    for arch in [Architecture::PowerPC64, Architecture::PowerPC64BeA2Alt] {
+        assert_eq!(
+            lift_raw(&p_edge, edge, arch).unwrap().flow,
+            Flow::Next(0x1_0000_0000)
         );
     }
 }
@@ -678,7 +888,28 @@ fn live_ghidra_comparison() {
         "arm-v4-le" => Architecture::ArmV4Le,
         "arm-v4-be" => Architecture::ArmV4Be,
         "powerpc32" => Architecture::PowerPC32,
+        "powerpc32-le" => Architecture::PowerPC32Le,
+        "powerpc32-be-4xx" => Architecture::PowerPC32Be4xx,
+        "powerpc32-le-4xx" => Architecture::PowerPC32Le4xx,
+        "powerpc32-be-mpc8270" => Architecture::PowerPC32BeMpc8270,
+        "powerpc32-be-quicc" => Architecture::PowerPC32BeQuicc,
+        "powerpc32-le-quicc" => Architecture::PowerPC32LeQuicc,
+        "powerpc32-be-e500" => Architecture::PowerPC32BeE500,
+        "powerpc32-le-e500" => Architecture::PowerPC32LeE500,
+        "powerpc32-be-e500mc" => Architecture::PowerPC32BeE500mc,
+        "powerpc32-le-e500mc" => Architecture::PowerPC32LeE500mc,
         "powerpc64" => Architecture::PowerPC64,
+        "powerpc64-le" => Architecture::PowerPC64Le,
+        "powerpc64-be-32addr" => Architecture::PowerPC64Be32Addr,
+        "powerpc64-le-32addr" => Architecture::PowerPC64Le32Addr,
+        "powerpc64-be-a2-32addr" => Architecture::PowerPC64BeA232Addr,
+        "powerpc64-le-a2-32addr" => Architecture::PowerPC64LeA232Addr,
+        "powerpc64-be-a2alt" => Architecture::PowerPC64BeA2Alt,
+        "powerpc64-le-a2alt" => Architecture::PowerPC64LeA2Alt,
+        "powerpc64-be-a2alt-32addr" => Architecture::PowerPC64BeA2Alt32Addr,
+        "powerpc64-le-a2alt-32addr" => Architecture::PowerPC64LeA2Alt32Addr,
+        "powerpc64-be-vle-32addr" => Architecture::PowerPC64BeVle32Addr,
+        "powerpc64-be-vlealt-32addr" => Architecture::PowerPC64BeVleAlt32Addr,
         "riscv32" => Architecture::RiscV32,
         "riscv64" => Architecture::RiscV64,
         "mips32-be" => Architecture::Mips32Be,

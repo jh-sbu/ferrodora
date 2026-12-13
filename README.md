@@ -167,7 +167,11 @@ cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
 cargo run -- lift --raw-mips64-le 0x1000 mips64el.bin 0x1000
 cargo run -- lift --raw-mips64-be-32addr 0x1000 mips64n32.bin 0x1000
 cargo run -- lift --raw-powerpc32 0x1000 ppc32.bin 0x1000
+cargo run -- lift --raw-powerpc32-le 0x1000 ppc32le.bin 0x1000
+cargo run -- lift --raw-powerpc32-be-e500 0x1000 ppce500.bin 0x1000
 cargo run -- lift --raw-powerpc64 0x1000 ppc64.bin 0x1000
+cargo run -- lift --raw-powerpc64-le 0x1000 ppc64le.bin 0x1000
+cargo run -- lift --raw-powerpc64-be-a2alt 0x1000 ppca2.bin 0x1000
 cargo run -- lift tests/parity/fixtures/interwork.o 0x1000c
 ```
 
@@ -216,7 +220,7 @@ matched Ghidra on these samples.
 | ARM | All 22 `ARM:*` variants (v4–v8, T/Thumb, Cortex, v8-m, LE/BE/LEBE) | 1,835,698 |
 | RISC-V | `RISCV:LE:32:default`, `RISCV:LE:64:default` | 139,302 |
 | MIPS | All 22 `MIPS:*` variants (32/64-bit, default, 16e, micro, R6, 64-32addr, BE/LE) | 1,442,364 |
-| PowerPC | `PowerPC:BE:32:default`, `PowerPC:BE:64:default` | 131,088 |
+| PowerPC | All 23 `PowerPC:*` variants (32/64-bit, default, 4xx, QUICC, MPC8270, e500, e500mc, 64-32addr, A2, A2ALT, VLE, BE/LE) | 1,507,615 |
 
 AArch64 coverage excludes big-endian data and the separate Apple Silicon
 language. When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that

@@ -86,7 +86,28 @@ pub enum Architecture {
     ArmV4Le,
     ArmV4Be,
     PowerPC32,
+    PowerPC32Le,
+    PowerPC32Be4xx,
+    PowerPC32Le4xx,
+    PowerPC32BeMpc8270,
+    PowerPC32BeQuicc,
+    PowerPC32LeQuicc,
+    PowerPC32BeE500,
+    PowerPC32LeE500,
+    PowerPC32BeE500mc,
+    PowerPC32LeE500mc,
     PowerPC64,
+    PowerPC64Le,
+    PowerPC64Be32Addr,
+    PowerPC64Le32Addr,
+    PowerPC64BeA232Addr,
+    PowerPC64LeA232Addr,
+    PowerPC64BeA2Alt,
+    PowerPC64LeA2Alt,
+    PowerPC64BeA2Alt32Addr,
+    PowerPC64LeA2Alt32Addr,
+    PowerPC64BeVle32Addr,
+    PowerPC64BeVleAlt32Addr,
     RiscV32,
     RiscV64,
     Mips32Be,
@@ -268,6 +289,41 @@ impl Architecture {
         }
     }
 
+    pub(crate) fn is_powerpc32_gpr(self) -> bool {
+        matches!(
+            self,
+            Self::PowerPC32
+                | Self::PowerPC32Le
+                | Self::PowerPC32Be4xx
+                | Self::PowerPC32Le4xx
+                | Self::PowerPC32BeMpc8270
+                | Self::PowerPC32BeQuicc
+                | Self::PowerPC32LeQuicc
+                | Self::PowerPC32BeE500mc
+                | Self::PowerPC32LeE500mc
+        )
+    }
+
+    pub(crate) fn is_powerpc64_gpr(self) -> bool {
+        matches!(
+            self,
+            Self::PowerPC32BeE500
+                | Self::PowerPC32LeE500
+                | Self::PowerPC64
+                | Self::PowerPC64Le
+                | Self::PowerPC64Be32Addr
+                | Self::PowerPC64Le32Addr
+                | Self::PowerPC64BeA232Addr
+                | Self::PowerPC64LeA232Addr
+                | Self::PowerPC64BeA2Alt
+                | Self::PowerPC64LeA2Alt
+                | Self::PowerPC64BeA2Alt32Addr
+                | Self::PowerPC64LeA2Alt32Addr
+                | Self::PowerPC64BeVle32Addr
+                | Self::PowerPC64BeVleAlt32Addr
+        )
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
             Self::X86_32
@@ -275,6 +331,24 @@ impl Architecture {
             | Self::X86_16Protected
             | Self::X86_16Real
             | Self::PowerPC32
+            | Self::PowerPC32Le
+            | Self::PowerPC32Be4xx
+            | Self::PowerPC32Le4xx
+            | Self::PowerPC32BeMpc8270
+            | Self::PowerPC32BeQuicc
+            | Self::PowerPC32LeQuicc
+            | Self::PowerPC32BeE500
+            | Self::PowerPC32LeE500
+            | Self::PowerPC32BeE500mc
+            | Self::PowerPC32LeE500mc
+            | Self::PowerPC64Be32Addr
+            | Self::PowerPC64Le32Addr
+            | Self::PowerPC64BeA232Addr
+            | Self::PowerPC64LeA232Addr
+            | Self::PowerPC64BeA2Alt32Addr
+            | Self::PowerPC64LeA2Alt32Addr
+            | Self::PowerPC64BeVle32Addr
+            | Self::PowerPC64BeVleAlt32Addr
             | Self::RiscV32
             | Self::Mips32Be
             | Self::Mips32Le
@@ -463,7 +537,9 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             (8, Class::Elf64, Endian::Big) => Some(Mips64Be),
             (8, Class::Elf64, Endian::Little) => Some(Mips64Le),
             (20, Class::Elf32, Endian::Big) => Some(PowerPC32),
+            (20, Class::Elf32, Endian::Little) => Some(PowerPC32Le),
             (21, Class::Elf64, Endian::Big) => Some(PowerPC64),
+            (21, Class::Elf64, Endian::Little) => Some(PowerPC64Le),
             (40, Class::Elf32, Endian::Little | Endian::Big) => {
                 return arm_elf_mode(program, e, pc);
             }
@@ -680,8 +756,8 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         | Architecture::ArmV4tBe
         | Architecture::ArmV4Le
         | Architecture::ArmV4Be => 0x20,
-        Architecture::PowerPC32 => 0xc,
-        Architecture::PowerPC64 => 0x18,
+        a if a.is_powerpc32_gpr() => 0xc,
+        a if a.is_powerpc64_gpr() => 0x18,
         Architecture::RiscV32 => 0x2028,
         Architecture::RiscV64 => 0x2050,
         a if a.is_mips64() => 0x10,
@@ -690,7 +766,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
     };
     let return_size = match arch {
         Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => 2,
-        a if a.is_mips64() => 8,
+        a if a.is_mips64() || a.is_powerpc64_gpr() => 8,
         _ => arch.pointer_size(),
     };
     let mut result = None;

@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All fifty-five languages run by default. Use `--arch` to select one.
+as above. All seventy-six languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -160,7 +160,23 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('mips64be', 'MIPS', 'mips64be'),
                               ('mips64le', 'MIPS', 'mips64le'),
                               ('powerpc32', 'PowerPC', 'ppc_32_be'),
-                              ('powerpc64', 'PowerPC', 'ppc_64_be')]:
+                              ('powerpc32_le', 'PowerPC', 'ppc_32_le'),
+                              ('powerpc32_4xx_be', 'PowerPC', 'ppc_32_4xx_be'),
+                              ('powerpc32_4xx_le', 'PowerPC', 'ppc_32_4xx_le'),
+                              ('powerpc32_quicciii_be', 'PowerPC', 'ppc_32_quicciii_be'),
+                              ('powerpc32_quicciii_le', 'PowerPC', 'ppc_32_quicciii_le'),
+                              ('powerpc32_e500_be', 'PowerPC', 'ppc_32_e500_be'),
+                              ('powerpc32_e500_le', 'PowerPC', 'ppc_32_e500_le'),
+                              ('powerpc32_e500mc_be', 'PowerPC', 'ppc_32_e500mc_be'),
+                              ('powerpc32_e500mc_le', 'PowerPC', 'ppc_32_e500mc_le'),
+                              ('powerpc64', 'PowerPC', 'ppc_64_be'),
+                              ('powerpc64_le', 'PowerPC', 'ppc_64_le'),
+                              ('powerpc64_isa_be', 'PowerPC', 'ppc_64_isa_be'),
+                              ('powerpc64_isa_le', 'PowerPC', 'ppc_64_isa_le'),
+                              ('powerpc64_isa_altivec_be', 'PowerPC', 'ppc_64_isa_altivec_be'),
+                              ('powerpc64_isa_altivec_le', 'PowerPC', 'ppc_64_isa_altivec_le'),
+                              ('powerpc64_isa_vle_be', 'PowerPC', 'ppc_64_isa_vle_be'),
+                              ('powerpc64_isa_altivec_vle_be', 'PowerPC', 'ppc_64_isa_altivec_vle_be')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -177,11 +193,13 @@ import os
 import xml.etree.ElementTree as ET
 root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
 src = root / 'Ghidra/Processors/PowerPC/data/languages'
-for bits in (32, 64):
-    spec = ET.parse(src / f'ppc_{bits}.pspec')
+for out, pspec in [('powerpc32.aliases', 'ppc_32.pspec'),
+                   ('powerpc32_mpc8270.aliases', 'ppc_32_mpc8270.pspec'),
+                   ('powerpc64.aliases', 'ppc_64.pspec')]:
+    spec = ET.parse(src / pspec)
     aliases = sorted((r.attrib['name'], r.attrib['rename']) for r in spec.iter('register')
                      if 'rename' in r.attrib)
-    Path(f'src/analysis/powerpc{bits}.aliases').write_text(
+    Path(f'src/analysis/{out}').write_text(
         ''.join(f'{name}={alias}\n' for name, alias in aliases))
 PY
 ```
@@ -311,17 +329,26 @@ for t in mips mipsel mips64 mips64el; do
 done
 ```
 
-### Big-endian PowerPC
+### PowerPC
 
-The targets are `PowerPC:BE:32:default` and `PowerPC:BE:64:default`. The
-eight examples per width cover immediate arithmetic, loads and stores,
-comparison, conditional branch, no-op and return instructions. The offline
-tests compare exact text and ordered p-code and reject truncated prefixes.
-PowerPC processor-spec register renames are applied to instruction text.
-The live runner also checks 65,536 words per width, cycling through every
-primary opcode with seeded values in the remaining fields. The batch samples
-the default G2/Altivec language and does not establish exhaustive encoding or
-processor-state coverage. Rebuild the ELF examples in `fixtures/` with
+All 23 PowerPC languages in `ppc.ldefs` are covered across all 18 compiled SLA
+tables (`ppc_32`, `ppc_32_4xx`, `ppc_32_quicciii`, `ppc_32_e500`, `ppc_32_e500mc`,
+`ppc_64`, `ppc_64_isa`, `ppc_64_isa_altivec` in both byte orders, plus
+`ppc_64_isa_vle_be` and `ppc_64_isa_altivec_vle_be`), including `MPC8270`,
+`QUICC`, `64-32addr`, `A2-32addr`, `A2ALT`, `A2ALT-32addr`, `VLE-32addr`, and
+`VLEALT-32addr`.
+
+Each variant has checked-in `.hex` and `.facts` fixtures (8 to 14 examples per
+variant covering arithmetic, loads/stores, comparisons, branches, 4xx cache/DCR,
+QUICC/MPC8270 TLB and SPR renames, e500 SPE/EVX, Altivec, and Power ISA 3.0).
+The offline tests compare exact text and ordered p-code and reject truncated
+prefixes. PowerPC processor-spec register renames (`ppc_32.pspec`,
+`ppc_32_mpc8270.pspec`, `ppc_64.pspec`) are applied to instruction text. The
+live runner also checks 65,536 words per variant, cycling through every primary
+opcode with seeded values in the remaining fields. Across all 23 PowerPC
+languages, **1,507,615 inputs** matched Ghidra 12.3 DEV (131,088 for
+`PowerPC:BE:32:default` and `PowerPC:BE:64:default`, plus 1,376,527 across the
+other 21 variants). Rebuild the ELF examples in `fixtures/` with
 `clang -target powerpc -c powerpc32.s -o powerpc32.o` and
 `clang -target powerpc64 -c powerpc64.s -o powerpc64.o`.
 

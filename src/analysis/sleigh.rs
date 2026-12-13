@@ -306,7 +306,7 @@ impl Decoder<'_> {
             }
             (
                 var(space(sym.get(SPACE)), sym.get(OFF), sym.get(SIZE) as u32),
-                sym.name(sym.get(ID)).to_owned(),
+                sym.name(self.arch, sym.get(ID)).to_owned(),
             )
         } else {
             let v = self.eval(op.def.children()[1], op.start, t);

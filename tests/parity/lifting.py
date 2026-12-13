@@ -60,6 +60,42 @@ MIPS64BE_SLA = 'MIPS/data/languages/mips64be.sla'
 MIPS64BE_SHA = '2072fa316d24313e23d52163118426b0c3cc1e7119ec2919c0a9bec756f7e099'
 MIPS64LE_SLA = 'MIPS/data/languages/mips64le.sla'
 MIPS64LE_SHA = '8ba0d2aae851841093decf3ffc379291477b1ed52e046cbb19950635ea538b60'
+PPC32_BE_SLA = 'PowerPC/data/languages/ppc_32_be.sla'
+PPC32_BE_SHA = '5f31cc8db07e98fb3b10eec98842d7e5b2e266573729bcea1d2e171273757e39'
+PPC32_LE_SLA = 'PowerPC/data/languages/ppc_32_le.sla'
+PPC32_LE_SHA = '70199dc194459550b601620f7fab31920a17d18e1ef51af3a7ce4e740adfd0a6'
+PPC32_4XX_BE_SLA = 'PowerPC/data/languages/ppc_32_4xx_be.sla'
+PPC32_4XX_BE_SHA = 'fb21cc8a8eece6b6ae614a604c7e9b2d20bcd026e9e7673e1fd01a8775ff4295'
+PPC32_4XX_LE_SLA = 'PowerPC/data/languages/ppc_32_4xx_le.sla'
+PPC32_4XX_LE_SHA = '22e1aa697ed70f8107c016d73aecc4730106a291357dc76e226f24903b00b120'
+PPC32_QUICC_BE_SLA = 'PowerPC/data/languages/ppc_32_quicciii_be.sla'
+PPC32_QUICC_BE_SHA = '60dad91900fb19df3e63eb57fdf31bc006816f8f0674e75462aa6ef2aa775329'
+PPC32_QUICC_LE_SLA = 'PowerPC/data/languages/ppc_32_quicciii_le.sla'
+PPC32_QUICC_LE_SHA = 'b41de9f989b792421543b7ca71b9ba4b0fba92715a1bbd5ae6038e3ed99b9e32'
+PPC32_E500_BE_SLA = 'PowerPC/data/languages/ppc_32_e500_be.sla'
+PPC32_E500_BE_SHA = '18a411f30524287d5a3f5240e68e7f97ed66faff8266a11e72437d8ac066f79a'
+PPC32_E500_LE_SLA = 'PowerPC/data/languages/ppc_32_e500_le.sla'
+PPC32_E500_LE_SHA = '04cea2efd2b99f93643e8009e9d8320aa921de0b18b50c6ebd2303a36a6e7fda'
+PPC32_E500MC_BE_SLA = 'PowerPC/data/languages/ppc_32_e500mc_be.sla'
+PPC32_E500MC_BE_SHA = '875e5f79ff6dc665f9ef6e0a83a7d22c8fec8c911d34d303940bbec55af461b7'
+PPC32_E500MC_LE_SLA = 'PowerPC/data/languages/ppc_32_e500mc_le.sla'
+PPC32_E500MC_LE_SHA = '5b3b44b8ed9468fc30ac4deed26f4ea14ab35f106b4a82018f9e993ce8c93aa4'
+PPC64_BE_SLA = 'PowerPC/data/languages/ppc_64_be.sla'
+PPC64_BE_SHA = '7a09a0b24dac467550551caf432a7c5bef2bb355d2055a647747fc3c67d9b248'
+PPC64_LE_SLA = 'PowerPC/data/languages/ppc_64_le.sla'
+PPC64_LE_SHA = '6888602d7c7b6b1568b19a314059dae58c80bf3bc5f05b93e44069b132311ec9'
+PPC64_ISA_BE_SLA = 'PowerPC/data/languages/ppc_64_isa_be.sla'
+PPC64_ISA_BE_SHA = '5296f74992eed696a2e6b32f597636fb7bbf83bd7f55e49c467bbb211a11cad5'
+PPC64_ISA_LE_SLA = 'PowerPC/data/languages/ppc_64_isa_le.sla'
+PPC64_ISA_LE_SHA = 'c8e449319ac8e9bc8a9dce9f2a3a2721434cbe5f370617ca8e3a1a483f29566b'
+PPC64_ISA_ALT_BE_SLA = 'PowerPC/data/languages/ppc_64_isa_altivec_be.sla'
+PPC64_ISA_ALT_BE_SHA = '95101e122d4ff3ffc4ffabfa1638abfccc5b04c3baa50c80d233e8f6aaa4dd39'
+PPC64_ISA_ALT_LE_SLA = 'PowerPC/data/languages/ppc_64_isa_altivec_le.sla'
+PPC64_ISA_ALT_LE_SHA = '5d872e3b66391711aa0de081cc68defbbc90d679a7b80292c3c835c9cc9b09aa'
+PPC64_ISA_VLE_BE_SLA = 'PowerPC/data/languages/ppc_64_isa_vle_be.sla'
+PPC64_ISA_VLE_BE_SHA = '0fe64048c017fbd3d7bcabcba89d445c39460b38413b0b3c85b8a04061e3b4da'
+PPC64_ISA_VLE_ALT_BE_SLA = 'PowerPC/data/languages/ppc_64_isa_altivec_vle_be.sla'
+PPC64_ISA_VLE_ALT_BE_SHA = 'cbb8570b31616df089430332e51dcd55a5562ab702ba3b2aacbe0ea6a12fe82b'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -91,10 +127,29 @@ LANGUAGES = {
     'x86-16-real': ('x86:LE:16:Real Mode', X86_SLA, 'x86-16-real', X86_SHA),
     'aarch64': ('AARCH64:LE:64:v8A', 'AARCH64/data/languages/AARCH64.sla', 'aarch64',
                 '7cb361638886770685619f74488782a8afbdeb7fc8c8e89e974f13782c1e3c7f'),
-    'powerpc32': ('PowerPC:BE:32:default', 'PowerPC/data/languages/ppc_32_be.sla', 'powerpc32',
-                  '5f31cc8db07e98fb3b10eec98842d7e5b2e266573729bcea1d2e171273757e39'),
-    'powerpc64': ('PowerPC:BE:64:default', 'PowerPC/data/languages/ppc_64_be.sla', 'powerpc64',
-                  '7a09a0b24dac467550551caf432a7c5bef2bb355d2055a647747fc3c67d9b248'),
+    'powerpc32': ('PowerPC:BE:32:default', PPC32_BE_SLA, 'powerpc32', PPC32_BE_SHA),
+    'powerpc32-le': ('PowerPC:LE:32:default', PPC32_LE_SLA, 'powerpc32-le', PPC32_LE_SHA),
+    'powerpc32-be-4xx': ('PowerPC:BE:32:4xx', PPC32_4XX_BE_SLA, 'powerpc32-be-4xx', PPC32_4XX_BE_SHA),
+    'powerpc32-le-4xx': ('PowerPC:LE:32:4xx', PPC32_4XX_LE_SLA, 'powerpc32-le-4xx', PPC32_4XX_LE_SHA),
+    'powerpc32-be-mpc8270': ('PowerPC:BE:32:MPC8270', PPC32_QUICC_BE_SLA, 'powerpc32-be-mpc8270', PPC32_QUICC_BE_SHA),
+    'powerpc32-be-quicc': ('PowerPC:BE:32:QUICC', PPC32_QUICC_BE_SLA, 'powerpc32-be-quicc', PPC32_QUICC_BE_SHA),
+    'powerpc32-le-quicc': ('PowerPC:LE:32:QUICC', PPC32_QUICC_LE_SLA, 'powerpc32-le-quicc', PPC32_QUICC_LE_SHA),
+    'powerpc32-be-e500': ('PowerPC:BE:32:e500', PPC32_E500_BE_SLA, 'powerpc32-be-e500', PPC32_E500_BE_SHA),
+    'powerpc32-le-e500': ('PowerPC:LE:32:e500', PPC32_E500_LE_SLA, 'powerpc32-le-e500', PPC32_E500_LE_SHA),
+    'powerpc32-be-e500mc': ('PowerPC:BE:32:e500mc', PPC32_E500MC_BE_SLA, 'powerpc32-be-e500mc', PPC32_E500MC_BE_SHA),
+    'powerpc32-le-e500mc': ('PowerPC:LE:32:e500mc', PPC32_E500MC_LE_SLA, 'powerpc32-le-e500mc', PPC32_E500MC_LE_SHA),
+    'powerpc64': ('PowerPC:BE:64:default', PPC64_BE_SLA, 'powerpc64', PPC64_BE_SHA),
+    'powerpc64-le': ('PowerPC:LE:64:default', PPC64_LE_SLA, 'powerpc64-le', PPC64_LE_SHA),
+    'powerpc64-be-32addr': ('PowerPC:BE:64:64-32addr', PPC64_BE_SLA, 'powerpc64-be-32addr', PPC64_BE_SHA),
+    'powerpc64-le-32addr': ('PowerPC:LE:64:64-32addr', PPC64_LE_SLA, 'powerpc64-le-32addr', PPC64_LE_SHA),
+    'powerpc64-be-a2-32addr': ('PowerPC:BE:64:A2-32addr', PPC64_ISA_BE_SLA, 'powerpc64-be-a2-32addr', PPC64_ISA_BE_SHA),
+    'powerpc64-le-a2-32addr': ('PowerPC:LE:64:A2-32addr', PPC64_ISA_LE_SLA, 'powerpc64-le-a2-32addr', PPC64_ISA_LE_SHA),
+    'powerpc64-be-a2alt': ('PowerPC:BE:64:A2ALT', PPC64_ISA_ALT_BE_SLA, 'powerpc64-be-a2alt', PPC64_ISA_ALT_BE_SHA),
+    'powerpc64-le-a2alt': ('PowerPC:LE:64:A2ALT', PPC64_ISA_ALT_LE_SLA, 'powerpc64-le-a2alt', PPC64_ISA_ALT_LE_SHA),
+    'powerpc64-be-a2alt-32addr': ('PowerPC:BE:64:A2ALT-32addr', PPC64_ISA_ALT_BE_SLA, 'powerpc64-be-a2alt-32addr', PPC64_ISA_ALT_BE_SHA),
+    'powerpc64-le-a2alt-32addr': ('PowerPC:LE:64:A2ALT-32addr', PPC64_ISA_ALT_LE_SLA, 'powerpc64-le-a2alt-32addr', PPC64_ISA_ALT_LE_SHA),
+    'powerpc64-be-vle-32addr': ('PowerPC:BE:64:VLE-32addr', PPC64_ISA_VLE_BE_SLA, 'powerpc64-be-vle-32addr', PPC64_ISA_VLE_BE_SHA),
+    'powerpc64-be-vlealt-32addr': ('PowerPC:BE:64:VLEALT-32addr', PPC64_ISA_VLE_ALT_BE_SLA, 'powerpc64-be-vlealt-32addr', PPC64_ISA_VLE_ALT_BE_SHA),
     'riscv32': ('RISCV:LE:32:default', 'RISCV/data/languages/riscv.ilp32d.sla', 'riscv32',
                 '1344c5d0875db3602a9d2a2752bf4d58d1fc6b495386465bb6a8bde29e5b4d6a'),
     'riscv64': ('RISCV:LE:64:default', 'RISCV/data/languages/riscv.lp64d.sla', 'riscv64',
@@ -155,18 +210,45 @@ def mips16e_halfwords(order):
 
 
 def batches(arch, root):
-    if arch in ('powerpc32', 'powerpc64'):
+    if arch.startswith('powerpc'):
         examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
-        digest = ('adfc69076b85625f74909fcc2610e41c0a5c0327923a79cf48702fed973352d4'
-                  if arch == 'powerpc32' else
-                  '51fd63f4d648c6572e5234c1ae6646c5690f329326eb76bb836736bb36f2ca1a')
+        digest = {
+            'powerpc32': 'adfc69076b85625f74909fcc2610e41c0a5c0327923a79cf48702fed973352d4',
+            'powerpc32-le': '134e66a857d59b8a263e8a6c8a162f892bfe8f395b203f950dd7d6b5f422c943',
+            'powerpc32-be-4xx': 'ff8b97f64c15178196914a7f71213be874f6d964d42d52519c76d5beee195613',
+            'powerpc32-le-4xx': '1174bee78a1d42f655ac66605b1d3c540c40d34b18917179b0cb4c717eb64e79',
+            'powerpc32-be-mpc8270': 'f88beda24323ff46d1b8fc374b6c78928e47d414a58400bf98ea7ba55622c93e',
+            'powerpc32-be-quicc': 'f88beda24323ff46d1b8fc374b6c78928e47d414a58400bf98ea7ba55622c93e',
+            'powerpc32-le-quicc': '40daa246d387dedd706ee28700eb930df336b101bd6a46657829287c40e5b1b8',
+            'powerpc32-be-e500': 'd21bbc93250e4296435c6ca3621bb5429bb74ae85c8f7386bd9b881bf4bc9dde',
+            'powerpc32-le-e500': 'ed97b53e93f3673857d9dc7670098d876b8071d66715f664e149c95f72a28349',
+            'powerpc32-be-e500mc': 'e721c5c0bba5f405803137ee8cef8ca94c89a24162f20357fc7f5e0542e90484',
+            'powerpc32-le-e500mc': 'a519ae50a342e6386fcd9f5b86989f5f71a16deaf3ab39e1ea82470d4a6e9d92',
+            'powerpc64': '51fd63f4d648c6572e5234c1ae6646c5690f329326eb76bb836736bb36f2ca1a',
+            'powerpc64-le': '9551db70eb1ce22888249cca0fa830514aa28fe8b9cd8ba2f882350628e3ecbe',
+            'powerpc64-be-32addr': '035dc3ed194988aef0c665b55e760aeed17e07cf7b0548c36fca3a4b59a2f486',
+            'powerpc64-le-32addr': 'a55a394c2cda8d18c00788b7d39c72c7f2d172bedf0efd7839b1e692af619e0e',
+            'powerpc64-be-a2-32addr': '00a002561af10943a74d970498c17b6b4c6297869bcdc7f34d9c45a5df86cb29',
+            'powerpc64-le-a2-32addr': 'e23bf1d99e64921135aefe81cc5a2112d3ed33cf5389d333701cfc4e5bf84f8b',
+            'powerpc64-be-a2alt': 'c344e3471872bc4aab28e23c5ff468a16c3be94a6857da14fa5a1f525a061882',
+            'powerpc64-le-a2alt': '82a11d441b3fafc78cbe69f23b7072106553a31fbd2c0f6faf4eaa26bd13819d',
+            'powerpc64-be-a2alt-32addr': 'c344e3471872bc4aab28e23c5ff468a16c3be94a6857da14fa5a1f525a061882',
+            'powerpc64-le-a2alt-32addr': '82a11d441b3fafc78cbe69f23b7072106553a31fbd2c0f6faf4eaa26bd13819d',
+            'powerpc64-be-vle-32addr': '00a002561af10943a74d970498c17b6b4c6297869bcdc7f34d9c45a5df86cb29',
+            'powerpc64-be-vlealt-32addr': 'c344e3471872bc4aab28e23c5ff468a16c3be94a6857da14fa5a1f525a061882',
+        }[arch]
         yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
-        rng = random.Random(3232 if arch == 'powerpc32' else 6464)
-        digest = ('218dfdd2301d785b0af67b903dce8eea3c939b3272714f04db91a48b50417644'
-                  if arch == 'powerpc32' else
-                  '9839d80562b30c6eee9da0e5e8915aaab28502251c965bbeceb8f4bcd2bb7f3a')
+        is64 = arch.startswith('powerpc64')
+        order = 'little' if '-le' in arch else 'big'
+        rng = random.Random(6464 if is64 else 3232)
+        digest = {
+            (False, 'big'): '218dfdd2301d785b0af67b903dce8eea3c939b3272714f04db91a48b50417644',
+            (False, 'little'): '8a7803e5a27de5f7b1cb7c1cfa24ea56337aaa48f88a1114361c5e0866bc3541',
+            (True, 'big'): '9839d80562b30c6eee9da0e5e8915aaab28502251c965bbeceb8f4bcd2bb7f3a',
+            (True, 'little'): 'b2e13f08fcd843d3e3e6749f485e1219c4719978188c1f0a18209267c403851a',
+        }[(is64, order)]
         yield 'encodings', digest, (
-            (((i & 0x3f) << 26) | rng.getrandbits(26)).to_bytes(4, 'big') + bytes(12)
+            (((i & 0x3f) << 26) | rng.getrandbits(26)).to_bytes(4, order) + bytes(12)
             for i in range(65536))
         return
     if arch.startswith('mips'):
@@ -368,24 +450,53 @@ def compare(headless, arch):
         'mips64-le-micro-32addr': 'mips64le',
         'mips64-be-r6-32addr': 'mips64be',
         'mips64-le-r6-32addr': 'mips64le',
+        'powerpc32-le': 'powerpc32_le',
+        'powerpc32-be-4xx': 'powerpc32_4xx_be',
+        'powerpc32-le-4xx': 'powerpc32_4xx_le',
+        'powerpc32-be-mpc8270': 'powerpc32_quicciii_be',
+        'powerpc32-be-quicc': 'powerpc32_quicciii_be',
+        'powerpc32-le-quicc': 'powerpc32_quicciii_le',
+        'powerpc32-be-e500': 'powerpc32_e500_be',
+        'powerpc32-le-e500': 'powerpc32_e500_le',
+        'powerpc32-be-e500mc': 'powerpc32_e500mc_be',
+        'powerpc32-le-e500mc': 'powerpc32_e500mc_le',
+        'powerpc64-le': 'powerpc64_le',
+        'powerpc64-be-32addr': 'powerpc64',
+        'powerpc64-le-32addr': 'powerpc64_le',
+        'powerpc64-be-a2-32addr': 'powerpc64_isa_be',
+        'powerpc64-le-a2-32addr': 'powerpc64_isa_le',
+        'powerpc64-be-a2alt': 'powerpc64_isa_altivec_be',
+        'powerpc64-le-a2alt': 'powerpc64_isa_altivec_le',
+        'powerpc64-be-a2alt-32addr': 'powerpc64_isa_altivec_be',
+        'powerpc64-le-a2alt-32addr': 'powerpc64_isa_altivec_le',
+        'powerpc64-be-vle-32addr': 'powerpc64_isa_vle_be',
+        'powerpc64-be-vlealt-32addr': 'powerpc64_isa_altivec_vle_be',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
         raise ValueError(f'expected the pinned Ghidra 12.3 DEV {arch} language')
-    if arch in ('powerpc32', 'powerpc64'):
-        bits = '32' if arch == 'powerpc32' else '64'
-        spec_path = headless.parent.parent / 'Ghidra/Processors/PowerPC/data/languages' / f'ppc_{bits}.pspec'
+    if arch.startswith('powerpc'):
+        if arch == 'powerpc32-be-mpc8270':
+            spec_name = 'ppc_32_mpc8270.pspec'
+            spec_digest = '1d2e41c8476219ca1c6d6981b18dad056c1d91e967d24124e063a90bca434a53'
+            alias_name = 'powerpc32_mpc8270.aliases'
+        elif arch.startswith('powerpc32'):
+            spec_name = 'ppc_32.pspec'
+            spec_digest = '53d7f488dcb6788b9ccc4090b51547c0fc3cd45c33e6c16e7703254e67ce69cd'
+            alias_name = 'powerpc32.aliases'
+        else:
+            spec_name = 'ppc_64.pspec'
+            spec_digest = '3b29e2aa98abf1de15417575ab985b6f737dcde66a0b0d21962a908bb51669fa'
+            alias_name = 'powerpc64.aliases'
+        spec_path = headless.parent.parent / 'Ghidra/Processors/PowerPC/data/languages' / spec_name
         spec = spec_path.read_bytes()
-        digest = ('53d7f488dcb6788b9ccc4090b51547c0fc3cd45c33e6c16e7703254e67ce69cd'
-                  if bits == '32' else
-                  '3b29e2aa98abf1de15417575ab985b6f737dcde66a0b0d21962a908bb51669fa')
-        if hashlib.sha256(spec).hexdigest() != digest:
-            raise ValueError(f'expected the pinned Ghidra 12.3 DEV PowerPC {bits}-bit processor spec')
+        if hashlib.sha256(spec).hexdigest() != spec_digest:
+            raise ValueError(f'expected the pinned Ghidra 12.3 DEV PowerPC processor spec {spec_name}')
         aliases = sorted((r.attrib['name'], r.attrib['rename'])
                          for r in ET.fromstring(spec).iter('register') if 'rename' in r.attrib)
-        embedded = ROOT / f'src/analysis/powerpc{bits}.aliases'
+        embedded = ROOT / f'src/analysis/{alias_name}'
         if embedded.read_text() != ''.join(f'{name}={alias}\n' for name, alias in aliases):
-            raise ValueError(f'embedded PowerPC {bits}-bit register aliases differ from Ghidra')
+            raise ValueError(f'embedded PowerPC register aliases {alias_name} differ from Ghidra')
     with tempfile.TemporaryDirectory(prefix='ferrodora-lift-') as tmp:
         root = Path(tmp)
         env = dict(os.environ, XDG_CONFIG_HOME=str(root / 'config'), XDG_CACHE_HOME=str(root / 'cache'))

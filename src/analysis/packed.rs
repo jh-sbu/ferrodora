@@ -31,7 +31,29 @@ impl Architecture {
             Self::ArmV4Be => include_bytes!("arm4_be.packed"),
             Self::AArch64 => include_bytes!("aarch64.packed"),
             Self::PowerPC32 => include_bytes!("powerpc32.packed"),
-            Self::PowerPC64 => include_bytes!("powerpc64.packed"),
+            Self::PowerPC32Le => include_bytes!("powerpc32_le.packed"),
+            Self::PowerPC32Be4xx => include_bytes!("powerpc32_4xx_be.packed"),
+            Self::PowerPC32Le4xx => include_bytes!("powerpc32_4xx_le.packed"),
+            Self::PowerPC32BeMpc8270 | Self::PowerPC32BeQuicc => {
+                include_bytes!("powerpc32_quicciii_be.packed")
+            }
+            Self::PowerPC32LeQuicc => include_bytes!("powerpc32_quicciii_le.packed"),
+            Self::PowerPC32BeE500 => include_bytes!("powerpc32_e500_be.packed"),
+            Self::PowerPC32LeE500 => include_bytes!("powerpc32_e500_le.packed"),
+            Self::PowerPC32BeE500mc => include_bytes!("powerpc32_e500mc_be.packed"),
+            Self::PowerPC32LeE500mc => include_bytes!("powerpc32_e500mc_le.packed"),
+            Self::PowerPC64 | Self::PowerPC64Be32Addr => include_bytes!("powerpc64.packed"),
+            Self::PowerPC64Le | Self::PowerPC64Le32Addr => include_bytes!("powerpc64_le.packed"),
+            Self::PowerPC64BeA232Addr => include_bytes!("powerpc64_isa_be.packed"),
+            Self::PowerPC64LeA232Addr => include_bytes!("powerpc64_isa_le.packed"),
+            Self::PowerPC64BeA2Alt | Self::PowerPC64BeA2Alt32Addr => {
+                include_bytes!("powerpc64_isa_altivec_be.packed")
+            }
+            Self::PowerPC64LeA2Alt | Self::PowerPC64LeA2Alt32Addr => {
+                include_bytes!("powerpc64_isa_altivec_le.packed")
+            }
+            Self::PowerPC64BeVle32Addr => include_bytes!("powerpc64_isa_vle_be.packed"),
+            Self::PowerPC64BeVleAlt32Addr => include_bytes!("powerpc64_isa_altivec_vle_be.packed"),
             Self::RiscV32 => include_bytes!("riscv32.packed"),
             Self::RiscV64 => include_bytes!("riscv64.packed"),
             Self::Mips32Be | Self::Mips32Be16e | Self::Mips32BeMicro => {
@@ -80,7 +102,37 @@ impl Architecture {
         static ARM4_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::ArmV4Be));
         static ARM64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64));
         static PPC32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC32));
+        static PPC32_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC32Le));
+        static PPC32_4XX_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC32Be4xx));
+        static PPC32_4XX_LE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC32Le4xx));
+        static PPC32_QUICC_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC32BeQuicc));
+        static PPC32_QUICC_LE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC32LeQuicc));
+        static PPC32_E500_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC32BeE500));
+        static PPC32_E500_LE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC32LeE500));
+        static PPC32_E500MC_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC32BeE500mc));
+        static PPC32_E500MC_LE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC32LeE500mc));
         static PPC64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC64));
+        static PPC64_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC64Le));
+        static PPC64_ISA_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC64BeA232Addr));
+        static PPC64_ISA_LE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC64LeA232Addr));
+        static PPC64_ISA_ALT_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC64BeA2Alt));
+        static PPC64_ISA_ALT_LE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC64LeA2Alt));
+        static PPC64_ISA_VLE_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC64BeVle32Addr));
+        static PPC64_ISA_VLE_ALT_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::PowerPC64BeVleAlt32Addr));
         static RISCV32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV32));
         static RISCV64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV64));
         static MIPS32BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32Be));
@@ -130,7 +182,23 @@ impl Architecture {
             Self::RiscV32 => &RISCV32,
             Self::RiscV64 => &RISCV64,
             Self::PowerPC32 => &PPC32,
-            Self::PowerPC64 => &PPC64,
+            Self::PowerPC32Le => &PPC32_LE,
+            Self::PowerPC32Be4xx => &PPC32_4XX_BE,
+            Self::PowerPC32Le4xx => &PPC32_4XX_LE,
+            Self::PowerPC32BeMpc8270 | Self::PowerPC32BeQuicc => &PPC32_QUICC_BE,
+            Self::PowerPC32LeQuicc => &PPC32_QUICC_LE,
+            Self::PowerPC32BeE500 => &PPC32_E500_BE,
+            Self::PowerPC32LeE500 => &PPC32_E500_LE,
+            Self::PowerPC32BeE500mc => &PPC32_E500MC_BE,
+            Self::PowerPC32LeE500mc => &PPC32_E500MC_LE,
+            Self::PowerPC64 | Self::PowerPC64Be32Addr => &PPC64,
+            Self::PowerPC64Le | Self::PowerPC64Le32Addr => &PPC64_LE,
+            Self::PowerPC64BeA232Addr => &PPC64_ISA_BE,
+            Self::PowerPC64LeA232Addr => &PPC64_ISA_LE,
+            Self::PowerPC64BeA2Alt | Self::PowerPC64BeA2Alt32Addr => &PPC64_ISA_ALT_BE,
+            Self::PowerPC64LeA2Alt | Self::PowerPC64LeA2Alt32Addr => &PPC64_ISA_ALT_LE,
+            Self::PowerPC64BeVle32Addr => &PPC64_ISA_VLE_BE,
+            Self::PowerPC64BeVleAlt32Addr => &PPC64_ISA_VLE_ALT_BE,
         }
     }
 
@@ -142,11 +210,34 @@ impl Architecture {
         }
         static PPC32: LazyLock<HashMap<&'static str, &'static str>> =
             LazyLock::new(|| parse(include_str!("powerpc32.aliases")));
+        static PPC32_MPC8270: LazyLock<HashMap<&'static str, &'static str>> =
+            LazyLock::new(|| parse(include_str!("powerpc32_mpc8270.aliases")));
         static PPC64: LazyLock<HashMap<&'static str, &'static str>> =
             LazyLock::new(|| parse(include_str!("powerpc64.aliases")));
         match self {
-            Self::PowerPC32 => PPC32.get(name).copied().unwrap_or(name),
-            Self::PowerPC64 => PPC64.get(name).copied().unwrap_or(name),
+            Self::PowerPC32BeMpc8270 => PPC32_MPC8270.get(name).copied().unwrap_or(name),
+            Self::PowerPC32
+            | Self::PowerPC32Le
+            | Self::PowerPC32Be4xx
+            | Self::PowerPC32Le4xx
+            | Self::PowerPC32BeQuicc
+            | Self::PowerPC32LeQuicc
+            | Self::PowerPC32BeE500
+            | Self::PowerPC32LeE500
+            | Self::PowerPC32BeE500mc
+            | Self::PowerPC32LeE500mc => PPC32.get(name).copied().unwrap_or(name),
+            Self::PowerPC64
+            | Self::PowerPC64Le
+            | Self::PowerPC64Be32Addr
+            | Self::PowerPC64Le32Addr
+            | Self::PowerPC64BeA232Addr
+            | Self::PowerPC64LeA232Addr
+            | Self::PowerPC64BeA2Alt
+            | Self::PowerPC64LeA2Alt
+            | Self::PowerPC64BeA2Alt32Addr
+            | Self::PowerPC64LeA2Alt32Addr
+            | Self::PowerPC64BeVle32Addr
+            | Self::PowerPC64BeVleAlt32Addr => PPC64.get(name).copied().unwrap_or(name),
             _ => name,
         }
     }
@@ -385,9 +476,8 @@ impl Node {
         self.arch.language().symbols[id as usize]
     }
 
-    pub fn name(self, id: u64) -> &'static str {
-        self.arch
-            .register_alias(self.arch.language().names[id as usize])
+    pub fn name(self, arch: Architecture, id: u64) -> &'static str {
+        arch.register_alias(self.arch.language().names[id as usize])
     }
 
     pub fn bitrange_temp(self) -> u64 {
