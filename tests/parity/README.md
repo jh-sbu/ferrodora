@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **136 facts across
-24 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **153 facts across
+30 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -46,6 +46,11 @@ cannot pass as a shorter set of facts.
 | `sample.elf` | Bytes at `.text` and `.data` addresses; addresses of `_start` and `payload` global symbols |
 | `flow.elf` | x86-64 direct jump over unreachable padding, two basic blocks, constant return |
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
+| `fixups.o` | 16 relocated bytes covering R_X86_64_64, PC32 and 32 |
+| `clr.pe` | COR20 runtime, flags, entry point, metadata version and two stream headers |
+| `nested.pe` | SafeSEH, Guard CF entries and flags, address-taken IAT, long-jump, EH continuation and lock prefix entries |
+| `partial.pe` | Four bytes in the first section when the declared table overlaps its payload |
+| `metadata.pe`, `rebase64.pe` | Two HIGHLOW and two DIR64 targets after rebasing |
 | `config32.pe`, `config64.pe` | Load configuration size, critical section timeout, SE handler table and count, Guard CF function table and count |
 | `certificates.pe` | File offsets, lengths, revisions and types of two synthetic certificates with inter-record padding |
 | `tables.pe` | PE32+ RCDATA type, UTF-16 name, language IDs and all four data fields for two leaves, plus both AMD64 runtime function triples |
@@ -59,7 +64,7 @@ cannot pass as a shorter set of facts.
 | `sample.macho` | Four bytes in a thin Mach-O x86-64 `__TEXT,__text` section |
 | `sample.fat`, `sample.fat64` | For both x86-64 and ARM64 slices: four mapped bytes and the selected block's inclusive start/end and read/write/execute permissions |
 
-For all four ELF objects the runner compares block start addresses, spaces,
+For the PowerPC, dsPIC30F, AVR and MSP430 objects the runner compares block start addresses, spaces,
 sizes and read/write/execute permissions for `.text`, `.text.second`, `.data`
 and `.bss`, plus two bytes per initialized section. Rebuild the PowerPC
 fixture in `fixtures/` with `clang --target=powerpc -c ppc.s -o ppc.o`.
@@ -73,6 +78,23 @@ The AVR ELF32 relocatable object was assembled from `avr.s` using `clang --targe
 The MSP430 ELF32 object was assembled from `msp430.s` with `/usr/bin/clang --target=msp430 -c`; its hash pins the result. Both imports use their default image base `0x1000`; the runner normalizes Ferrodora's default address space to Ghidra's `RAM` name. This fixture exercises section placement and alignment, not relocation records or the extended address model.
 
 The ELF executable is x86-64 little-endian with fixed addresses. Fixture hashes are embedded in `run.py`; `sample.s` and `sample.ld` document the executable's construction. The committed binary itself is authoritative, since assembler/linker versions may produce different files. To regenerate intentionally, run `as --64 -o /tmp/sample.o tests/parity/fixtures/sample.s` and `ld --build-id=none -T tests/parity/fixtures/sample.ld -o tests/parity/fixtures/sample.elf /tmp/sample.o`, then review the binary and update its hash. The PE fixtures, thin Mach-O and universal Mach-O binaries are generated deterministically by `python3 tests/parity/fixtures/generate.py`.
+
+For `fixups.o`, both loaders place the object at 0x10000. Ferrodora applies
+static RELA fixups with `--fixup-base`. To rebuild from the fixtures directory,
+run `as --64 -o fixups.o fixups.s` and review the hash before updating the pin.
+
+For `rebase32` and `rebase64`, the exporter moves the program image to
+0x500000 and 0x130000000 respectively, then runs Ghidra's PE32 or PE64
+relocation fixup handler on the two imported relocation records. The default
+PE import alone leaves the preferred base intact. The runner compares all
+bytes of the patched targets with Ferrodora's `read --pe-base` output.
+
+For `nested.pe`, the exporter follows the fixture's PE32 table pointers in
+Ghidra memory and derives the Guard CF stride from GuardFlags. For `clr.pe`,
+it uses Ghidra's CLI parser on the original file. Rust tests cover sparse
+table row counts and dynamic relocation record bounds separately. The
+`partial.pe` comparison checks surviving data. Rust tests also verify the
+retained header count and recovery when EOF cuts through a header.
 
 For `exports.pe`, the runner subtracts the imported image base from the addresses of two Ghidra global symbols created during import. It compares the resulting RVAs with Ferrodora `symbols` output for the same two named exports.
 

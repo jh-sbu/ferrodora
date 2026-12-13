@@ -9,7 +9,11 @@ cargo run -- read /path/to/program 0x401000 64
 cargo run -- symbols /path/to/elf
 cargo run -- symbols /path/to/library.dll
 cargo run -- tls /path/to/program.exe
+cargo run -- clr tests/parity/fixtures/clr.pe
 cargo run -- load-config tests/parity/fixtures/config64.pe
+cargo run -- load-config --tables tests/parity/fixtures/nested.pe
+cargo run -- read --pe-base 0x500000 tests/parity/fixtures/metadata.pe 0x501010 8
+cargo run -- read --fixup-base 0x10000 tests/parity/fixtures/fixups.o 0x10000 16
 cargo run -- certificates tests/parity/fixtures/certificates.pe
 cargo run -- debug /path/to/program.exe
 cargo run -- resources tests/parity/fixtures/tables.pe
@@ -50,6 +54,13 @@ require zero section addresses. Other mappings use original bytes and zero-fille
 sections. Symbols and relocations retain their file values. The relocatable
 map rejects allocated TLS and compressed sections.
 
+For little-endian x86-64 ELF objects, `info` and `read` accept `--fixup-base BASE`
+to place sections and apply static RELA fixups. The Rust entry point is
+`Program::from_elf_relocated`. It supports R_X86_64_64, PC64, PC32, directly
+resolved PLT32, 32 and 32S. Unresolved strong references, unsupported fixups
+in allocated sections and writes crossing section boundaries fail import.
+`--reloc-base` continues to place sections without applying fixups.
+
 PE reports file and section alignment, directory RVAs, and file offsets for
 unambiguously backed ranges. The certificate directory stores a file offset
 directly. PE maps aligned headers and sections at its preferred image base.
@@ -58,10 +69,22 @@ alignment leaves values unchanged. `Pe::parse` validates declared ranges strictl
 CLI commands and program imports use `Pe::parse_recovering`. They clip header
 padding and raw tails to EOF, cap directory counts at 16 and the space available,
 and substitute virtual size for negative signed raw sizes. Missing raw pointers
-yield zero-filled mappings. `info` reports recovery warnings. Truncated structural
-headers, raw starts beyond EOF and overflowing layouts still fail import. For PE, `symbols` lists
+yield zero-filled mappings. Recovery keeps complete section headers before
+EOF or the first known raw payload. When EOF interrupts the table, sections
+whose data never arrived have zero file-backed bytes and read as zeroes.
+`info` reports recovery warnings. A missing first declared section header,
+a raw start beyond EOF with an intact table and an overflowing layout still
+fail import. For PE, `symbols` lists
 export RVAs, ordinals, aliases, and forwarder strings.
 `relocations` lists PE base relocation types and HIGHADJ companions.
+
+For PE, `info` and `read` accept `--pe-base BASE` to rebase the mapped image.
+`Program::from_pe_at` applies HIGH, LOW, HIGHLOW, HIGHADJ and PE32+ DIR64
+fixups in order, skipping ABSOLUTE padding. Rebasing fails if relocations
+are stripped, missing, malformed or unsupported, or a target is unreadable.
+`image_base` remains the preferred base. `load_base` shows a different
+mapping base. File contents and preferred-base imports remain unchanged.
+
 `imports` lists regular PE import libraries and their IAT slot RVAs, names and
 hints, or ordinals. The command escapes names for display and produces no
 output when the import directory is absent. It uses the declared file-backed
@@ -81,7 +104,16 @@ An absent TLS directory produces no output.
 
 `load-config` lists load configuration fields in file order through the declared
 structure size. It reads PE32 and PE32+ fields through UmaFunctionPointers.
-The Rust API preserves unknown extension bytes. Pointers are not followed.
+The Rust API preserves unknown extension bytes. Use `load-config --tables`
+or `Pe::load_config_tables` to follow SafeSEH, Guard CF, address-taken IAT,
+long-jump, EH continuation and lock prefix tables. Guard CF entries retain
+extra flag bytes. The API also exposes version 1 and 2 dynamic relocation
+records with their symbol-specific payloads. These records are inspected only.
+
+`clr` reads the COR20 runtime version, flags, entry point, metadata version
+string, stream offsets and sizes, and table row counts from #~ and #- streams.
+`Pe::clr` exposes the header directories and borrowed stream payloads.
+Individual managed type definitions and IL bodies are outside this scope.
 
 `certificates` lists file offsets, lengths, revisions and types of WIN_CERTIFICATE
 records. The Rust API exposes payloads without inter-record padding. This
@@ -151,10 +183,12 @@ cover x86-64 and ARM64 slices with 32-bit and 64-bit offsets. PE fixtures compar
 named export RVAs, bound and delay import metadata, TLS directory fields,
 callback addresses, debug records, HIGHLOW relocations, resource paths and data entries,
 AMD64 runtime functions, load configuration fields, certificate records and
-recovery of truncated and oversized sections. Two additional
+recovery of truncated and oversized sections. Additional cases cover CLR
+streams, nested load configuration tables, a partial section table, PE
+rebasing and x86-64 ELF object fixups. Two additional
 x86-64 programs compare lifting, control flow and constant returns.
 
-**All 136 facts matched across 24 cases** against the local Ghidra 12.3 DEV
+**All 153 facts matched across 30 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -169,10 +203,9 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 | Analysis and decompilation | `Features/Base` analyzers and `Features/Decompiler` | Compare function boundaries, references, control-flow graphs, and decompiler output for representative programs with normalized output and explicit parity tolerances. |
 | Projects, UI, and extensibility | `Framework/DB`, `Project`, `Docking`, and feature modules | Verify project persistence and migrations, repeatable headless analysis, interactive code navigation, and extension and scripting interfaces. Track each mirrored module until it has a parity test. |
 
-The headless import foundation is implemented. Loader parity is in progress.
-Open loader work includes CLR metadata, nested load configuration tables,
-recovery of partially missing section tables, and relocation effects.
-The comparison corpus covers selected cases for each supported file format.
+The headless import foundation and the planned loader checks are implemented
+for the pinned corpus. The next milestone is processor lifting. Loader coverage
+is scoped to the formats, architectures and relocation types described above.
 The x86-64 subset, constant propagation, single-function snapshots and terminal
 navigation are initial implementations. A SLEIGH engine, broader language
 coverage, automatic function discovery, general decompilation, multi-program
