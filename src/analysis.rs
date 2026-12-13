@@ -1,5 +1,6 @@
 //! Native SLEIGH lifting and single-successor function analysis.
 mod packed;
+mod riscv_csr;
 mod sleigh;
 use crate::address::{AddressRange, AddressSet};
 use crate::binary::Endian;
@@ -15,6 +16,7 @@ pub const RAM: u32 = 0;
 pub const REGISTER: u32 = 1;
 pub const CONSTANT: u32 = 2;
 pub const UNIQUE: u32 = 3;
+pub const CSREG: u32 = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -55,12 +57,14 @@ pub enum Architecture {
     Thumb,
     PowerPC32,
     PowerPC64,
+    RiscV32,
+    RiscV64,
 }
 
 impl Architecture {
     fn pointer_size(self) -> u32 {
         match self {
-            Self::Arm32 | Self::Thumb | Self::PowerPC32 => 4,
+            Self::Arm32 | Self::Thumb | Self::PowerPC32 | Self::RiscV32 => 4,
             _ => 8,
         }
     }
@@ -85,6 +89,9 @@ impl LiftContext {
             Architecture::X86_64 => 0x8900_0000_0000_0000,
             // ARMtTHUMB.pspec sets TMode, the top context bit.
             Architecture::Thumb => 1 << 63,
+            // RV32.pspec and RV64.pspec set MXL in context bits 4..5.
+            Architecture::RiscV32 => 1 << 58,
+            Architecture::RiscV64 => 2 << 58,
             _ => 0,
         };
         Self { arch, bits }
@@ -211,8 +218,16 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             match e.header.machine {
                 62 => Some(X86_64),
                 183 => Some(AArch64),
+                243 => Some(RiscV64),
                 _ => None,
             }
+        }
+        Format::Elf(e)
+            if e.header.class == Class::Elf32
+                && e.header.endian == Endian::Little
+                && e.header.machine == 243 =>
+        {
+            Some(RiscV32)
         }
         Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32Plus => match p.machine {
             0x8664 => Some(X86_64),
@@ -228,9 +243,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
         Format::Raw => Some(X86_64),
         _ => None,
     };
-    arch.ok_or_else(|| {
-        "lifting requires x86-64, AArch64, ARM32, Thumb or big-endian PowerPC".into()
-    })
+    arch.ok_or_else(|| "unsupported processor, width or byte order for lifting".into())
 }
 
 /// Lift one instruction in default context. Raw programs default to x86-64.
@@ -256,7 +269,7 @@ impl LiftContext {
         let arch = self.arch;
         let alignment = match arch {
             Architecture::X86_64 => 1,
-            Architecture::Thumb => 2,
+            Architecture::Thumb | Architecture::RiscV32 | Architecture::RiscV64 => 2,
             _ => 4,
         };
         if pc > arch.address_mask() || !pc.is_multiple_of(alignment) {
@@ -374,6 +387,8 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         Architecture::Arm32 | Architecture::Thumb => 0x20,
         Architecture::PowerPC32 => 0xc,
         Architecture::PowerPC64 => 0x18,
+        Architecture::RiscV32 => 0x2028,
+        Architecture::RiscV64 => 0x2050,
     };
     let return_size = arch.pointer_size();
     let mut result = None;
@@ -459,6 +474,7 @@ fn operand(v: Varnode) -> String {
         REGISTER => "register",
         CONSTANT => "const",
         UNIQUE => "unique",
+        CSREG => "csreg",
         _ => "unknown",
     };
     format!("{name}:{:x}:{}", v.offset, v.size)

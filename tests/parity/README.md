@@ -119,8 +119,9 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All six languages run by default. Use `--arch` with `arm32`,
-`thumb`, `aarch64`, `x86-64`, `powerpc32` or `powerpc64` to select one. The runner uses Python 3.9+ and verifies the SHA-256
+as above. All eight languages run by default. Use `--arch` with `arm32`,
+`thumb`, `aarch64`, `x86-64`, `riscv32`, `riscv64`, `powerpc32` or `powerpc64` to select one.
+The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
 the embedded tables against the installed file. PowerPC runs validate the
 processor-spec hash and embedded rename maps. The resource is the zlib
@@ -134,6 +135,8 @@ import os, zlib
 root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
 for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('aarch64', 'AARCH64', 'AARCH64'),
                               ('arm32', 'ARM', 'ARM8_le'),
+                              ('riscv32', 'RISCV', 'riscv.ilp32d'),
+                              ('riscv64', 'RISCV', 'riscv.lp64d'),
                               ('powerpc32', 'PowerPC', 'ppc_32_be'),
                               ('powerpc64', 'PowerPC', 'ppc_64_be')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
@@ -226,6 +229,19 @@ Separate Rust tests exercise IT blocks, LRset, BLX target and fallthrough
 modes, address wraparound and mixed ARM/data/Thumb ELF mapping symbols.
 Rebuild the mixed object in `fixtures/` with
 `clang -target armv8-none-eabi -c interwork.s -o interwork.o`.
+
+### Little-endian RISC-V
+
+Each default RV32 and RV64 language has 19 examples covering compressed
+and full-width instructions, branches, floating point, atomics and control
+registers. The live comparison visits all 65,536 initial halfwords with
+seeded trailing bytes and all 4,096 CSR indices in `csrrw a0,csr,a1`.
+The `csreg` space uses word indices in assembly and byte offsets in p-code.
+These batches sample 32-bit encodings and check all compressed encodings.
+
+Rebuild the objects in `fixtures/` using
+`clang -target riscv32 -march=rv32gc -c riscv32.s -o riscv32.o` and
+`clang -target riscv64 -march=rv64gc -c riscv64.s -o riscv64.o`.
 
 ### Big-endian PowerPC
 

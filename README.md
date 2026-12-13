@@ -1,7 +1,7 @@
 # Ferrodora
 
 Ferrodora is an early Rust port of Ghidra. It inspects binaries headlessly
-and lifts x86-64, AArch64, ARM32, Thumb and big-endian PowerPC instructions
+and lifts x86-64, AArch64, ARM32, Thumb, RISC-V and PowerPC instructions
 without external Rust dependencies.
 
 ```sh
@@ -150,6 +150,8 @@ cargo run -- lift --raw 0x1000 image.bin 0x1000
 cargo run -- lift --raw-aarch64 0x1000 arm64.bin 0x1000
 cargo run -- lift --raw-arm32 0x1000 arm.bin 0x1000
 cargo run -- lift --raw-thumb 0x1000 thumb.bin 0x1000
+cargo run -- lift --raw-riscv32 0x1000 rv32.bin 0x1000
+cargo run -- lift --raw-riscv64 0x1000 rv64.bin 0x1000
 cargo run -- lift --raw-powerpc32 0x1000 ppc32.bin 0x1000
 cargo run -- lift --raw-powerpc64 0x1000 ppc64.bin 0x1000
 cargo run -- lift tests/parity/fixtures/interwork.o 0x1000c
@@ -161,6 +163,7 @@ including the selected slice of a universal binary. Raw input defaults to
 x86-64. Use the flags above or pass an `Architecture` to `analysis::lift_raw`.
 Instructions must fit in one executable block. A32 and A64 require four-byte
 alignment. Thumb and Thumb-2 use two or four bytes at even addresses.
+RISC-V accepts compressed and full-width instructions at even addresses.
 The x86-64 limit is 15 bytes.
 
 For little-endian ARM ELF32, the initial mode follows section mapping symbols
@@ -179,13 +182,14 @@ require a known target pointer to determine the mode.
 
 The native Rust interpreter embeds the pinned Ghidra SLEIGH tables for
 `x86:LE:64:default`, `AARCH64:LE:64:v8A`, `ARM:LE:32:v8`, `ARM:LE:32:v8T`,
-`PowerPC:BE:32:default` and `PowerPC:BE:64:default`. ELF32/ELF64 big-endian
-PowerPC selects the corresponding language automatically. No Ghidra
+`RISCV:LE:32:default`, `RISCV:LE:64:default`, `PowerPC:BE:32:default` and
+`PowerPC:BE:64:default`. ELF class and byte order select the corresponding
+little-endian RISC-V or big-endian PowerPC language automatically. No Ghidra
 installation or JVM is needed to build or run Ferrodora.
 
 The [lifting comparisons](tests/parity/README.md#instruction-lifting)
 matched Ghidra on 82,041 x86-64, 91,406 AArch64, 65,568 ARM32, 131,108 Thumb
-and 65,544 inputs for each big-endian PowerPC width. These are sampled checks.
+inputs, 69,651 per RISC-V width and 65,544 per big-endian PowerPC width. These are sampled checks.
 AArch64 coverage excludes big-endian data and the separate Apple Silicon
 language. When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -256,7 +260,7 @@ The headless import foundation and the planned loader checks are implemented
 for the pinned corpus. Loader coverage is scoped to the formats, architectures
 and relocation types described above. Processor lifting comparisons cover
 x86-64 long mode, little-endian AArch64 v8A, little-endian ARM v8 in ARM and
-Thumb modes, and big-endian PowerPC32 and PowerPC64. Continue extending the
+Thumb modes, little-endian RISC-V and big-endian PowerPC at both widths. Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

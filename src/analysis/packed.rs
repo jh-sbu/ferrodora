@@ -13,6 +13,8 @@ impl Architecture {
             Self::AArch64 => include_bytes!("aarch64.packed"),
             Self::PowerPC32 => include_bytes!("powerpc32.packed"),
             Self::PowerPC64 => include_bytes!("powerpc64.packed"),
+            Self::RiscV32 => include_bytes!("riscv32.packed"),
+            Self::RiscV64 => include_bytes!("riscv64.packed"),
         }
     }
 
@@ -22,10 +24,14 @@ impl Architecture {
         static ARM64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64));
         static PPC32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC32));
         static PPC64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC64));
+        static RISCV32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV32));
+        static RISCV64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV64));
         match self {
             Self::X86_64 => &X86,
             Self::AArch64 => &ARM64,
             Self::Arm32 | Self::Thumb => &ARM32,
+            Self::RiscV32 => &RISCV32,
+            Self::RiscV64 => &RISCV64,
             Self::PowerPC32 => &PPC32,
             Self::PowerPC64 => &PPC64,
         }

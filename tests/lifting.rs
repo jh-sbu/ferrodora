@@ -106,6 +106,55 @@ fn powerpc_elf_class_and_endian_select_the_matching_language() {
     }
 }
 
+#[test]
+fn ghidra_riscv_examples() {
+    examples(
+        Architecture::RiscV32,
+        include_str!("parity/fixtures/riscv32.hex"),
+        include_str!("parity/fixtures/riscv32.facts"),
+    );
+    examples(
+        Architecture::RiscV64,
+        include_str!("parity/fixtures/riscv64.hex"),
+        include_str!("parity/fixtures/riscv64.facts"),
+    );
+}
+
+#[test]
+fn riscv_elf_classes_select_the_matching_lifter() {
+    for (image, arch) in [
+        (
+            include_bytes!("parity/fixtures/riscv32.o").as_slice(),
+            Architecture::RiscV32,
+        ),
+        (
+            include_bytes!("parity/fixtures/riscv64.o").as_slice(),
+            Architecture::RiscV64,
+        ),
+    ] {
+        let program = Program::from_bytes(image).unwrap();
+        let ins = lift(&program, 0x1_0000).unwrap();
+        assert_eq!(ins.fallthrough_context.architecture(), arch);
+        assert_eq!(ins.text, "c.nop");
+        assert_eq!(ins.range.end() + 1, 0x1_0002);
+    }
+}
+
+#[test]
+fn riscv_compressed_alignment_and_32_bit_wraparound() {
+    for arch in [Architecture::RiscV32, Architecture::RiscV64] {
+        let program = Program::from_raw(&[0x01, 0x00], BASE).unwrap();
+        assert_eq!(lift_raw(&program, BASE, arch).unwrap().text, "c.nop");
+        assert!(lift_raw(&program, BASE + 1, arch).is_err());
+    }
+    let pc = 0xffff_fffe;
+    let program = Program::from_raw(&[0x01, 0x00], pc).unwrap();
+    assert_eq!(
+        lift_raw(&program, pc, Architecture::RiscV32).unwrap().flow,
+        Flow::Next(0)
+    );
+}
+
 fn examples(arch: Architecture, hexes: &str, facts: &str) {
     let mut bytes = vec![];
     for hex in hexes.split_whitespace() {
@@ -141,6 +190,8 @@ fn live_ghidra_comparison() {
         "thumb" => Architecture::Thumb,
         "powerpc32" => Architecture::PowerPC32,
         "powerpc64" => Architecture::PowerPC64,
+        "riscv32" => Architecture::RiscV32,
+        "riscv64" => Architecture::RiscV64,
         other => panic!("unknown architecture {other}"),
     };
     compare(

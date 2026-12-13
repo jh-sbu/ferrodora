@@ -25,6 +25,10 @@ LANGUAGES = {
                   '5f31cc8db07e98fb3b10eec98842d7e5b2e266573729bcea1d2e171273757e39'),
     'powerpc64': ('PowerPC:BE:64:default', 'PowerPC/data/languages/ppc_64_be.sla', 'powerpc64',
                   '7a09a0b24dac467550551caf432a7c5bef2bb355d2055a647747fc3c67d9b248'),
+    'riscv32': ('RISCV:LE:32:default', 'RISCV/data/languages/riscv.ilp32d.sla', 'riscv32',
+                '1344c5d0875db3602a9d2a2752bf4d58d1fc6b495386465bb6a8bde29e5b4d6a'),
+    'riscv64': ('RISCV:LE:64:default', 'RISCV/data/languages/riscv.lp64d.sla', 'riscv64',
+                'f9b79778dac6ed67836795cdc783b19be624fd78bbe51b937f54ce3b9f7af207'),
 }
 
 
@@ -84,6 +88,22 @@ def batches(arch, root):
                        cwd=ROOT, check=True, env=dict(os.environ, FERRODORA_PATTERNS=str(patterns)))
         yield 'patterns', '933f379373a0b38ff469007eea5b2befb7fbf712d846057b0fd88b01c39eebaf', (
             patterns.read_bytes(),)
+        return
+    if arch in ('riscv32', 'riscv64'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = ('369b5b240dd38bc2e17436050ef17cf462a2ce00c755301448763401f5dd2276'
+                  if arch == 'riscv32' else
+                  'bc2e03c17337b46cc994fc06bcf38f7d54b18e4660d742c482a95fbf1cafe33c')
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(320032 if arch == 'riscv32' else 640064)
+        digest = ('54e56973ee2698349dfabbc47336e2d82a7db776ac8ef3df87c42c71c52f7bf1'
+                  if arch == 'riscv32' else
+                  '508b38189f6478b69e0b749b1535ae9e2866400ceb6da4165b288e00c122eff3')
+        yield 'parcels', digest, (
+            i.to_bytes(2, 'little') + rng.randbytes(14) for i in range(65536))
+        # csrrw a0,csr,a1 exercises all CSR indices, including named aliases.
+        yield 'csrs', '53ee855e5faabb3c66c4e1ac136948feb2475934a0567e3e519a4f24f4d130c1', (
+            (i << 20 | 0x59573).to_bytes(4, 'little') + bytes(12) for i in range(4096))
         return
     examples = (HERE / 'fixtures/lift.hex').read_text().split()
     yield 'examples', '7ab9c553cc127a1a3c50cf63e5b37d5acfdbf383aa1663142dc79630208f7ad2', (

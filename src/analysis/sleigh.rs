@@ -2,7 +2,7 @@
 //! Resolve constructors first. Only then is inst_next known for RIP-relative
 //! expressions, operand exports, and the final p-code expansion.
 use super::packed::*;
-use super::{Architecture, CONSTANT, LiftContext, RAM, REGISTER, UNIQUE};
+use super::{Architecture, CONSTANT, CSREG, LiftContext, RAM, REGISTER, UNIQUE};
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 
 struct Decoder<'a> {
@@ -238,6 +238,7 @@ fn space(id: u64) -> u32 {
         2 => UNIQUE,
         3 => RAM,
         4 => REGISTER,
+        5 => CSREG,
         _ => unreachable!(),
     }
 }
@@ -367,6 +368,10 @@ impl Decoder<'_> {
         );
         if v.space == RAM {
             v.offset &= self.arch.address_mask();
+        } else if v.space == CSREG && offset.kind == HANDLE {
+            // A CSR handle contains a word index. Fixed varnodes already
+            // carry byte offsets, including floating-point control registers.
+            v.offset = v.offset.wrapping_mul(u64::from(self.arch.pointer_size()));
         }
         if v.space == CONSTANT && v.size != 0 {
             v.offset &= mask(8 * u64::from(v.size))
@@ -519,6 +524,13 @@ fn render(
         let shown = scalar(value.offset as i32 as u64);
         text.replace_range(range.clone(), &shown);
         range.end = range.start + shown.len();
+    } else if value.space == CSREG
+        && let Some(range) = scalar_range.take()
+    {
+        let name = super::riscv_csr::name(value.offset)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{:#06x}", value.offset));
+        text.replace_range(range, &name);
     } else if value.space == RAM
         && let Some(range) = scalar_range.take()
     {
