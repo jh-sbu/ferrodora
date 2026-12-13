@@ -1,7 +1,9 @@
 use ferrodora::elf::Elf;
 use ferrodora::elf_relocation::{elf_relocations, elf_relr_offsets};
 use ferrodora::macho_universal::{Universal, is_universal};
-use ferrodora::pe::{Pe, PeImportTarget};
+use ferrodora::pe::{
+    Pe, PeExceptionEntry, PeImportTarget, PeResource, PeResourceDirectory, PeResourceName,
+};
 use ferrodora::program::{Format, Program};
 use ferrodora::project::Project;
 use ferrodora::symbol::elf_symbols;
@@ -19,6 +21,8 @@ const USAGE: &str = "Usage
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
   ferrodora debug FILE
+  ferrodora resources FILE
+  ferrodora exceptions FILE
   ferrodora tls FILE
   ferrodora imports [--delay | --bound] FILE
 
@@ -246,6 +250,33 @@ fn print_pe_tls(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+fn print_resources(
+    out: &mut impl Write,
+    dir: &PeResourceDirectory,
+    path: &mut String,
+) -> io::Result<()> {
+    for (name, child) in &dir.entries {
+        let len = path.len();
+        if len != 0 {
+            path.push('/');
+        }
+        match name {
+            PeResourceName::Name(text) => path.push_str(&format!("{text:?}")),
+            PeResourceName::Id(id) => path.push_str(&id.to_string()),
+        }
+        match child {
+            PeResource::Directory(sub) => print_resources(out, sub, path)?,
+            PeResource::Data(data) => writeln!(
+                out,
+                "path={path} rva={:#x} size={} code_page={} reserved={:#x}",
+                data.rva, data.size, data.code_page, data.reserved
+            )?,
+        }
+        path.truncate(len);
+    }
+    Ok(())
+}
+
 fn print_pe_import_target(out: &mut impl Write, target: PeImportTarget<'_>) -> io::Result<()> {
     match target {
         PeImportTarget::Name { hint, name: symbol } => {
@@ -424,7 +455,11 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         _ => (None, args),
     };
     let (path, read) = match (command, args) {
-        ("info" | "symbols" | "relocations" | "imports" | "tls" | "debug", [path]) => (path, None),
+        (
+            "info" | "symbols" | "relocations" | "imports" | "tls" | "debug" | "resources"
+            | "exceptions",
+            [path],
+        ) => (path, None),
         ("analyze", [path, _]) => (path, None),
         ("read", [path, address, len]) => {
             let address_str = address.to_str().ok_or("address is not valid UTF-8")?;
@@ -447,6 +482,34 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(path)
         .map_err(|err| format!("{}: {err}", std::path::Path::new(path).display()))?;
     match command {
+        "resources" => {
+            if let Some(root) = Pe::parse(&bytes)?.resources(&bytes)? {
+                print_resources(out, &root, &mut String::new())?;
+            }
+            return Ok(());
+        }
+        "exceptions" => {
+            for entry in Pe::parse(&bytes)?
+                .exception_entries(&bytes)?
+                .unwrap_or_default()
+            {
+                match entry {
+                    PeExceptionEntry::X64 {
+                        begin_rva,
+                        end_rva,
+                        unwind_rva,
+                    } => writeln!(
+                        out,
+                        "begin_rva={begin_rva:#x} end_rva={end_rva:#x} unwind_rva={unwind_rva:#x}"
+                    )?,
+                    PeExceptionEntry::Arm {
+                        begin_rva,
+                        unwind_data,
+                    } => writeln!(out, "begin_rva={begin_rva:#x} unwind_data={unwind_data:#x}")?,
+                }
+            }
+            return Ok(());
+        }
         "debug" => {
             for entry in Pe::parse(&bytes)?
                 .debug_entries(&bytes)?

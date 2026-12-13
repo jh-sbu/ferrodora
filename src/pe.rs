@@ -6,9 +6,13 @@ use std::{error::Error, fmt};
 
 mod bound_imports;
 mod debug;
-pub use debug::PeDebugEntry;
+mod exceptions;
+mod resources;
 mod tls;
 pub use bound_imports::{PeBoundForwarder, PeBoundImport};
+pub use debug::PeDebugEntry;
+pub use exceptions::PeExceptionEntry;
+pub use resources::{PeResource, PeResourceData, PeResourceDirectory, PeResourceName};
 pub use tls::PeTls;
 
 /// Optional-header address width.

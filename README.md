@@ -10,6 +10,8 @@ cargo run -- symbols /path/to/elf
 cargo run -- symbols /path/to/library.dll
 cargo run -- tls /path/to/program.exe
 cargo run -- debug /path/to/program.exe
+cargo run -- resources tests/parity/fixtures/tables.pe
+cargo run -- exceptions tests/parity/fixtures/tables.pe
 cargo run -- imports /path/to/program.exe
 cargo run -- imports --delay /path/to/program.exe
 cargo run -- imports --bound /path/to/program.exe
@@ -73,6 +75,20 @@ type, timestamp, version, characteristics, data size, RVA and raw file offset.
 The Rust API reads payloads separately with `PeDebugEntry::payload` so that a
 file-only payload can live beyond the mapped sections.
 
+`resources` walks the PE32 or PE32+ resource tree in file order. Each leaf
+shows its path (typically type, name and language), data RVA, byte count,
+code page and reserved field. Quoted UTF-16 names distinguish strings from
+numeric IDs. `Pe::resources` preserves directory headers and empty branches.
+`PeResourceData::payload` resolves the payload separately against the image.
+The parser rejects cycles, paths deeper than 32 directories and expansion of
+directory tables and names beyond four times the declared directory size.
+
+`exceptions` lists runtime functions in table order. AMD64 entries show the
+begin RVA, exclusive end RVA and unwind RVA. ARM32 and ARM64 entries retain
+the original begin RVA and raw unwind word, which may encode packed data.
+Other machine layouts are unsupported. The command does not interpret unwind
+programs. Both commands print nothing for an absent directory.
+
 Thin Mach-O maps segments and skips the page-zero guard.
 
 ## Analyze and navigate a function
@@ -115,7 +131,8 @@ bytes and metadata for raw, ELF, PE, and Mach-O fixtures. Its ELF objects
 exercise AVR code and data spaces and MSP430 placement. Its universal Mach-O
 fixture exercises x86-64 and ARM64 slices, and its pinned PE fixtures compare
 named export RVAs, bound and delay import metadata, TLS directory fields,
-callback addresses, debug records and HIGHLOW relocations. Two additional
+callback addresses, debug records, HIGHLOW relocations, resource paths and data entries,
+and AMD64 runtime functions. Two additional
 x86-64 programs compare lifting, control flow and constant returns.
 Run `cargo build --offline && python3 tests/parity/run.py --headless /path/to/analyzeHeadless`.
 The local comparison uses Ghidra 12.1.2 DEV. The 12.3 DEV source baseline

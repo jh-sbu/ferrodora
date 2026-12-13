@@ -13,6 +13,7 @@ ROOT = HERE.parent.parent
 HASHES = {
     'width.elf': 'dd81617557d2de6ad33cddb9fe29d15b0f8df8253e6c6acaa7f561f9581f3452',
     'flow.elf': '86177916d650d99b6c3fb2a732176bb4060b9ad415f8354a66f0b4181fda3aa5',
+    'tables.pe': '3a847df97e6435e5e4f1cbe208c88993c2c89550da2b15f1483ec760259e8ee9',
     'metadata.pe': 'e33379df4791af25e76c1ef9ffc0bb3ea5442466f932fbe53065b94884ab8440',
     'tls.pe': 'e7f1f07c67ae5309bff4a83092c2dbd33f98089e67fc468ea2b6c3bcd33d75de',
     'avr.o': '4157a7d5e6c254432ee76f08b54bd66d3ccbc8902905ba06ed4745eb7c1d0a2e',
@@ -26,7 +27,7 @@ HASHES = {
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
 ANALYSIS = ('flow', 'width')
-CASES = {**dict.fromkeys(ANALYSIS, ()), 'metadata': [], 'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
+CASES = {'tables': [], **dict.fromkeys(ANALYSIS, ()), 'metadata': [], 'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
@@ -52,7 +53,7 @@ def main():
         env.update(XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'))
         for kind, addresses in CASES.items():
             fixture_name = kind + '.o' if kind in ('avr', 'msp430') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind
-            if kind in ('exports', 'imports', 'tls', 'metadata'):
+            if kind in ('exports', 'imports', 'tls', 'metadata', 'tables'):
                 fixture_name = kind + '.pe'
             if kind in ANALYSIS:
                 fixture_name = kind + '.elf'
@@ -125,8 +126,9 @@ def main():
                         continue
                     result = run([args.ferrodora, 'read', fixture, start, '2'], stdout=subprocess.PIPE).stdout
                     ferro['content:' + name] = ''.join(result.split()[1:])
-            if kind == 'metadata':
-                for command in ('debug', 'relocations'):
+            if kind in ('metadata', 'tables'):
+                commands = ('debug', 'relocations') if kind == 'metadata' else ('resources', 'exceptions')
+                for command in commands:
                     lines = run([args.ferrodora, command, fixture], stdout=subprocess.PIPE).stdout.splitlines()
                     if len(lines) != 2:
                         raise ValueError('expected two ' + command + ' records')

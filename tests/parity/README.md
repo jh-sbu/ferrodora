@@ -23,6 +23,7 @@ The repository's upstream source reference is Ghidra 12.3 DEV commit `89a3e1f6f0
 | `sample.elf` | Bytes at `.text` and `.data` addresses; addresses of `_start` and `payload` global symbols |
 | `flow.elf` | x86-64 direct jump over unreachable padding, two basic blocks, constant return |
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
+| `tables.pe` | PE32+ RCDATA type, UTF-16 name, language IDs and all four data fields for two leaves, plus both AMD64 runtime function triples |
 | `metadata.pe` | All eight fields of two PE debug records and the target RVAs and types of two HIGHLOW relocations |
 | `sample.pe` | Four bytes in an aligned PE32 `.text` section |
 | `tls.pe` | All six PE32 TLS directory fields and two callback virtual addresses in table order |
@@ -44,6 +45,11 @@ For the universal case the runner independently parses the big-endian fat32 tabl
 For `imports.pe`, Ghidra’s PE directory parsers independently read metadata from the original file, and the runner compares it with Ferrodora’s import commands. The bound directory resides in headers where its RVA equals its file offset, accommodating Ghidra’s raw-offset interpretation. The delay directory uses a section-backed RVA and compares lookup metadata, not runtime binding effects.
 
 Only the listed facts are compared. Other section and segment boundaries and permissions, zero-fill, other relocation records and relocation effects, other ET_REL architectures and placement, other PE directories and alignment edge cases, and other universal Mach-O formats are not yet covered. In particular, matching these few bytes and symbols does not establish general loader parity.
+
+For `tables.pe`, the exporter traverses Ghidra’s resource tree and reads the
+three components of each runtime function structure created by the PE loader.
+Rust tests cover payload access, malformed trees and ARM record layouts.
+The comparison excludes payload contents and unwind programs.
 
 For `tls.pe`, Ghidra reads the directory fields from the file and the null-terminated array of 32-bit callback addresses from imported memory. The comparison covers the preferred image base. PE32+ TLS is covered separately by Rust tests.
 

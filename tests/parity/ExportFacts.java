@@ -13,6 +13,7 @@ import ghidra.app.util.bin.format.pe.PortableExecutable;
 import ghidra.app.util.bin.format.pe.TLSDataDirectory;
 import ghidra.app.util.bin.format.pe.BaseRelocationDataDirectory;
 import ghidra.app.util.bin.format.pe.DebugDataDirectory;
+import ghidra.app.util.bin.format.pe.ResourceDataDirectory;
 import java.util.List;
 
 public class ExportFacts extends GhidraScript {
@@ -47,6 +48,8 @@ public class ExportFacts extends GhidraScript {
                     if (symbols.size() != 1) throw new Exception("Expected one global symbol " + name);
                     out.printf("symbol:%s=%x%n", name, symbols.get(0).getAddress().getOffset() - currentProgram.getImageBase().getOffset());
                 }
+            } else if (args[0].equals("tables")) {
+                peTables(out);
             } else if (args[0].equals("metadata")) {
                 peMetadata(out);
             } else if (args[0].equals("tls")) {
@@ -66,6 +69,35 @@ public class ExportFacts extends GhidraScript {
                 out.printf("block=%x:%x:%s%n", block.getStart().getOffset(), block.getEnd().getOffset(), permissions);
             } else throw new Exception("Unknown fixture " + args[0]);
             if (out.checkError()) throw new Exception("Failed writing facts");
+        }
+    }
+    private void peTables(PrintWriter out) throws Exception {
+        try (var provider = new FileByteProvider(
+                new File(currentProgram.getExecutablePath()), null, AccessMode.READ)) {
+            var pe = new PortableExecutable(provider, PortableExecutable.SectionLayout.FILE);
+            var dirs = pe.getNTHeader().getOptionalHeader().getDataDirectories();
+            var resources = (ResourceDataDirectory) dirs[OptionalHeader.IMAGE_DIRECTORY_ENTRY_RESOURCE];
+            int index = 0;
+            for (var type : resources.getRootDirectory().getEntries()) {
+                for (var name : type.getSubDirectory().getEntries()) {
+                    for (var language : name.getSubDirectory().getEntries()) {
+                        var data = language.getData();
+                        out.printf("resources:%d=path=%d/\"%s\"/%d rva=0x%x size=%d code_page=%d reserved=0x%x%n",
+                            index++, type.getId(), name.getDirectoryString().getNameString(), language.getId(),
+                            data.getOffsetToData(), data.getSize(), data.getCodePage(), data.getReserved());
+                    }
+                }
+            }
+            var exceptions = dirs[OptionalHeader.IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+            var start = currentProgram.getImageBase().add(exceptions.getVirtualAddress());
+            for (int offset = 0; offset < exceptions.getSize(); offset += 12) {
+                var record = getDataAt(start.add(offset));
+                if (record == null || record.getLength() != 12 || record.getNumComponents() != 3)
+                    throw new Exception("Missing runtime function at " + start.add(offset));
+                out.printf("exceptions:%d=begin_rva=0x%x end_rva=0x%x unwind_rva=0x%x%n",
+                    offset / 12, record.getComponent(0).getInt(0), record.getComponent(1).getInt(0),
+                    record.getComponent(2).getInt(0));
+            }
         }
     }
     private void peMetadata(PrintWriter out) throws Exception {

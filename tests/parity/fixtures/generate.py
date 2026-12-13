@@ -19,6 +19,27 @@ for offset, value in [(8,4),(12,0x1000),(16,0x200),(20,0x200),(36,0x60000020)]:
 b[0x200:0x204] = b'\x90\xc3\xde\xad'
 (P/'sample.pe').write_bytes(b)
 
+# AMD64 PE32+ with two runtime functions and a bilingual named RCDATA resource.
+tables = bytearray(b)
+tables[0x188:0x1b0] = b[s:s + 40]
+tables[0xf4:0x188] = bytes(0x188 - 0xf4)
+put(tables, 0x84, 'H', 0x8664)
+struct.pack_into('<HHH', tables, 0x94, 0xf0, 0x22, 0x20b)
+put(tables, 0xb0, 'Q', 0x140000000)
+put(tables, 0x104, 'I', 16)
+put(tables, 0x190, 'I', 0x200)
+struct.pack_into('<4I', tables, 0x118, 0x1080, 0x80, 0x1040, 24)
+tables[0x200:0x204] = b'\x90\xc3\x90\xc3'
+struct.pack_into('<6I', tables, 0x240, 0x1000, 0x1002, 0x1060, 0x1002, 0x1004, 0x1064)
+tables[0x260] = tables[0x264] = 1
+struct.pack_into('<HHII', tables, 0x28c, 0, 1, 10, 0x80000018)
+struct.pack_into('<HHII', tables, 0x2a4, 1, 0, 0x80000070, 0x80000030)
+struct.pack_into('<HH4I', tables, 0x2bc, 0, 2, 1033, 0x50, 1041, 0x60)
+struct.pack_into('<8I', tables, 0x2d0, 0x1100, 3, 1252, 0, 0x1104, 4, 1200, 0)
+struct.pack_into('<H8s', tables, 0x2f0, 4, 'demo'.encode('utf-16le'))
+tables[0x300:0x308] = b'abc\0d\0e\0'
+(P/'tables.pe').write_bytes(tables)
+
 # Separate PE32 fixture with two named, non-forwarded exports. The directory
 # and its tables live within the existing file-backed section.
 exports = bytearray(b)
