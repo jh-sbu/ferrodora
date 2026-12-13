@@ -132,3 +132,23 @@ struct.pack_into('>IIIII', fat, 28, 0x100000c, 0, 0x2000, len(arm), 12)
 fat[0x1000:0x1000 + len(x86)] = x86
 fat[0x2000:0x2000 + len(arm)] = arm
 (P/'sample.fat').write_bytes(fat)
+
+# Load configuration through GuardFlags in both optional header formats.
+for wide in (False, True):
+    config = bytearray(tables if wide else (P / 'sample.pe').read_bytes())
+    directory = 0x108 if wide else 0xf8
+    config[directory:directory + 128] = bytes(128)
+    config[0x240:] = bytes(0x1c0)
+    put(config, 0x190 if wide else s + 8, 'I', 0x200)
+    size = 148 if wide else 92
+    struct.pack_into('<II', config, directory + 80, 0x1040, size)
+    put(config, 0x240, 'I', size)
+    put(config, 0x254, 'I', 12345)
+    if wide:
+        struct.pack_into('<QI', config, 0x280, 0x100000001, 2)
+        struct.pack_into('<QQQ', config, 0x298, 0x140001100, 0x140001120, 1)
+    else:
+        struct.pack_into('<II', config, 0x26c, 2, 1)
+        struct.pack_into('<III', config, 0x27c, 0x401100, 0x401120, 1)
+    put(config, 0x240 + size - 4, 'I', 0x100)
+    (P / ('config64.pe' if wide else 'config32.pe')).write_bytes(config)

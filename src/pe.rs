@@ -7,11 +7,13 @@ use std::{error::Error, fmt};
 mod bound_imports;
 mod debug;
 mod exceptions;
+mod load_config;
 mod resources;
 mod tls;
 pub use bound_imports::{PeBoundForwarder, PeBoundImport};
 pub use debug::PeDebugEntry;
 pub use exceptions::PeExceptionEntry;
+pub use load_config::PeLoadConfig;
 pub use resources::{PeResource, PeResourceData, PeResourceDirectory, PeResourceName};
 pub use tls::PeTls;
 

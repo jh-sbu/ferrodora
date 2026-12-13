@@ -11,6 +11,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'config32.pe': '535477520498695bb8702204fd9308ed75ed7d6408a83c025d4447a37f9e7cc7',
+    'config64.pe': '8df0baee0b22d6a0c2b72cb4e9676cc5d1b921114b97a1ad136b70de6a3853dc',
     'width.elf': 'dd81617557d2de6ad33cddb9fe29d15b0f8df8253e6c6acaa7f561f9581f3452',
     'flow.elf': '86177916d650d99b6c3fb2a732176bb4060b9ad415f8354a66f0b4181fda3aa5',
     'tables.pe': '3a847df97e6435e5e4f1cbe208c88993c2c89550da2b15f1483ec760259e8ee9',
@@ -27,7 +29,7 @@ HASHES = {
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
 ANALYSIS = ('flow', 'width')
-CASES = {'tables': [], **dict.fromkeys(ANALYSIS, ()), 'metadata': [], 'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
+CASES = {'config32': [], 'config64': [], 'tables': [], **dict.fromkeys(ANALYSIS, ()), 'metadata': [], 'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
@@ -36,6 +38,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--headless', default=os.environ.get('GHIDRA_HEADLESS', '/opt/ghidra/support/analyzeHeadless'))
     parser.add_argument('--ferrodora', default=str(ROOT / 'target/debug/ferrodora'))
+    parser.add_argument('--case', action='append', choices=CASES, help='run only selected cases (repeatable)')
     args = parser.parse_args()
     headless = Path(args.headless).resolve()
     properties = headless.parent.parent / 'Ghidra/application.properties'
@@ -52,8 +55,10 @@ def main():
         env = os.environ.copy()
         env.update(XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'))
         for kind, addresses in CASES.items():
+            if args.case and kind not in args.case:
+                continue
             fixture_name = kind + '.o' if kind in ('avr', 'msp430') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind
-            if kind in ('exports', 'imports', 'tls', 'metadata', 'tables'):
+            if kind in ('config32', 'config64', 'exports', 'imports', 'tls', 'metadata', 'tables'):
                 fixture_name = kind + '.pe'
             if kind in ANALYSIS:
                 fixture_name = kind + '.elf'
@@ -134,6 +139,12 @@ def main():
                         raise ValueError('expected two ' + command + ' records')
                     for index, line in enumerate(lines):
                         ferro['%s:%d' % (command, index)] = line
+            if kind in ('config32', 'config64'):
+                lines = run([args.ferrodora, 'load-config', fixture], stdout=subprocess.PIPE).stdout.splitlines()
+                fields = dict(line.split('=', 1) for line in lines)
+                for name in ('size', 'critical_section_default_timeout', 'se_handler_table',
+                             'se_handler_count', 'guard_cf_function_count', 'guard_cf_function_table'):
+                    ferro[name] = fields[name]
             if kind == 'tls':
                 lines = run([args.ferrodora, 'tls', fixture], stdout=subprocess.PIPE).stdout.splitlines()
                 for index, line in enumerate(lines):

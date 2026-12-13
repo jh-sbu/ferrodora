@@ -24,6 +24,7 @@ const USAGE: &str = "Usage
   ferrodora resources FILE
   ferrodora exceptions FILE
   ferrodora tls FILE
+  ferrodora load-config FILE
   ferrodora imports [--delay | --bound] FILE
 
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
@@ -457,7 +458,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (path, read) = match (command, args) {
         (
             "info" | "symbols" | "relocations" | "imports" | "tls" | "debug" | "resources"
-            | "exceptions",
+            | "exceptions" | "load-config",
             [path],
         ) => (path, None),
         ("analyze", [path, _]) => (path, None),
@@ -527,6 +528,14 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                     entry.rva,
                     entry.file_offset
                 )?;
+            }
+            return Ok(());
+        }
+        "load-config" => {
+            if let Some(config) = Pe::parse(&bytes)?.load_config(&bytes)? {
+                for (name, value) in config.fields {
+                    writeln!(out, "{name}={value:#x}")?;
+                }
             }
             return Ok(());
         }

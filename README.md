@@ -9,6 +9,7 @@ cargo run -- read /path/to/program 0x401000 64
 cargo run -- symbols /path/to/elf
 cargo run -- symbols /path/to/library.dll
 cargo run -- tls /path/to/program.exe
+cargo run -- load-config tests/parity/fixtures/config64.pe
 cargo run -- debug /path/to/program.exe
 cargo run -- resources tests/parity/fixtures/tables.pe
 cargo run -- exceptions tests/parity/fixtures/tables.pe
@@ -69,6 +70,10 @@ index address, callback table address, zero-fill byte count, and characteristics
 It prints each callback in table order. All addresses are preferred virtual
 addresses. The callback table must be file-backed through its null terminator.
 An absent TLS directory produces no output.
+
+`load-config` lists load configuration fields in file order through the declared
+structure size. It reads PE32 and PE32+ fields through UmaFunctionPointers.
+The Rust API preserves unknown extension bytes. Pointers are not followed.
 
 `debug` lists PE32 and PE32+ debug directory records in file order, including
 type, timestamp, version, characteristics, data size, RVA and raw file offset.
