@@ -624,7 +624,7 @@ impl Pe {
         Self::parse_headers(bytes, false)
     }
 
-    /// Import intact structural headers even when padding or section tails
+    /// Keep complete section headers even when trailing entries, padding or raw tails
     /// are missing. Directory payloads still require actual file bytes.
     pub fn parse_recovering(bytes: &[u8]) -> Result<Self, PeError> {
         Self::parse_headers(bytes, true)
@@ -702,10 +702,20 @@ impl Pe {
             warnings.push("clipped headers at end of file".into());
         }
         let section_table = optional + optional_size;
-        r.bytes(section_table, count * 40)?;
+        if !recover {
+            r.bytes(section_table, count * 40)?;
+        }
+        let mut table_limit = bytes.len() as u64;
         let mut sections = Vec::with_capacity(count as usize);
         for i in 0..count {
             let pos = section_table + i * 40;
+            if recover && pos + 40 > table_limit {
+                if i == 0 {
+                    return Err(PeError::Invalid("missing first section header"));
+                }
+                warnings.push(format!("retained {i} of {count} section headers"));
+                break;
+            }
             let mut name = [0; 8];
             name.copy_from_slice(r.bytes(pos, 8)?);
             let section = PeSection {
@@ -741,6 +751,10 @@ impl Pe {
                     warnings.push(format!("clipped section {i} at end of file"));
                 }
             }
+            // Never decode a later header from an earlier section's payload.
+            if recover && section.raw_size != 0 && section.raw_offset != 0 {
+                table_limit = table_limit.min(u64::from(section.raw_offset));
+            }
             sections.push(section);
         }
         Ok(Self {
@@ -752,14 +766,14 @@ impl Pe {
             file_alignment,
             section_alignment,
             directories,
-            sections,
             warnings,
             structural_header_size: optional
                 + optional_size.max(match width {
                     PeWidth::Pe32 => 224,
                     PeWidth::Pe32Plus => 240,
                 })
-                + count * 40,
+                + sections.len() as u64 * 40,
+            sections,
             file_len: bytes.len() as u64,
         })
     }

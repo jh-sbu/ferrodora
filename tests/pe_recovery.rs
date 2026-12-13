@@ -54,3 +54,31 @@ fn absent_raw_pointer_never_aliases_headers() {
         assert!(Pe::parse_recovering(&SHORT[..end]).is_err());
     }
 }
+
+#[test]
+fn only_complete_headers_before_eof_or_payload_survive() {
+    let mut b = SHORT.to_vec();
+    b[0x86..0x88].copy_from_slice(&5u16.to_le_bytes());
+    b[0x188..0x190].fill(0);
+    for end in [0x1a0, 0x1c7] {
+        let bytes = &b[..end];
+        assert!(Pe::parse(bytes).is_err());
+        let pe = Pe::parse_recovering(bytes).unwrap();
+        assert_eq!(pe.sections.len(), 1);
+        assert!(pe.warnings.iter().any(|w| w.contains("1 of 5")));
+        assert_eq!(
+            Program::from_pe(bytes)
+                .unwrap()
+                .memory
+                .read(0x401000, 4)
+                .unwrap(),
+            [0; 4]
+        );
+    }
+    let mut b = include_bytes!("parity/fixtures/sample.pe").to_vec();
+    b[0x86..0x88].copy_from_slice(&5u16.to_le_bytes());
+    let pe = Pe::parse_recovering(&b).unwrap();
+    assert_eq!(pe.sections.len(), 3);
+    assert_eq!(pe.effective_header_size(), 0x200);
+    assert_eq!(pe.rva_to_file_offset(0x1000, 4), Some(0x200));
+}
