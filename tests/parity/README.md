@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 124 languages run by default. Use `--arch` to select one.
+as above. All 125 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -211,7 +211,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('80390', '8051', '80390'),
                               ('mx51', '8051', 'mx51'),
                               ('cip51', '8051', 'cip-51'),
-                              ('8085', '8085', '8085')]:
+                              ('8085', '8085', '8085'),
+                              ('bpf', 'BPF', 'BPF_le')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -515,6 +516,16 @@ across its `ram` and `io` spaces.
 arithmetic, logic, stack, I/O (`IN`/`OUT`), and jumps/calls. The live
 comparison sweeps 3,840 inputs visiting every 1-byte opcode 15 times with
 seeded operands, matching **3,885 inputs** against Ghidra 12.3 DEV.
+
+### Classic BPF
+
+The classic BPF language in `BPF.ldefs` (`BPF:LE:32:default`, `BPF_le.sla`) is
+covered across its `ram`, `packet`, and `mem` spaces.
+
+`bpf.hex` (36 distinct mnemonics at base `0x401000`) covers packet and scratch
+loads/stores, ALU, jumps, and returns. The live comparison sweeps 3,840 64-bit
+instructions visiting every 1-byte opcode 15 times with seeded operands,
+matching **3,876 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

@@ -1121,6 +1121,7 @@ fn live_ghidra_comparison() {
         "mx51" => Architecture::Mx51,
         "cip51" => Architecture::Cip51,
         "8085" => Architecture::I8085,
+        "bpf" => Architecture::Bpf,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1359,6 +1360,15 @@ fn ghidra_8085_examples() {
         Architecture::I8085,
         include_str!("parity/fixtures/8085.hex"),
         include_str!("parity/fixtures/8085.facts"),
+    );
+}
+
+#[test]
+fn ghidra_bpf_examples() {
+    examples(
+        Architecture::Bpf,
+        include_str!("parity/fixtures/bpf.hex"),
+        include_str!("parity/fixtures/bpf.facts"),
     );
 }
 

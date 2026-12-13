@@ -180,6 +180,7 @@ cargo run -- lift --raw-8048 0x400 i8048.bin 0x400
 cargo run -- lift --raw-8051 0x1000 i8051.bin 0x1000
 cargo run -- lift --raw-80251 0x401000 i80251.bin 0x401000
 cargo run -- lift --raw-8085 0x1000 i8085.bin 0x1000
+cargo run -- lift --raw-bpf 0x401000 bpf.bin 0x401000
 cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
 cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
@@ -248,6 +249,7 @@ matched Ghidra on these samples.
 | 8048 | `8048:LE:16:default` (`CODE`, `INTMEM`, `EXTMEM`, `PORT`, `DBF` banking) | 3,885 |
 | 8051 | All 5 `8051`/`80251`/`80390`/`mx51`/`cip-51` variants | 27,102 |
 | 8085 | `8085:LE:16:default` (`ram`, `io`) | 3,885 |
+| BPF | `BPF:LE:32:default` (`ram`, `packet`, `mem`) | 3,876 |
 
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -331,8 +333,9 @@ all 13 PIC variants (PIC-12/16/17/18/24 and dsPIC30F/33),
 both 6502 variants (6502 and 65C02),
 all 5 68000 variants (68040, 68030, 68020, ColdFire, and CPU32),
 8048 (`8048:LE:16:default`),
-all 5 8051 variants (`8051`, `80251`, `80390`, `mx51`, and `cip-51`), and
-8085 (`8085:LE:16:default`). Continue extending the
+all 5 8051 variants (`8051`, `80251`, `80390`, `mx51`, and `cip-51`),
+8085 (`8085:LE:16:default`), and
+BPF (`BPF:LE:32:default`). Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

@@ -56,6 +56,7 @@ public class LiftFacts extends GhidraScript {
                                 case "IFLASH" -> 17;
                                 case "XRAM" -> 18;
                                 case "io" -> 19;
+                                case "packet" -> 20;
                                 default -> throw new Exception("Unknown memory space " + space);
                             };
                             out.printf(" const:%x:%d", id, input.getSize());

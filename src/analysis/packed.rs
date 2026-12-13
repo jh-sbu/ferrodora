@@ -4,7 +4,7 @@
 //! in `marshal.hh`. Never parse bytes from an imported program here.
 use super::{
     Architecture, BITS, CODEBYTE, CONSTANT, CSREG, DATA, EBITS, ESFR, EXEC_TABLE, EXTMEM, HWSTACK,
-    IFLASH, INTMEM, IO, MEM, PORT, RAM, REGISTER, SFR, UNIQUE, XRAM,
+    IFLASH, INTMEM, IO, MEM, PACKET, PORT, RAM, REGISTER, SFR, UNIQUE, XRAM,
 };
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -123,6 +123,7 @@ impl Architecture {
             Self::Mx51 => include_bytes!("mx51.packed"),
             Self::Cip51 => include_bytes!("cip51.packed"),
             Self::I8085 => include_bytes!("8085.packed"),
+            Self::Bpf => include_bytes!("bpf.packed"),
         }
     }
 
@@ -223,6 +224,7 @@ impl Architecture {
         static MX51: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mx51));
         static CIP51: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Cip51));
         static I8085: LazyLock<Language> = LazyLock::new(|| parse(Architecture::I8085));
+        static BPF: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Bpf));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -323,6 +325,7 @@ impl Architecture {
             Self::Mx51 => &MX51,
             Self::Cip51 => &CIP51,
             Self::I8085 => &I8085,
+            Self::Bpf => &BPF,
         }
     }
 
@@ -550,7 +553,7 @@ struct Language {
     names: Vec<&'static str>,
     unique_base: u64,
     sla_spaces: Vec<SpaceInfo>,
-    local_spaces: [SpaceInfo; 20],
+    local_spaces: [SpaceInfo; 21],
     mapped_registers: HashMap<(u32, u64, u32), &'static str>,
 }
 
@@ -635,7 +638,7 @@ fn parse(arch: Architecture) -> Language {
     };
     let mut sla_spaces = vec![unknown; 16];
     sla_spaces[0] = const_info;
-    let mut local_spaces = [unknown; 20];
+    let mut local_spaces = [unknown; 21];
     local_spaces[CONSTANT as usize] = const_info;
     for &s in spaces.slice(&arena) {
         let idx = s.get(INDEX) as usize;
@@ -668,6 +671,7 @@ fn parse(arch: Architecture) -> Language {
                 "IFLASH" => IFLASH,
                 "XRAM" => XRAM,
                 "io" => IO,
+                "packet" => PACKET,
                 _ => u32::MAX,
             }
         };

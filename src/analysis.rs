@@ -32,6 +32,7 @@ pub const EBITS: u32 = 16;
 pub const IFLASH: u32 = 17;
 pub const XRAM: u32 = 18;
 pub const IO: u32 = 19;
+pub const PACKET: u32 = 20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -195,6 +196,7 @@ pub enum Architecture {
     Mx51,
     Cip51,
     I8085,
+    Bpf,
 }
 
 impl Architecture {
@@ -507,7 +509,8 @@ impl Architecture {
             | Self::M68030
             | Self::M68020
             | Self::Coldfire
-            | Self::Cpu32 => 4,
+            | Self::Cpu32
+            | Self::Bpf => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -817,6 +820,7 @@ impl LiftContext {
                         | Architecture::Mx51
                         | Architecture::Cip51
                         | Architecture::I8085
+                        | Architecture::Bpf
                 ) =>
             {
                 1
@@ -854,7 +858,10 @@ impl LiftContext {
                 || a.is_pic24()
                 || matches!(
                     a,
-                    Architecture::I80251 | Architecture::I80390 | Architecture::Mx51
+                    Architecture::I80251
+                        | Architecture::I80390
+                        | Architecture::Mx51
+                        | Architecture::Bpf
                 ) =>
             {
                 8
