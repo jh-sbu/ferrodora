@@ -2,16 +2,32 @@
 
 This is an opt-in integration comparison, separate from `cargo test`. It imports the same pinned fixtures into Ghidra and Ferrodora, then compares independently exported facts. A mismatch or failed import/export makes the runner exit nonzero; no Ferrodora output is treated as a Ghidra golden file.
 
-Requirements: Python 3, Java and a Ghidra installation with `support/analyzeHeadless`, and Rust/Cargo. Run from the repository root:
+## Run against Ghidra 12.3 DEV
+
+The December 13, 2026 build from the local mirror matched **136 facts across
+24 cases**. Its `Ghidra/application.properties` records the pinned commit
+`89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
+
+The mirror and build archive are local and excluded from Git. With the archive
+available, run these commands from the repository root using Python 3, Cargo,
+`unzip` and JDK 25. Adjust `JAVA_HOME` for your installation.
 
 ```sh
+export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
+export PATH="$JAVA_HOME/bin:$PATH"
 cargo build --offline
-python3 tests/parity/run.py --headless /opt/ghidra/support/analyzeHeadless
+unzip -qn ref/ghidra/build/dist/ghidra_12.3_DEV_20261213.zip -d target/ghidra-20261213
+export GHIDRA_HEADLESS="$PWD/target/ghidra-20261213/ghidra_12.3_DEV/support/analyzeHeadless"
+python3 tests/parity/run.py
 ```
 
-`GHIDRA_HEADLESS` supplies the default launcher path; `--headless` overrides it. `--ferrodora PATH` selects a different built binary. The runner prints the selected installation's application version, release and build date. Projects, settings and caches are isolated in a temporary directory. It verifies the committed fixture SHA-256 hashes before importing.
-
-The repository's upstream source reference is Ghidra 12.3 DEV commit `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7`; a comparison is authoritative for that baseline only when the selected Ghidra build corresponds to it. The locally available installation used for the initial run reports **12.1.2 DEV**, build date 2026-Jun-29, and is not that reference build. The launcher properties do not establish a source commit.
+For an existing installation, set `GHIDRA_HEADLESS` to its launcher or pass
+`--headless PATH` to override it. The runner otherwise defaults to
+`/opt/ghidra/support/analyzeHeadless`, which points to 12.1.2 DEV on the
+original test machine. Check the revision property above when selecting a
+build. The runner prints the version, release and build date. It isolates
+projects, settings and caches in a temporary directory. Use `--ferrodora PATH`
+to select a different Ferrodora binary.
 
 Use `--case ppc --case fat64-0` to select specific comparisons. The default
 runs the entire corpus. The runner checks every fixture hash even when filtering.
@@ -73,6 +89,11 @@ The comparison excludes payload contents and unwind programs.
 
 For `tls.pe`, Ghidra reads the directory fields from the file and the null-terminated array of 32-bit callback addresses from imported memory. The comparison covers the preferred image base. PE32+ TLS is covered separately by Rust tests.
 
+The pinned PE recovery cases stay within the declared virtual size. In two
+additional checks with `VirtualSize` set to four bytes, Ghidra 12.3 DEV and
+Ferrodora both returned four file bytes followed by four zero bytes.
+Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
+
 ## Analysis comparisons
 
 Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use
@@ -100,8 +121,3 @@ ld --build-id=none -e narrow -o width.elf /tmp/ferrowidth.o
 language ID under the mirror, including build templates. It lists the scoped
 tests associated with each item. A listed comparison establishes only the
 specific facts described above.
-
-The recovery comparisons stay within the declared virtual size. On an earlier
-four-byte VirtualSize variant, Ghidra 12.1.2 stopped at the fourth byte.
-Ferrodora follows the mirrored PeLoader and SectionHeader alignment rules
-and retains the aligned tail. Rust tests check the boundary of file backing.

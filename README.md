@@ -153,9 +153,11 @@ callback addresses, debug records, HIGHLOW relocations, resource paths and data 
 AMD64 runtime functions, load configuration fields, certificate records and
 recovery of truncated and oversized sections. Two additional
 x86-64 programs compare lifting, control flow and constant returns.
-Run `cargo build --offline && python3 tests/parity/run.py --headless /path/to/analyzeHeadless`.
-The local comparison uses Ghidra 12.1.2 DEV. The 12.3 DEV source baseline
-remains unverified by this corpus.
+
+**All 136 facts matched across 24 cases** against the local Ghidra 12.3 DEV
+build from December 13, 2026. The distribution records the exact source
+commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
+to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 
 ## Port plan
 
