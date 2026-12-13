@@ -15,6 +15,7 @@ import ghidra.app.util.bin.format.pe.BaseRelocationDataDirectory;
 import ghidra.app.util.bin.format.pe.DebugDataDirectory;
 import ghidra.app.util.bin.format.pe.ResourceDataDirectory;
 import java.util.List;
+import ghidra.app.util.bin.format.pe.SecurityDataDirectory;
 import ghidra.app.util.bin.format.pe.LoadConfigDataDirectory;
 
 public class ExportFacts extends GhidraScript {
@@ -48,6 +49,20 @@ public class ExportFacts extends GhidraScript {
                     List<Symbol> symbols = currentProgram.getSymbolTable().getGlobalSymbols(name);
                     if (symbols.size() != 1) throw new Exception("Expected one global symbol " + name);
                     out.printf("symbol:%s=%x%n", name, symbols.get(0).getAddress().getOffset() - currentProgram.getImageBase().getOffset());
+                }
+            } else if (args[0].equals("certificates")) {
+                try (var provider = new FileByteProvider(
+                        new File(currentProgram.getExecutablePath()), null, AccessMode.READ)) {
+                    var pe = new PortableExecutable(provider, PortableExecutable.SectionLayout.FILE);
+                    var dirs = pe.getNTHeader().getOptionalHeader().getDataDirectories();
+                    var directory = (SecurityDataDirectory) dirs[4];
+                    long offset = Integer.toUnsignedLong(directory.getVirtualAddress());
+                    int index = 0;
+                    for (var record : directory.getCertificate()) {
+                        out.printf("certificates:%d=offset=0x%x length=%d revision=0x%x type=0x%x%n",
+                            index++, offset, record.getLength(), record.getRevision(), record.getType());
+                        offset += (record.getLength() + 7L) & ~7L;
+                    }
                 }
             } else if (args[0].startsWith("config")) {
                 try (var provider = new FileByteProvider(

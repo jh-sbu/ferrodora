@@ -10,6 +10,7 @@ cargo run -- symbols /path/to/elf
 cargo run -- symbols /path/to/library.dll
 cargo run -- tls /path/to/program.exe
 cargo run -- load-config tests/parity/fixtures/config64.pe
+cargo run -- certificates tests/parity/fixtures/certificates.pe
 cargo run -- debug /path/to/program.exe
 cargo run -- resources tests/parity/fixtures/tables.pe
 cargo run -- exceptions tests/parity/fixtures/tables.pe
@@ -74,6 +75,10 @@ An absent TLS directory produces no output.
 `load-config` lists load configuration fields in file order through the declared
 structure size. It reads PE32 and PE32+ fields through UmaFunctionPointers.
 The Rust API preserves unknown extension bytes. Pointers are not followed.
+
+`certificates` lists file offsets, lengths, revisions and types of WIN_CERTIFICATE
+records. The Rust API exposes payloads without inter-record padding. This
+command does not verify signatures.
 
 `debug` lists PE32 and PE32+ debug directory records in file order, including
 type, timestamp, version, characteristics, data size, RVA and raw file offset.

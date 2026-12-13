@@ -24,6 +24,7 @@ The repository's upstream source reference is Ghidra 12.3 DEV commit `89a3e1f6f0
 | `flow.elf` | x86-64 direct jump over unreachable padding, two basic blocks, constant return |
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
 | `config32.pe`, `config64.pe` | Load configuration size, critical section timeout, SE handler table and count, Guard CF function table and count |
+| `certificates.pe` | File offsets, lengths, revisions and types of two synthetic certificates with inter-record padding |
 | `tables.pe` | PE32+ RCDATA type, UTF-16 name, language IDs and all four data fields for two leaves, plus both AMD64 runtime function triples |
 | `metadata.pe` | All eight fields of two PE debug records and the target RVAs and types of two HIGHLOW relocations |
 | `sample.pe` | Four bytes in an aligned PE32 `.text` section |

@@ -152,3 +152,10 @@ for wide in (False, True):
         struct.pack_into('<III', config, 0x27c, 0x401100, 0x401120, 1)
     put(config, 0x240 + size - 4, 'I', 0x100)
     (P / ('config64.pe' if wide else 'config32.pe')).write_bytes(config)
+
+# Two synthetic WIN_CERTIFICATE records after the last mapped section.
+certs = bytearray((P / 'sample.pe').read_bytes())
+struct.pack_into('<II', certs, 0xf8 + 4 * 8, len(certs), 32)
+certs.extend(struct.pack('<IHH3s5x', 11, 0x100, 1, b'abc'))
+certs.extend(struct.pack('<IHH8s', 16, 0x200, 2, b'abcdefgh'))
+(P / 'certificates.pe').write_bytes(certs)
