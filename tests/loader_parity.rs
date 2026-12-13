@@ -176,3 +176,75 @@ fn relocatable_sections_use_aligned_synthetic_addresses() {
             .success()
     );
 }
+
+#[test]
+fn pinned_fat64_uses_reversed_architecture_order() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/sample.fat64"));
+    for (slice, address, bytes) in [
+        ("0", "0x3000", "c0 03 5f d6"),
+        ("1", "0x2000", "90 c3 de ad"),
+    ] {
+        let output = fixture.run(&["read", "--slice", slice, "{file}", address, "4"]);
+        ok(&output);
+        assert!(out(&output).trim_end().ends_with(bytes));
+    }
+}
+
+#[test]
+fn pinned_powerpc_object_preserves_big_endian_data() {
+    let program =
+        ferrodora::program::Program::from_elf(include_bytes!("parity/fixtures/ppc.o")).unwrap();
+    assert_eq!(
+        program.memory.read(0x10010, 6).unwrap(),
+        [0x55, 0x66, 0x77, 0x88, 0xab, 0xcd]
+    );
+    assert_eq!(program.memory.read(0x10018, 5).unwrap(), [0; 5]);
+    assert!(program.memory.read(0x10004, 1).is_err());
+}
+
+#[test]
+fn pe_metadata_commands_distinguish_absent_and_malformed_directories() {
+    let absent = Fixture::new(include_bytes!("parity/fixtures/sample.pe"));
+    for command in ["load-config", "certificates"] {
+        let result = absent.run(&[command, "{file}"]);
+        ok(&result);
+        assert!(result.stdout.is_empty());
+    }
+
+    let config = Fixture::new(include_bytes!("parity/fixtures/config64.pe"));
+    let fields = config.run(&["load-config", "{file}"]);
+    ok(&fields);
+    assert!(out(&fields).contains("security_cookie=0x140001100\n"));
+
+    let mut bytes = *include_bytes!("parity/fixtures/certificates.pe");
+    let certs = Fixture::new(&bytes).run(&["certificates", "{file}"]);
+    ok(&certs);
+    assert_eq!(
+        out(&certs),
+        concat!(
+            "offset=0x400 length=11 revision=0x100 type=0x1\n",
+            "offset=0x410 length=16 revision=0x200 type=0x2\n"
+        )
+    );
+    bytes[0x410..0x414].fill(0);
+    let malformed = Fixture::new(&bytes).run(&["certificates", "{file}"]);
+    assert!(!malformed.status.success());
+    assert!(malformed.stdout.is_empty());
+
+    let mut bytes = *include_bytes!("parity/fixtures/config32.pe");
+    bytes[0x240..0x244].fill(0xff);
+    let malformed = Fixture::new(&bytes).run(&["load-config", "{file}"]);
+    assert!(!malformed.status.success());
+    assert!(malformed.stdout.is_empty());
+}
+
+#[test]
+fn recovered_sections_report_clipping_and_keep_the_prefix_readable() {
+    let short = Fixture::new(include_bytes!("parity/fixtures/short.pe"));
+    let info = short.run(&["info", "{file}"]);
+    ok(&info);
+    assert!(out(&info).contains("warning: clipped section 0 at end of file"));
+    let read = short.run(&["read", "{file}", "0x401000", "8"]);
+    ok(&read);
+    assert!(out(&read).ends_with("90 c3 de ad 00 00 00 00\n"));
+}

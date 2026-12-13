@@ -145,11 +145,13 @@ See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 The opt-in [Ghidra comparison corpus](tests/parity/README.md) compares selected
 bytes and metadata for raw, ELF, PE, and Mach-O fixtures. Its ELF objects
-exercise AVR code and data spaces and MSP430 placement. Its universal Mach-O
-fixture exercises x86-64 and ARM64 slices, and its pinned PE fixtures compare
+exercise AVR and dsPIC30F code and data spaces, MSP430 placement, and
+big-endian PowerPC alignment and permissions. Universal Mach-O containers
+cover x86-64 and ARM64 slices with 32-bit and 64-bit offsets. PE fixtures compare
 named export RVAs, bound and delay import metadata, TLS directory fields,
 callback addresses, debug records, HIGHLOW relocations, resource paths and data entries,
-and AMD64 runtime functions. Two additional
+AMD64 runtime functions, load configuration fields, certificate records and
+recovery of truncated and oversized sections. Two additional
 x86-64 programs compare lifting, control flow and constant returns.
 Run `cargo build --offline && python3 tests/parity/run.py --headless /path/to/analyzeHeadless`.
 The local comparison uses Ghidra 12.1.2 DEV. The 12.3 DEV source baseline
@@ -166,9 +168,9 @@ remains unverified by this corpus.
 | Projects, UI, and extensibility | `Framework/DB`, `Project`, `Docking`, and feature modules | Verify project persistence and migrations, repeatable headless analysis, interactive code navigation, and extension and scripting interfaces. Track each mirrored module until it has a parity test. |
 
 The headless import foundation is implemented. Loader parity is in progress.
-Remaining work includes other PE directory payloads, PE recovery behavior,
-more architecture-specific ELF object placement, and expanding the comparison
-corpus to additional metadata and formats.
+Open loader work includes CLR metadata, nested load configuration tables,
+recovery of partially missing section tables, and relocation effects.
+The comparison corpus covers selected cases for each supported file format.
 The x86-64 subset, constant propagation, single-function snapshots and terminal
 navigation are initial implementations. A SLEIGH engine, broader language
 coverage, automatic function discovery, general decompilation, multi-program

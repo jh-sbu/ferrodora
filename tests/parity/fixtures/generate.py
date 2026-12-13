@@ -189,3 +189,12 @@ for index, (name, kind, flags, offset, size, alignment) in enumerate([
     struct.pack_into('<10I', pic, 0x80 + index * 40, names.index(name), kind,
                      flags, 0, offset, size, 0, 0, alignment, 0)
 (P / 'pic30.o').write_bytes(pic)
+
+# Swap slice order to exercise fat_arch_64 independently of the fat32 case.
+wide_fat = bytearray(0x2000 + len(x86))
+struct.pack_into('>II', wide_fat, 0, 0xcafebabf, 2)
+struct.pack_into('>IIQQII', wide_fat, 8, 0x100000c, 0, 0x1000, len(arm), 12, 0)
+struct.pack_into('>IIQQII', wide_fat, 40, 0x1000007, 3, 0x2000, len(x86), 12, 0)
+wide_fat[0x1000:0x1000 + len(arm)] = arm
+wide_fat[0x2000:] = x86
+(P / 'sample.fat64').write_bytes(wide_fat)

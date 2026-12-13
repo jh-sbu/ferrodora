@@ -10,6 +10,10 @@ CHECKS = {
     'Ghidra/Features/Base': 'ExportFacts.java (loaders), FlowFacts.java (function analysis)',
     'Ghidra/Framework/SoftwareModeling': 'ExportFacts.java (memory), FlowFacts.java (p-code)',
     'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns)',
+    'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement)',
+    'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding)',
+    'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement)',
+    'Ghidra/Processors/PowerPC': 'ppc.o (big-endian ELF section placement)',
     'Ghidra/Processors/x86': 'FlowFacts.java (long-mode subset)',
 }
 LIFTING = {'x86:LE:64:default': 'flow.elf, width.elf'}

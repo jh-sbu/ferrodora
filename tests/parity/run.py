@@ -11,6 +11,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'sample.fat64': '6d85665d894ac05848ca407168e38ef21502ee7d41be6dd538282ee4a2eb1cda',
+    'ppc.o': 'fa7727908765d33c024b2f21a5bd2ca9e0fc275fa4b9df9b8eddfd9c16284ec0',
     'pic30.o': '5be70f91be3a4bffa52edeb7739d962d0b63d589933b38d2ec5e25f428a8c534',
     'oversized.pe': '04d08eb936c4aaa5c889bce6cc5a905c3a70db676b5a1e95307196d734d57c43',
     'short.pe': 'dd3ba460b9236f8b6de922b6c1fa320910035b84a11f4e3319f56dac4c2a4e6f',
@@ -33,7 +35,54 @@ HASHES = {
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
 ANALYSIS = ('flow', 'width')
-CASES = {'pic30': [], 'short': [(0x401000, 8)], 'oversized': [(0x401000, 8)], 'certificates': [], 'config32': [], 'config64': [], 'tables': [], **dict.fromkeys(ANALYSIS, ()), 'metadata': [], 'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
+OBJECT_SPACES = {
+    'ppc': ('ram', None),
+    'pic30': ('rom', 'ram'),
+    'avr': ('code', 'mem'),
+    'msp430': ('RAM', None),
+}
+PE_CASES = ('short', 'oversized', 'certificates', 'config32', 'config64',
+            'exports', 'imports', 'tls', 'metadata', 'tables')
+CASES = {
+    **dict.fromkeys(OBJECT_SPACES, ()),
+    **dict.fromkeys(PE_CASES, ()),
+    **dict.fromkeys(ANALYSIS, ()),
+    'short': [(0x401000, 8)],
+    'oversized': [(0x401000, 8)],
+    'raw': [(0x1000, 6)],
+    'elf': [(0x400000, 2), (0x401000, 4)],
+    'pe': [(0x401000, 4)],
+    'macho': [(0x2000, 4)],
+    'fat0': [(0x2000, 4)],
+    'fat1': [(0x3000, 4)],
+    'fat64-0': [(0x3000, 4)],
+    'fat64-1': [(0x2000, 4)],
+}
+
+
+def fixture_for(kind):
+    if kind in OBJECT_SPACES:
+        return kind + '.o'
+    if kind in PE_CASES:
+        return kind + '.pe'
+    if kind in ANALYSIS:
+        return kind + '.elf'
+    if kind.startswith('fat'):
+        return 'sample.fat64' if kind.startswith('fat64-') else 'sample.fat'
+    return 'sample.' + kind
+
+
+def parse_facts(lines):
+    result = {}
+    for line in lines:
+        key, value = line.split('=', 1)
+        if not key or key in result:
+            raise ValueError('empty or duplicate fact key: ' + key)
+        result[key] = value
+    if not result:
+        raise ValueError('no facts exported')
+    return result
+
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
@@ -61,23 +110,20 @@ def main():
         for kind, addresses in CASES.items():
             if args.case and kind not in args.case:
                 continue
-            fixture_name = kind + '.o' if kind in ('avr', 'msp430', 'pic30') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind
-            if kind in ('short', 'oversized', 'certificates', 'config32', 'config64', 'exports', 'imports', 'tls', 'metadata', 'tables'):
-                fixture_name = kind + '.pe'
-            if kind in ANALYSIS:
-                fixture_name = kind + '.elf'
-            fixture = HERE / 'fixtures' / fixture_name
+            fixture = HERE / 'fixtures' / fixture_for(kind)
             imported = fixture
             if kind.startswith('fat'):
-                # Parse the fat32 table independently of Ferrodora and let Ghidra
+                # Parse the universal table independently of Ferrodora and let Ghidra
                 # import each extracted thin image as a separate program.
                 data = fixture.read_bytes()
                 magic, count = struct.unpack_from('>II', data)
                 index = int(kind[-1])
-                if magic != 0xcafebabe or count != 2:
+                wide = kind.startswith('fat64-')
+                if magic != (0xcafebabf if wide else 0xcafebabe) or count != 2:
                     raise ValueError('unexpected universal Mach-O table')
-                cpu, subtype, offset, size, align = struct.unpack_from('>IIIII', data, 8 + 20 * index)
-                if offset % (1 << align) or offset + size > len(data):
+                record = struct.Struct('>IIQQI4x' if wide else '>IIIII')
+                cpu, subtype, offset, size, align = record.unpack_from(data, 8 + record.size * index)
+                if align >= 64 or offset % (1 << align) or offset + size > len(data):
                     raise ValueError('invalid universal Mach-O slice')
                 imported = tmp / (kind + '.macho')
                 imported.write_bytes(data[offset:offset + size])
@@ -94,18 +140,17 @@ def main():
             if kind == 'avr':
                 command.extend(['-processor', 'avr8:LE:16:default', '-loader-imagebase', '8000', '-loader-dataImageBase', '100'])
             log = run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
-            if not output.is_file():
+            lines = output.read_text().splitlines() if output.is_file() else []
+            if not lines or lines[-1] != 'END':
                 raise RuntimeError('Ghidra did not export facts:\n' + log)
-            ghidra = dict(line.split('=', 1) for line in output.read_text().splitlines())
+            ghidra = parse_facts(lines[:-1])
             ferro = {}
             if kind in ANALYSIS:
                 command = [args.ferrodora, 'analyze', fixture, '0x401000']
                 facts = run(command, stdout=subprocess.PIPE).stdout
                 if facts != run(command, stdout=subprocess.PIPE).stdout:
                     raise ValueError('analysis changed between runs')
-                ferro = dict(line.split('=', 1) for line in facts.splitlines())
-                if len(ferro) != len(facts.splitlines()) or len(ghidra) != len(output.read_text().splitlines()):
-                    raise ValueError('duplicate analysis facts')
+                ferro = parse_facts(facts.splitlines())
             for address, length in addresses:
                 opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
                 result = run([args.ferrodora, 'read', *opts, fixture, hex(address), str(length)], stdout=subprocess.PIPE).stdout
@@ -118,10 +163,10 @@ def main():
                     raise ValueError('expected one mapped __TEXT block')
                 start, end, permissions = matches[0]
                 ferro['block'] = '%x:%x:%s' % (int(start, 16), int(end, 16), permissions)
-            if kind in ('avr', 'msp430', 'pic30'):
+            if kind in OBJECT_SPACES:
                 info = run([args.ferrodora, 'info', fixture], stdout=subprocess.PIPE).stdout
                 import re
-                code, data = {'avr': ('code', 'mem'), 'pic30': ('rom', 'ram'), 'msp430': ('RAM', None)}[kind]
+                code, data = OBJECT_SPACES[kind]
                 for name in ('.text', '.text.second', '.data', '.bss'):
                     matches = [line for line in info.splitlines() if re.search(r'\s' + re.escape(name) + r'\s', line) and 'offset=' in line and '–' in line]
                     if len(matches) != 1:
@@ -133,6 +178,7 @@ def main():
                     else:
                         actual_space, address = (data if parts[0] == '1' else 'space:' + parts[0]), int(parts[1], 16)
                     ferro['block:' + name] = '%s:%x' % (actual_space, address)
+                    ferro['permissions:' + name] = matches[0].split()[1]
                     ferro['size:' + name] = '%x' % (int(end, 16) - address + 1)
                     if name == '.bss':
                         continue
@@ -148,7 +194,7 @@ def main():
                         ferro['%s:%d' % (command, index)] = line
             if kind in ('config32', 'config64'):
                 lines = run([args.ferrodora, 'load-config', fixture], stdout=subprocess.PIPE).stdout.splitlines()
-                fields = dict(line.split('=', 1) for line in lines)
+                fields = parse_facts(lines)
                 for name in ('size', 'critical_section_default_timeout', 'se_handler_table',
                              'se_handler_count', 'guard_cf_function_count', 'guard_cf_function_table'):
                     ferro[name] = fields[name]

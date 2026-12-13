@@ -55,6 +55,7 @@ public class FlowFacts extends GhidraScript {
             } finally {
                 decompiler.dispose();
             }
+            out.println("END");
         }
     }
 }
