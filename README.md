@@ -155,6 +155,8 @@ cargo run -- lift --raw-x86-16-real 0x10000 image.bin 0x10000
 cargo run -- lift --raw-aarch64 0x1000 arm64.bin 0x1000
 cargo run -- lift --raw-arm32 0x1000 arm.bin 0x1000
 cargo run -- lift --raw-thumb 0x1000 thumb.bin 0x1000
+cargo run -- lift --raw-arm-v8-be 0x1000 armbe.bin 0x1000
+cargo run -- lift --raw-arm-v8m-le 0x1000 arm8m.bin 0x1000
 cargo run -- lift --raw-riscv32 0x1000 rv32.bin 0x1000
 cargo run -- lift --raw-riscv64 0x1000 rv64.bin 0x1000
 cargo run -- lift --raw-mips32-be 0x1000 mips.bin 0x1000
@@ -205,8 +207,7 @@ matched Ghidra on these samples.
 | --- | --- | ---: |
 | x86 | `x86:LE:64:default`, `x86:LE:64:compat32`, `x86:LE:32:default`, `x86:LE:32:System Management Mode`, `x86:LE:16:Protected Mode`, `x86:LE:16:Real Mode` | 492,301 |
 | AArch64 | `AARCH64:LE:64:v8A` | 91,406 |
-| ARM32 | `ARM:LE:32:v8` | 65,568 |
-| Thumb | `ARM:LE:32:v8T` | 131,108 |
+| ARM | All 22 `ARM:*` variants (v4–v8, T/Thumb, Cortex, v8-m, LE/BE/LEBE) | 1,835,698 |
 | RISC-V | `RISCV:LE:32:default`, `RISCV:LE:64:default` | 139,302 |
 | MIPS32 | `MIPS:BE:32:default`, `MIPS:LE:32:default` | 131,110 |
 | MIPS64 | `MIPS:BE:64:default`, `MIPS:LE:64:default` | 131,122 |
@@ -284,8 +285,8 @@ The headless import foundation and the planned loader checks are implemented
 for the pinned corpus. Loader coverage is scoped to the formats, architectures
 and relocation types described above. Processor lifting comparisons cover
 all six x86 modes (16-bit Real/Protected, 32-bit default/SMM, 64-bit default/compat32),
-little-endian AArch64 v8A, little-endian ARM v8 in ARM and
-Thumb modes, little-endian RISC-V, big-endian PowerPC and both MIPS byte
+all 22 ARM variants (v4 through v8, Thumb, Cortex, v8-m, and LE/BE/LEBE byte orders),
+little-endian AArch64 v8A, little-endian RISC-V, big-endian PowerPC and both MIPS byte
 orders at 32 and 64 bits. Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are

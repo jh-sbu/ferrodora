@@ -12,15 +12,65 @@ import zlib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-ARM_SLA = 'ARM/data/languages/ARM8_le.sla'
-ARM_SHA = '8b30b79d2b5029083d3923905879c5a7b155768cdeb2c6c31a39908ad5e86f9d'
+ARM8_LE_SLA = 'ARM/data/languages/ARM8_le.sla'
+ARM8_LE_SHA = '8b30b79d2b5029083d3923905879c5a7b155768cdeb2c6c31a39908ad5e86f9d'
+ARM8_BE_SLA = 'ARM/data/languages/ARM8_be.sla'
+ARM8_BE_SHA = '0aeaad7eb079dca9fe3538bad75663cba62bd078a9ac44d2e240fbf541424fff'
+ARM8M_LE_SLA = 'ARM/data/languages/ARM8m_le.sla'
+ARM8M_LE_SHA = 'd780c2fc8414567b568b475686ea39e6171a3c72c8b25c082b2cca1964d3d155'
+ARM8M_BE_SLA = 'ARM/data/languages/ARM8m_be.sla'
+ARM8M_BE_SHA = 'e2f07f9f80f2ed414bbcc6d94d42b5f3b5e7458e579edc1c63f820f1772e3e4f'
+ARM7_LE_SLA = 'ARM/data/languages/ARM7_le.sla'
+ARM7_LE_SHA = '551e1ed52b523b31c03b2ca7265f2cf55edb5bef03164bc6822b3f4686763b8f'
+ARM7_BE_SLA = 'ARM/data/languages/ARM7_be.sla'
+ARM7_BE_SHA = 'ad035760cb9ec6d6d40a501f1f2b1e0b4e9822718d7648fcf03c49300da6d3db'
+ARM6_LE_SLA = 'ARM/data/languages/ARM6_le.sla'
+ARM6_LE_SHA = '89c2b688d876bdffadf85d795a361dc8609c63795608185ed25e7fe039e8012e'
+ARM6_BE_SLA = 'ARM/data/languages/ARM6_be.sla'
+ARM6_BE_SHA = '5426bb4a33def1a674416f8c827b6f7e479517fb568ad9f482f6ed6f28b14a43'
+ARM5T_LE_SLA = 'ARM/data/languages/ARM5t_le.sla'
+ARM5T_LE_SHA = '6308ea007b09049e920ebbc403cec5038179068f82500d388abdb43243b5a347'
+ARM5T_BE_SLA = 'ARM/data/languages/ARM5t_be.sla'
+ARM5T_BE_SHA = 'c9bb8e7945c488664db96f17c1b903d3268cb7c35919cc163118f5a43dbb96a5'
+ARM5_LE_SLA = 'ARM/data/languages/ARM5_le.sla'
+ARM5_LE_SHA = '4256b7e688a03f8aeb909693959688109988044893298c8073d8e93f33fb21bf'
+ARM5_BE_SLA = 'ARM/data/languages/ARM5_be.sla'
+ARM5_BE_SHA = 'e216577e115eef20d85891dfcb7effc6b6f3d1996246f30ce5b34221a6256628'
+ARM4T_LE_SLA = 'ARM/data/languages/ARM4t_le.sla'
+ARM4T_LE_SHA = '5c70dc35402f4b750166fc3978a40aca3873c7cdbcc12b53eada21be00c4c56e'
+ARM4T_BE_SLA = 'ARM/data/languages/ARM4t_be.sla'
+ARM4T_BE_SHA = '2fc02666292442fd1ed767f598131e03ce13c11884ed7627778169bc57007314'
+ARM4_LE_SLA = 'ARM/data/languages/ARM4_le.sla'
+ARM4_LE_SHA = '0f65d40102d4ccf39f5983946477a21d61e67b382f1e62b2e335760e1ef4efc3'
+ARM4_BE_SLA = 'ARM/data/languages/ARM4_be.sla'
+ARM4_BE_SHA = 'c23ab9926e3fcc151dcc86c9f0a1cd7a46d7a46488e10a25a52a8b02755d99c0'
 X86_64_SLA = 'x86/data/languages/x86-64.sla'
 X86_64_SHA = '302318e581190f1d5d01c0d10a68e790cbfc2c8429b3127bd3804a19438233cc'
 X86_SLA = 'x86/data/languages/x86.sla'
 X86_SHA = '48c45845c7246d7396d7b8b3d0652ff8fc91d21da7a43dd60fc47c72b143c13f'
 LANGUAGES = {
-    'arm32': ('ARM:LE:32:v8', ARM_SLA, 'arm32', ARM_SHA),
-    'thumb': ('ARM:LE:32:v8T', ARM_SLA, 'thumb', ARM_SHA),
+    'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
+    'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
+    'arm-v8-be': ('ARM:BE:32:v8', ARM8_BE_SLA, 'arm-v8-be', ARM8_BE_SHA),
+    'arm-v8t-be': ('ARM:BE:32:v8T', ARM8_BE_SLA, 'arm-v8t-be', ARM8_BE_SHA),
+    'arm-v8-lebe': ('ARM:LEBE:32:v8LEInstruction', ARM8_LE_SLA, 'arm-v8-lebe', ARM8_LE_SHA),
+    'arm-v8m-le': ('ARM:LE:32:v8-m', ARM8M_LE_SLA, 'arm-v8m-le', ARM8M_LE_SHA),
+    'arm-v8m-be': ('ARM:BE:32:v8-m', ARM8M_BE_SLA, 'arm-v8m-be', ARM8M_BE_SHA),
+    'arm-v7-le': ('ARM:LE:32:v7', ARM7_LE_SLA, 'arm-v7-le', ARM7_LE_SHA),
+    'arm-v7-be': ('ARM:BE:32:v7', ARM7_BE_SLA, 'arm-v7-be', ARM7_BE_SHA),
+    'arm-v7-lebe': ('ARM:LEBE:32:v7LEInstruction', ARM7_LE_SLA, 'arm-v7-lebe', ARM7_LE_SHA),
+    'arm-cortex-le': ('ARM:LE:32:Cortex', ARM7_LE_SLA, 'arm-cortex-le', ARM7_LE_SHA),
+    'arm-cortex-be': ('ARM:BE:32:Cortex', ARM7_BE_SLA, 'arm-cortex-be', ARM7_BE_SHA),
+    'arm-v6-le': ('ARM:LE:32:v6', ARM6_LE_SLA, 'arm-v6-le', ARM6_LE_SHA),
+    'arm-v6-be': ('ARM:BE:32:v6', ARM6_BE_SLA, 'arm-v6-be', ARM6_BE_SHA),
+    'arm-v5t-le': ('ARM:LE:32:v5t', ARM5T_LE_SLA, 'arm-v5t-le', ARM5T_LE_SHA),
+    'arm-v5t-be': ('ARM:BE:32:v5t', ARM5T_BE_SLA, 'arm-v5t-be', ARM5T_BE_SHA),
+    'arm-v5-le': ('ARM:LE:32:v5', ARM5_LE_SLA, 'arm-v5-le', ARM5_LE_SHA),
+    'arm-v5-be': ('ARM:BE:32:v5', ARM5_BE_SLA, 'arm-v5-be', ARM5_BE_SHA),
+    'arm-v4t-le': ('ARM:LE:32:v4t', ARM4T_LE_SLA, 'arm-v4t-le', ARM4T_LE_SHA),
+    'arm-v4t-be': ('ARM:BE:32:v4t', ARM4T_BE_SLA, 'arm-v4t-be', ARM4T_BE_SHA),
+    'arm-v4-le': ('ARM:LE:32:v4', ARM4_LE_SLA, 'arm-v4-le', ARM4_LE_SHA),
+    'arm-v4-be': ('ARM:BE:32:v4', ARM4_BE_SLA, 'arm-v4-be', ARM4_BE_SHA),
     'x86-64': ('x86:LE:64:default', X86_64_SLA, 'lift', X86_64_SHA),
     'x86-64-compat32': ('x86:LE:64:compat32', X86_64_SLA, 'x86-64-compat32', X86_64_SHA),
     'x86-32': ('x86:LE:32:default', X86_SLA, 'x86-32', X86_SHA),
@@ -97,22 +147,53 @@ def batches(arch, root):
                   'a0f6c850e32313e23b5c3bca78f60dc4001a514eafc9e03a9b3246668171b55d')
         yield 'encodings', digest, mips_words('big' if big else 'little')
         return
-    if arch in ('arm32', 'thumb'):
+    if arch in ('arm32', 'thumb') or arch.startswith('arm-'):
         examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
-        arm = arch == 'arm32'
-        digest = ('9b457a5877bad75dc09d64359c6a1d99fcd94de2705e20033cbe99156e6c6a5a' if arm else
-                  '6d7cdd9bbd0fbedecb9ead57579f01297509b3140976b8b0dc102ed22dce1072')
+        digest = {
+            'arm32': '9b457a5877bad75dc09d64359c6a1d99fcd94de2705e20033cbe99156e6c6a5a',
+            'thumb': '6d7cdd9bbd0fbedecb9ead57579f01297509b3140976b8b0dc102ed22dce1072',
+            'arm-v8-be': 'e0ca3cab79dbc769bc64766efcce56b193b4ff352312d90a25339b856b49e31d',
+            'arm-v8t-be': 'f1bc842a9448c16ccc9df220ceacc4d9e9330e1e28253d0126c74536f9abd2d5',
+            'arm-v8-lebe': '9b457a5877bad75dc09d64359c6a1d99fcd94de2705e20033cbe99156e6c6a5a',
+            'arm-v8m-le': 'e0ecc445b19e1192282a77b23facec134aeff15db90c18e351224a503b57c079',
+            'arm-v8m-be': 'ce38c251a99b4df84800fc392a402099ac58fc86ba14131b3aea7b31ec51b4c8',
+            'arm-v7-le': '9b457a5877bad75dc09d64359c6a1d99fcd94de2705e20033cbe99156e6c6a5a',
+            'arm-v7-be': 'e0ca3cab79dbc769bc64766efcce56b193b4ff352312d90a25339b856b49e31d',
+            'arm-v7-lebe': '9b457a5877bad75dc09d64359c6a1d99fcd94de2705e20033cbe99156e6c6a5a',
+            'arm-cortex-le': '6d7cdd9bbd0fbedecb9ead57579f01297509b3140976b8b0dc102ed22dce1072',
+            'arm-cortex-be': 'f1bc842a9448c16ccc9df220ceacc4d9e9330e1e28253d0126c74536f9abd2d5',
+            'arm-v6-le': 'e72c8ef3e449fcf7f8000fbe552656408729c4b9d354ef1d24b93d298f190ae4',
+            'arm-v6-be': '862d7aaa0dd74081bf2a9657b8a4926e227233fa0d138726a9a4d5e6c0af9940',
+            'arm-v5t-le': '4068889c8dcaa73e05a4682a50242076742b311f6e7be6cbffcfff29ecffd4d1',
+            'arm-v5t-be': '25fd1f3fc5b2220e74c7911d4dd3d4cbe9be3356016d09f6e0d01117b98d429a',
+            'arm-v5-le': '9a7de759926475edbe02b0dd564f2c7479763aa3cadd32be916f67d47e81b65a',
+            'arm-v5-be': '252a34e47d4f002910693ed8f6e0577eb9d6dfcb6c439da6121b59560339609f',
+            'arm-v4t-le': 'aee657d68bff438a9f8c0923ffbcf216a6e563d4607d68a40fa0e7c0b79a2c9d',
+            'arm-v4t-be': '221eb0b391ae0bea7eb3cf6973c96bc39d2e56930c1defc4bf1e217e9670c3fb',
+            'arm-v4-le': 'ff7762a1ca5ff6e90294aac1769a5efb8bd4396808c97d51136b21a87afed328',
+            'arm-v4-be': '4a05fd7a25f863dc6546c640889eb8e1fd91fd6a8a76df3df6e5a45270c54238',
+        }[arch]
         yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        big = arch.endswith('-be')
+        thumb = arch in ('thumb', 'arm-v8t-be', 'arm-cortex-le', 'arm-cortex-be', 'arm-v8m-le', 'arm-v8m-be')
+        order = 'big' if big else 'little'
         rng = random.Random(320)
-        if arm:
-            yield 'encodings', '2dd0d1a65062339d0cd1ee77cff395043945bbfb919053daa1fe7b51669af25d', (
-                (i << 16 | rng.randrange(65536)).to_bytes(4, 'little') + bytes(12) for i in range(65536))
+        if not thumb:
+            digest = ('1f331c2fcd18b86d6c8c77d6c889ae356908ecc1078850a3ac9c55d821125ed4' if big else
+                      '2dd0d1a65062339d0cd1ee77cff395043945bbfb919053daa1fe7b51669af25d')
+            yield 'encodings', digest, (
+                (i << 16 | rng.randrange(65536)).to_bytes(4, order) + bytes(12) for i in range(65536))
         else:
-            yield 'halfwords', 'cf8285615b37f19435d5152da2ffe8d1b519c5bbf4da36516c5f83aa70d8863e', (
-                (rng.randrange(65536) << 16 | i).to_bytes(4, 'little') + bytes(12) for i in range(65536))
+            digest = ('1f331c2fcd18b86d6c8c77d6c889ae356908ecc1078850a3ac9c55d821125ed4' if big else
+                      'cf8285615b37f19435d5152da2ffe8d1b519c5bbf4da36516c5f83aa70d8863e')
+            yield 'halfwords', digest, (
+                i.to_bytes(2, order) + rng.randrange(65536).to_bytes(2, order) + bytes(12)
+                for i in range(65536))
             rng = random.Random(321)
-            yield 'wide', '46005271322b96da0b3244e8960da7e74fd6c908dcc1da9b01b784de7da30a97', (
-                (i << 16 | rng.randrange(0xe800, 65536)).to_bytes(4, 'little') + bytes(12)
+            digest = ('99f223e271f2891ac39e1c90a8546ca8a0ef59cfae2f1cc387afa8efbac9f37c' if big else
+                      '46005271322b96da0b3244e8960da7e74fd6c908dcc1da9b01b784de7da30a97')
+            yield 'wide', digest, (
+                rng.randrange(0xe800, 65536).to_bytes(2, order) + i.to_bytes(2, order) + bytes(12)
                 for i in range(65536))
         return
     if arch == 'aarch64':
@@ -180,6 +261,26 @@ def compare(headless, arch):
     sla = (headless.parent.parent / 'Ghidra/Processors' / path).read_bytes()
     table = {
         'thumb': 'arm32',
+        'arm-v8-be': 'arm8_be',
+        'arm-v8t-be': 'arm8_be',
+        'arm-v8-lebe': 'arm32',
+        'arm-v8m-le': 'arm8m_le',
+        'arm-v8m-be': 'arm8m_be',
+        'arm-v7-le': 'arm7_le',
+        'arm-v7-be': 'arm7_be',
+        'arm-v7-lebe': 'arm7_le',
+        'arm-cortex-le': 'arm7_le',
+        'arm-cortex-be': 'arm7_be',
+        'arm-v6-le': 'arm6_le',
+        'arm-v6-be': 'arm6_be',
+        'arm-v5t-le': 'arm5t_le',
+        'arm-v5t-be': 'arm5t_be',
+        'arm-v5-le': 'arm5_le',
+        'arm-v5-be': 'arm5_be',
+        'arm-v4t-le': 'arm4t_le',
+        'arm-v4t-be': 'arm4t_be',
+        'arm-v4-le': 'arm4_le',
+        'arm-v4-be': 'arm4_be',
         'x86-64-compat32': 'x86-64',
         'x86-32': 'x86',
         'x86-32-smm': 'x86',

@@ -63,6 +63,26 @@ pub enum Architecture {
     AArch64,
     Arm32,
     Thumb,
+    ArmV8Be,
+    ArmV8BeThumb,
+    ArmV8LeBe,
+    ArmV8mLe,
+    ArmV8mBe,
+    ArmV7Le,
+    ArmV7Be,
+    ArmV7LeBe,
+    ArmCortexLe,
+    ArmCortexBe,
+    ArmV6Le,
+    ArmV6Be,
+    ArmV5tLe,
+    ArmV5tBe,
+    ArmV5Le,
+    ArmV5Be,
+    ArmV4tLe,
+    ArmV4tBe,
+    ArmV4Le,
+    ArmV4Be,
     PowerPC32,
     PowerPC64,
     RiscV32,
@@ -86,18 +106,77 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_arm(self) -> bool {
+        matches!(
+            self,
+            Self::Arm32
+                | Self::Thumb
+                | Self::ArmV8Be
+                | Self::ArmV8BeThumb
+                | Self::ArmV8LeBe
+                | Self::ArmV8mLe
+                | Self::ArmV8mBe
+                | Self::ArmV7Le
+                | Self::ArmV7Be
+                | Self::ArmV7LeBe
+                | Self::ArmCortexLe
+                | Self::ArmCortexBe
+                | Self::ArmV6Le
+                | Self::ArmV6Be
+                | Self::ArmV5tLe
+                | Self::ArmV5tBe
+                | Self::ArmV5Le
+                | Self::ArmV5Be
+                | Self::ArmV4tLe
+                | Self::ArmV4tBe
+                | Self::ArmV4Le
+                | Self::ArmV4Be
+        )
+    }
+
+    pub(crate) fn is_arm_thumb_default(self) -> bool {
+        matches!(
+            self,
+            Self::Thumb
+                | Self::ArmV8BeThumb
+                | Self::ArmV8mLe
+                | Self::ArmV8mBe
+                | Self::ArmCortexLe
+                | Self::ArmCortexBe
+        )
+    }
+
+    pub(crate) fn arm_with_tmode(self, thumb: bool) -> Self {
+        match self {
+            Self::Arm32 | Self::Thumb => {
+                if thumb {
+                    Self::Thumb
+                } else {
+                    Self::Arm32
+                }
+            }
+            Self::ArmV8Be | Self::ArmV8BeThumb => {
+                if thumb {
+                    Self::ArmV8BeThumb
+                } else {
+                    Self::ArmV8Be
+                }
+            }
+            other => other,
+        }
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
             | Self::X86_16Real
-            | Self::Arm32
-            | Self::Thumb
             | Self::PowerPC32
             | Self::RiscV32
             | Self::Mips32Be
             | Self::Mips32Le => 4,
+            a if a.is_arm() => 4,
             _ => 8,
         }
     }
@@ -137,8 +216,8 @@ impl LiftContext {
             Architecture::X86_32Smm | Architecture::X86_16Protected => 0x0010_0000_0000_0000,
             // x86-16-real.pspec sets addrsize=0, opsize=0, protectedMode=0.
             Architecture::X86_16Real => 0,
-            // ARMtTHUMB.pspec sets TMode, the top context bit.
-            Architecture::Thumb => 1 << 63,
+            // ARMtTHUMB.pspec and ARMCortex.pspec set TMode, the top context bit.
+            a if a.is_arm_thumb_default() => 1 << 63,
             // RV32.pspec and RV64.pspec set MXL in context bits 4..5.
             Architecture::RiscV32 => 1 << 58,
             Architecture::RiscV64 => 2 << 58,
@@ -169,7 +248,10 @@ fn arm_elf_mode(
     elf: &crate::elf::Elf<'_>,
     pc: u64,
 ) -> Result<Architecture, Box<dyn Error>> {
-    use Architecture::{Arm32, Thumb};
+    let (arm_arch, thumb_arch) = match elf.header.endian {
+        Endian::Little => (Architecture::Arm32, Architecture::Thumb),
+        Endian::Big => (Architecture::ArmV8Be, Architecture::ArmV8BeThumb),
+    };
     let block = program
         .memory
         .blocks()
@@ -206,7 +288,11 @@ fn arm_elf_mode(
             if sym.symbol_type == 2 {
                 let start = sym.value & !1;
                 if address == start || address.checked_sub(start).is_some_and(|d| d < sym.size) {
-                    function = Some(if sym.value & 1 != 0 { Thumb } else { Arm32 });
+                    function = Some(if sym.value & 1 != 0 {
+                        thumb_arch
+                    } else {
+                        arm_arch
+                    });
                 }
             } else if sym.symbol_type == 0 && sym.binding == 0 && sym.value <= address {
                 let name = sym.name.split(|&b| b == b'.').next().unwrap();
@@ -219,8 +305,8 @@ fn arm_elf_mode(
         }
         match mapping {
             Some((_, b"$d")) => return Err(format!("ARM data mapping at {pc:#x}").into()),
-            Some((_, b"$t")) => return Ok(Thumb),
-            Some(_) => return Ok(Arm32),
+            Some((_, b"$t")) => return Ok(thumb_arch),
+            Some(_) => return Ok(arm_arch),
             None => {
                 if let Some(arch) = function {
                     return Ok(arch);
@@ -229,9 +315,9 @@ fn arm_elf_mode(
         }
     }
     Ok(if elf.header.entry & 1 == 1 {
-        Thumb
+        thumb_arch
     } else {
-        Arm32
+        arm_arch
     })
 }
 
@@ -246,7 +332,9 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             (8, Class::Elf64, Endian::Little) => Some(Mips64Le),
             (20, Class::Elf32, Endian::Big) => Some(PowerPC32),
             (21, Class::Elf64, Endian::Big) => Some(PowerPC64),
-            (40, Class::Elf32, Endian::Little) => return arm_elf_mode(program, e, pc),
+            (40, Class::Elf32, Endian::Little | Endian::Big) => {
+                return arm_elf_mode(program, e, pc);
+            }
             (62, Class::Elf64, Endian::Little) => Some(X86_64),
             (183, Class::Elf64, Endian::Little) => Some(AArch64),
             (243, Class::Elf32, Endian::Little) => Some(RiscV32),
@@ -301,7 +389,8 @@ impl LiftContext {
         let arch = self.arch;
         let alignment = match arch {
             a if a.is_x86() => 1,
-            Architecture::Thumb | Architecture::RiscV32 | Architecture::RiscV64 => 2,
+            a if a.is_arm() && self.bits >> 63 == 1 => 2,
+            Architecture::RiscV32 | Architecture::RiscV64 => 2,
             _ => 4,
         };
         if pc > arch.max_address() || !pc.is_multiple_of(alignment) {
@@ -437,7 +526,28 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         | Architecture::X86_16Protected
         | Architecture::X86_16Real => 0,
         Architecture::AArch64 => 0x4000,
-        Architecture::Arm32 | Architecture::Thumb => 0x20,
+        Architecture::Arm32
+        | Architecture::Thumb
+        | Architecture::ArmV8Be
+        | Architecture::ArmV8BeThumb
+        | Architecture::ArmV8LeBe
+        | Architecture::ArmV8mLe
+        | Architecture::ArmV8mBe
+        | Architecture::ArmV7Le
+        | Architecture::ArmV7Be
+        | Architecture::ArmV7LeBe
+        | Architecture::ArmCortexLe
+        | Architecture::ArmCortexBe
+        | Architecture::ArmV6Le
+        | Architecture::ArmV6Be
+        | Architecture::ArmV5tLe
+        | Architecture::ArmV5tBe
+        | Architecture::ArmV5Le
+        | Architecture::ArmV5Be
+        | Architecture::ArmV4tLe
+        | Architecture::ArmV4tBe
+        | Architecture::ArmV4Le
+        | Architecture::ArmV4Be => 0x20,
         Architecture::PowerPC32 => 0xc,
         Architecture::PowerPC64 => 0x18,
         Architecture::RiscV32 => 0x2028,
@@ -493,7 +603,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
             let set_mode = op.inputs.first().is_some_and(|v| {
                 v.space == CONSTANT
                     && match arch {
-                        Architecture::Arm32 | Architecture::Thumb => v.offset == 0x3e,
+                        a if a.is_arm() => v.offset == 0x3e,
                         Architecture::Mips32Be
                         | Architecture::Mips32Le
                         | Architecture::Mips64Be

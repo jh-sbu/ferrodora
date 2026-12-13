@@ -18,7 +18,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
-  ferrodora lift [--raw BASE | --raw-x86-64-compat32 BASE | --raw-x86-32 BASE | --raw-x86-32-smm BASE | --raw-x86-16-protected BASE | --raw-x86-16-real BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-powerpc32 BASE | --raw-powerpc64 BASE | --raw-riscv32 BASE | --raw-riscv64 BASE | --raw-mips32-be BASE | --raw-mips32-le BASE | --raw-mips64-be BASE | --raw-mips64-le BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
+  ferrodora lift [--raw BASE | --raw-x86-64-compat32 BASE | --raw-x86-32 BASE | --raw-x86-32-smm BASE | --raw-x86-16-protected BASE | --raw-x86-16-real BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-arm-v8-be BASE | --raw-arm-v8t-be BASE | --raw-arm-v8-lebe BASE | --raw-arm-v8m-le BASE | --raw-arm-v8m-be BASE | --raw-arm-v7-le BASE | --raw-arm-v7-be BASE | --raw-arm-v7-lebe BASE | --raw-arm-cortex-le BASE | --raw-arm-cortex-be BASE | --raw-arm-v6-le BASE | --raw-arm-v6-be BASE | --raw-arm-v5t-le BASE | --raw-arm-v5t-be BASE | --raw-arm-v5-le BASE | --raw-arm-v5-be BASE | --raw-arm-v4t-le BASE | --raw-arm-v4t-be BASE | --raw-arm-v4-le BASE | --raw-arm-v4-be BASE | --raw-powerpc32 BASE | --raw-powerpc64 BASE | --raw-riscv32 BASE | --raw-riscv64 BASE | --raw-mips32-be BASE | --raw-mips32-le BASE | --raw-mips64-be BASE | --raw-mips64-le BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
   ferrodora analyze FILE ADDRESS
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -478,6 +478,66 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 }
                 Some("--raw-thumb") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Thumb), rest)
+                }
+                Some("--raw-arm-v8-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV8Be), rest)
+                }
+                Some("--raw-arm-v8t-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV8BeThumb), rest)
+                }
+                Some("--raw-arm-v8-lebe") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV8LeBe), rest)
+                }
+                Some("--raw-arm-v8m-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV8mLe), rest)
+                }
+                Some("--raw-arm-v8m-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV8mBe), rest)
+                }
+                Some("--raw-arm-v7-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV7Le), rest)
+                }
+                Some("--raw-arm-v7-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV7Be), rest)
+                }
+                Some("--raw-arm-v7-lebe") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV7LeBe), rest)
+                }
+                Some("--raw-arm-cortex-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmCortexLe), rest)
+                }
+                Some("--raw-arm-cortex-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmCortexBe), rest)
+                }
+                Some("--raw-arm-v6-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV6Le), rest)
+                }
+                Some("--raw-arm-v6-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV6Be), rest)
+                }
+                Some("--raw-arm-v5t-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV5tLe), rest)
+                }
+                Some("--raw-arm-v5t-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV5tBe), rest)
+                }
+                Some("--raw-arm-v5-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV5Le), rest)
+                }
+                Some("--raw-arm-v5-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV5Be), rest)
+                }
+                Some("--raw-arm-v4t-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV4tLe), rest)
+                }
+                Some("--raw-arm-v4t-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV4tBe), rest)
+                }
+                Some("--raw-arm-v4-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV4Le), rest)
+                }
+                Some("--raw-arm-v4-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ArmV4Be), rest)
                 }
                 Some("--raw-powerpc32") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::PowerPC32), rest)

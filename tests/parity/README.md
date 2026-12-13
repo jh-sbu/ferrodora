@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All seventeen languages run by default. Use `--arch` to select one.
+as above. All thirty-seven languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -136,6 +136,21 @@ root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
 for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86'),
                               ('aarch64', 'AARCH64', 'AARCH64'),
                               ('arm32', 'ARM', 'ARM8_le'),
+                              ('arm8_be', 'ARM', 'ARM8_be'),
+                              ('arm8m_le', 'ARM', 'ARM8m_le'),
+                              ('arm8m_be', 'ARM', 'ARM8m_be'),
+                              ('arm7_le', 'ARM', 'ARM7_le'),
+                              ('arm7_be', 'ARM', 'ARM7_be'),
+                              ('arm6_le', 'ARM', 'ARM6_le'),
+                              ('arm6_be', 'ARM', 'ARM6_be'),
+                              ('arm5t_le', 'ARM', 'ARM5t_le'),
+                              ('arm5t_be', 'ARM', 'ARM5t_be'),
+                              ('arm5_le', 'ARM', 'ARM5_le'),
+                              ('arm5_be', 'ARM', 'ARM5_be'),
+                              ('arm4t_le', 'ARM', 'ARM4t_le'),
+                              ('arm4t_be', 'ARM', 'ARM4t_be'),
+                              ('arm4_le', 'ARM', 'ARM4_le'),
+                              ('arm4_be', 'ARM', 'ARM4_be'),
                               ('riscv32', 'RISCV', 'riscv.ilp32d'),
                               ('riscv64', 'RISCV', 'riscv.lp64d'),
                               ('mips32be', 'MIPS', 'mips32be'),
@@ -223,27 +238,32 @@ encoding space and do not verify CPU execution or alternative contexts.
 
 ### ARM32 and Thumb lifting
 
-The little-endian v8 and v8T languages share `ARM8_le.sla`. Their default
-TMode values are 0 and 1 respectively. The 32 ARM and 36 Thumb examples
-cover arithmetic, predication, memory, register lists, branches, interworking,
-system operations and floating point. The offline test checks the exact facts
-and rejects every truncated example prefix.
+All 22 ARM languages in `ARM.ldefs` are covered across all 16 compiled SLA
+tables (`ARM4`, `ARM4t`, `ARM5`, `ARM5t`, `ARM6`, `ARM7`, `ARM8`, and `ARM8m`
+in both little- and big-endian forms, including `Cortex`, `v8T`, `v8-m`, and
+the mixed-endian `v7LEInstruction` / `v8LEInstruction` variants). Default
+`TMode` is 0 for ARM-mode languages and 1 for `v8T`, `Cortex`, and `v8-m`.
 
-| Language | Inputs | Decoded | Rejected | P-code records |
-| --- | ---: | ---: | ---: | ---: |
-| `ARM:LE:32:v8` | 65,568 | 53,382 | 12,186 | 532,340 |
-| `ARM:LE:32:v8T` | 131,108 | 102,985 | 28,123 | 524,912 |
+Each variant has checked-in `.hex` and `.facts` fixtures (23 to 41 examples per
+variant, covering arithmetic, predication, memory, register lists, branches,
+interworking, system operations, floating point, NEON, and ARMv8-M TrustZone /
+CDE). `cargo test --offline` checks the exact facts and rejects every truncated
+example prefix.
 
-The ARM batch visits every high halfword with a seeded low halfword.
-The first Thumb batch visits every initial halfword with a seeded second
-halfword. The second visits every second halfword with a seeded wide prefix
-from 0xe800 through 0xffff. All slots matched Ghidra 12.3 DEV. These samples
-compare independent instructions in default context and exclude big-endian
-and M-profile languages.
+For each ARM-mode language (16 variants), the generated batch visits every high
+halfword with a seeded low halfword (65,536 words per variant). For each
+Thumb-mode language (6 variants), the first batch visits every initial halfword
+with a seeded second halfword (65,536 inputs) and the second visits every
+second halfword with a seeded wide prefix from 0xe800 through 0xffff (65,536
+inputs). Across all 22 ARM languages, **1,835,698 inputs** matched Ghidra 12.3
+DEV (196,676 for `ARM:LE:32:v8` and `ARM:LE:32:v8T`, plus 1,639,022 across the
+other 20 variants). These samples compare independent instructions in each
+variant's default context.
 
-Separate Rust tests exercise IT blocks, LRset, BLX target and fallthrough
-modes, address wraparound and mixed ARM/data/Thumb ELF mapping symbols.
-Rebuild the mixed object in `fixtures/` with
+Separate Rust tests exercise IT blocks, LRset, LE and BE BLX target and
+fallthrough modes, version-specific instruction availability (`v4` vs `v4t`,
+`v8-m` CDE vs `Cortex`), address wraparound and mixed ARM/data/Thumb ELF
+mapping symbols. Rebuild the mixed object in `fixtures/` with
 `clang -target armv8-none-eabi -c interwork.s -o interwork.o`.
 
 ### Little-endian RISC-V

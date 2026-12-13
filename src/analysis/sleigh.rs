@@ -158,10 +158,10 @@ impl Decoder<'_> {
                         tree: None,
                     });
                 }
-                // ARM8_le commits either to inst_next (IT state, LRset,
+                // ARM commits either to inst_next (IT state, LRset,
                 // ThumbEE) or a direct BLX target. Snapshot at the directive,
                 // before a later context operation can restore TMode.
-                COMMIT if matches!(self.arch, Architecture::Arm32 | Architecture::Thumb) => {
+                COMMIT if self.arch.is_arm() => {
                     let mask = part.get(MASK) << (32 * (1 - part.get(NUMBER)));
                     let dest = if part.symbol(part.get(ID)).kind == END_SYM {
                         &mut self.fallthrough
@@ -169,11 +169,7 @@ impl Decoder<'_> {
                         &mut self.target
                     };
                     dest.bits = (dest.bits & !mask) | (self.context & mask);
-                    dest.arch = if dest.bits >> 63 == 1 {
-                        Architecture::Thumb
-                    } else {
-                        Architecture::Arm32
-                    };
+                    dest.arch = self.arch.arm_with_tmode(dest.bits >> 63 == 1);
                 }
                 CONTEXT_OP => {
                     let shift = 32 * (1 - part.get(WORD)) + part.get(SHIFT);
@@ -615,10 +611,10 @@ pub(super) struct Decoded {
 pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Decoded> {
     let arch = initial.arch;
     let mut successor = LiftContext::new(arch);
-    if matches!(arch, Architecture::Arm32 | Architecture::Thumb) {
+    if arch.is_arm() {
         // Only TMode and TEEMode persist. LRset and condit are noflow
         // fields and must be committed again for each instruction.
-        successor.bits |= initial.bits & (1 << 59);
+        successor.bits = initial.bits & ((1 << 63) | (1 << 59));
     }
     let mut decoder = Decoder {
         bytes,

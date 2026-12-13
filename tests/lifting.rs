@@ -46,16 +46,121 @@ fn compare(arch: Architecture, bytes: &[u8], expected: &str) {
 
 #[test]
 fn ghidra_arm_examples() {
-    examples(
-        Architecture::Arm32,
-        include_str!("parity/fixtures/arm32.hex"),
-        include_str!("parity/fixtures/arm32.facts"),
-    );
-    examples(
-        Architecture::Thumb,
-        include_str!("parity/fixtures/thumb.hex"),
-        include_str!("parity/fixtures/thumb.facts"),
-    );
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Arm32,
+            include_str!("parity/fixtures/arm32.hex"),
+            include_str!("parity/fixtures/arm32.facts"),
+        ),
+        (
+            Thumb,
+            include_str!("parity/fixtures/thumb.hex"),
+            include_str!("parity/fixtures/thumb.facts"),
+        ),
+        (
+            ArmV8Be,
+            include_str!("parity/fixtures/arm-v8-be.hex"),
+            include_str!("parity/fixtures/arm-v8-be.facts"),
+        ),
+        (
+            ArmV8BeThumb,
+            include_str!("parity/fixtures/arm-v8t-be.hex"),
+            include_str!("parity/fixtures/arm-v8t-be.facts"),
+        ),
+        (
+            ArmV8LeBe,
+            include_str!("parity/fixtures/arm-v8-lebe.hex"),
+            include_str!("parity/fixtures/arm-v8-lebe.facts"),
+        ),
+        (
+            ArmV8mLe,
+            include_str!("parity/fixtures/arm-v8m-le.hex"),
+            include_str!("parity/fixtures/arm-v8m-le.facts"),
+        ),
+        (
+            ArmV8mBe,
+            include_str!("parity/fixtures/arm-v8m-be.hex"),
+            include_str!("parity/fixtures/arm-v8m-be.facts"),
+        ),
+        (
+            ArmV7Le,
+            include_str!("parity/fixtures/arm-v7-le.hex"),
+            include_str!("parity/fixtures/arm-v7-le.facts"),
+        ),
+        (
+            ArmV7Be,
+            include_str!("parity/fixtures/arm-v7-be.hex"),
+            include_str!("parity/fixtures/arm-v7-be.facts"),
+        ),
+        (
+            ArmV7LeBe,
+            include_str!("parity/fixtures/arm-v7-lebe.hex"),
+            include_str!("parity/fixtures/arm-v7-lebe.facts"),
+        ),
+        (
+            ArmCortexLe,
+            include_str!("parity/fixtures/arm-cortex-le.hex"),
+            include_str!("parity/fixtures/arm-cortex-le.facts"),
+        ),
+        (
+            ArmCortexBe,
+            include_str!("parity/fixtures/arm-cortex-be.hex"),
+            include_str!("parity/fixtures/arm-cortex-be.facts"),
+        ),
+        (
+            ArmV6Le,
+            include_str!("parity/fixtures/arm-v6-le.hex"),
+            include_str!("parity/fixtures/arm-v6-le.facts"),
+        ),
+        (
+            ArmV6Be,
+            include_str!("parity/fixtures/arm-v6-be.hex"),
+            include_str!("parity/fixtures/arm-v6-be.facts"),
+        ),
+        (
+            ArmV5tLe,
+            include_str!("parity/fixtures/arm-v5t-le.hex"),
+            include_str!("parity/fixtures/arm-v5t-le.facts"),
+        ),
+        (
+            ArmV5tBe,
+            include_str!("parity/fixtures/arm-v5t-be.hex"),
+            include_str!("parity/fixtures/arm-v5t-be.facts"),
+        ),
+        (
+            ArmV5Le,
+            include_str!("parity/fixtures/arm-v5-le.hex"),
+            include_str!("parity/fixtures/arm-v5-le.facts"),
+        ),
+        (
+            ArmV5Be,
+            include_str!("parity/fixtures/arm-v5-be.hex"),
+            include_str!("parity/fixtures/arm-v5-be.facts"),
+        ),
+        (
+            ArmV4tLe,
+            include_str!("parity/fixtures/arm-v4t-le.hex"),
+            include_str!("parity/fixtures/arm-v4t-le.facts"),
+        ),
+        (
+            ArmV4tBe,
+            include_str!("parity/fixtures/arm-v4t-be.hex"),
+            include_str!("parity/fixtures/arm-v4t-be.facts"),
+        ),
+        (
+            ArmV4Le,
+            include_str!("parity/fixtures/arm-v4-le.hex"),
+            include_str!("parity/fixtures/arm-v4-le.facts"),
+        ),
+        (
+            ArmV4Be,
+            include_str!("parity/fixtures/arm-v4-be.hex"),
+            include_str!("parity/fixtures/arm-v4-be.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
 }
 
 #[test]
@@ -396,6 +501,26 @@ fn live_ghidra_comparison() {
         "aarch64" => Architecture::AArch64,
         "arm32" => Architecture::Arm32,
         "thumb" => Architecture::Thumb,
+        "arm-v8-be" => Architecture::ArmV8Be,
+        "arm-v8t-be" => Architecture::ArmV8BeThumb,
+        "arm-v8-lebe" => Architecture::ArmV8LeBe,
+        "arm-v8m-le" => Architecture::ArmV8mLe,
+        "arm-v8m-be" => Architecture::ArmV8mBe,
+        "arm-v7-le" => Architecture::ArmV7Le,
+        "arm-v7-be" => Architecture::ArmV7Be,
+        "arm-v7-lebe" => Architecture::ArmV7LeBe,
+        "arm-cortex-le" => Architecture::ArmCortexLe,
+        "arm-cortex-be" => Architecture::ArmCortexBe,
+        "arm-v6-le" => Architecture::ArmV6Le,
+        "arm-v6-be" => Architecture::ArmV6Be,
+        "arm-v5t-le" => Architecture::ArmV5tLe,
+        "arm-v5t-be" => Architecture::ArmV5tBe,
+        "arm-v5-le" => Architecture::ArmV5Le,
+        "arm-v5-be" => Architecture::ArmV5Be,
+        "arm-v4t-le" => Architecture::ArmV4tLe,
+        "arm-v4t-be" => Architecture::ArmV4tBe,
+        "arm-v4-le" => Architecture::ArmV4Le,
+        "arm-v4-be" => Architecture::ArmV4Be,
         "powerpc32" => Architecture::PowerPC32,
         "powerpc64" => Architecture::PowerPC64,
         "riscv32" => Architecture::RiscV32,
@@ -667,5 +792,57 @@ fn arm_link_register_context_lasts_one_instruction() {
     assert_eq!(
         lift_raw(&p, BASE + 4, Architecture::Arm32).unwrap().flow,
         Flow::Indirect
+    );
+}
+
+#[test]
+fn arm_big_endian_interworking_and_version_differences() {
+    use ferrodora::analysis::LiftContext;
+    for (arch, bytes, dest, offset) in [
+        (
+            Architecture::ArmV8Be,
+            [0xfa, 0, 0, 0],
+            Architecture::ArmV8BeThumb,
+            8,
+        ),
+        (
+            Architecture::ArmV8BeThumb,
+            [0xf0, 0, 0xe8, 0],
+            Architecture::ArmV8Be,
+            4,
+        ),
+    ] {
+        let program = Program::from_raw(&bytes, BASE).unwrap();
+        let ins = lift_raw(&program, BASE, arch).unwrap();
+        assert_eq!(
+            ins.flow,
+            Flow::Call {
+                target: Some(BASE + offset),
+                fallthrough: BASE + 4
+            }
+        );
+        assert_eq!(ins.fallthrough_context, LiftContext::new(arch));
+        assert_eq!(ins.target_context, Some(LiftContext::new(dest)));
+    }
+
+    // bx lr is invalid on non-T ARMv4, valid on ARMv4t.
+    let bx_lr = Program::from_raw(&[0x1e, 0xff, 0x2f, 0xe1], BASE).unwrap();
+    assert!(lift_raw(&bx_lr, BASE, Architecture::ArmV4Le).is_err());
+    assert_eq!(
+        lift_raw(&bx_lr, BASE, Architecture::ArmV4tLe).unwrap().flow,
+        Flow::Return
+    );
+
+    // ARMv8-M CDE cx1 is decoded on v8-m, not on Cortex (v7).
+    let cx1 = Program::from_raw(&[0x00, 0xee, 0x00, 0x00], BASE).unwrap();
+    assert_eq!(
+        lift_raw(&cx1, BASE, Architecture::ArmV8mLe).unwrap().text,
+        "cx1 p0,r0,0x0"
+    );
+    assert_ne!(
+        lift_raw(&cx1, BASE, Architecture::ArmCortexLe)
+            .unwrap()
+            .text,
+        "cx1 p0,r0,0x0"
     );
 }
