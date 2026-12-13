@@ -108,6 +108,11 @@ impl Architecture {
             Self::DsPic33C => include_bytes!("dspic33c.packed"),
             Self::M6502 => include_bytes!("6502.packed"),
             Self::M65C02 => include_bytes!("65c02.packed"),
+            Self::M68000 => include_bytes!("m68040.packed"),
+            Self::M68030 => include_bytes!("m68030.packed"),
+            Self::M68020 => include_bytes!("m68020.packed"),
+            Self::Coldfire => include_bytes!("coldfire.packed"),
+            Self::Cpu32 => include_bytes!("cpu32.packed"),
         }
     }
 
@@ -196,6 +201,11 @@ impl Architecture {
         static DSPIC33C: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DsPic33C));
         static M6502: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M6502));
         static M65C02: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M65C02));
+        static M68000: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M68000));
+        static M68030: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M68030));
+        static M68020: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M68020));
+        static COLDFIRE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Coldfire));
+        static CPU32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Cpu32));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -284,6 +294,11 @@ impl Architecture {
             Self::DsPic33C => &DSPIC33C,
             Self::M6502 => &M6502,
             Self::M65C02 => &M65C02,
+            Self::M68000 => &M68000,
+            Self::M68030 => &M68030,
+            Self::M68020 => &M68020,
+            Self::Coldfire => &COLDFIRE,
+            Self::Cpu32 => &CPU32,
         }
     }
 

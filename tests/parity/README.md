@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 112 languages run by default. Use `--arch` to select one.
+as above. All 117 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -199,7 +199,12 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('dspic33e', 'PIC', 'dsPIC33E'),
                               ('dspic33c', 'PIC', 'dsPIC33C'),
                               ('6502', '6502', '6502'),
-                              ('65c02', '6502', '65c02')]:
+                              ('65c02', '6502', '65c02'),
+                              ('m68040', '68000', '68040'),
+                              ('m68030', '68000', '68030'),
+                              ('m68020', '68000', '68020'),
+                              ('coldfire', '68000', 'coldfire'),
+                              ('cpu32', '68000', 'CPU32')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -454,6 +459,19 @@ arithmetic, logic, shifts, branches, stack, zero-page and indexed addressing,
 and 65C02 extensions. The live comparison sweeps 3,840 inputs per variant
 covering every 1-byte opcode 15 times with seeded operands. Across both
 languages, **7,770 inputs** matched Ghidra 12.3 DEV (3,885 each).
+
+### Motorola 68000 (68040, 68030, 68020, ColdFire, CPU32)
+
+All five 68000 languages in `68000.ldefs` are covered across all five compiled
+SLA tables (`68040.sla` for `68000:BE:32:default`, `68030.sla` for
+`68000:BE:32:MC68030`, `68020.sla` for `68000:BE:32:MC68020`, `coldfire.sla`
+for `68000:BE:32:Coldfire`, and `CPU32.sla` for `68000:BE:32:CPU32`).
+
+Each variant has 45 checked-in examples covering data movement, arithmetic,
+bitfields, control transfers, FPU/coprocessor operations, and full extension
+word addressing modes. The live comparison sweeps all 65,536 initial 16-bit
+opwords with seeded extension bytes for each variant. Across all five 68000
+languages, **327,905 inputs** matched Ghidra 12.3 DEV (65,581 each).
 
 ## Analysis comparisons
 

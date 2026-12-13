@@ -20,6 +20,8 @@ struct Tree {
     ctor: Node,
     operands: Vec<Operand>,
     end: usize,
+    value: Varnode,
+    pointer: Option<Pointer>,
 }
 impl Tree {
     fn delay_slots(&self) -> u8 {
@@ -46,6 +48,27 @@ struct Operand {
     start: usize,
     end: usize,
     tree: Option<Tree>,
+    value: Varnode,
+    pointer: Option<Pointer>,
+    handle: Option<usize>,
+    name: Option<String>,
+}
+
+impl Operand {
+    fn current_value(&self, handles: &[HandleState]) -> Varnode {
+        self.handle.map_or(self.value, |id| handles[id].value)
+    }
+}
+
+struct HandleState {
+    value: Varnode,
+    fixable: bool,
+    name: Option<String>,
+}
+
+enum PrintItem {
+    Text(String),
+    Handle(usize),
 }
 
 fn mask(bits: u64) -> u64 {
@@ -157,7 +180,7 @@ impl Decoder<'_> {
     }
 
     fn resolve(&mut self, table: Node, start: usize, depth: usize) -> Option<Tree> {
-        if depth > 40 || start > 15 {
+        if depth > 40 || start > self.bytes.len() {
             return None;
         }
         let ctor = self.select(table, start)?;
@@ -165,6 +188,8 @@ impl Decoder<'_> {
             ctor,
             end: start + ctor.get(LENGTH) as usize,
             operands: vec![],
+            value: var(CONSTANT, 0, 0),
+            pointer: None,
         };
         for &part in ctor.children() {
             match part.kind {
@@ -176,6 +201,10 @@ impl Decoder<'_> {
                         start: pos,
                         end: pos + def.get(MIN_LEN) as usize,
                         tree: None,
+                        value: var(CONSTANT, 0, 0),
+                        pointer: None,
+                        handle: None,
+                        name: None,
                     });
                 }
                 // ARM commits either to inst_next (IT state, LRset,
@@ -228,7 +257,7 @@ impl Decoder<'_> {
             }
             t.end = t.end.max(op.end);
         }
-        (t.end <= self.bytes.len() && t.end <= 15).then_some(t)
+        (t.end <= self.bytes.len() && (!self.arch.is_x86() || t.end <= 15)).then_some(t)
     }
 }
 
@@ -238,14 +267,6 @@ impl Decoder<'_> {
 struct Pointer {
     space: u32,
     address: Varnode,
-}
-
-struct Export {
-    value: Varnode,
-    pointer: Option<Pointer>,
-    text: String,
-    scalar_range: Option<std::ops::Range<usize>>,
-    ops: Vec<PcodeOp>,
 }
 
 fn var(space: u32, offset: u64, size: u32) -> Varnode {
@@ -271,58 +292,82 @@ fn scalar(v: u64, size: u32) -> String {
 }
 
 impl Decoder<'_> {
-    fn operand(&self, op: &Operand, t: &Tree, is_mnemonic: bool) -> Option<Export> {
-        if let Some(ref child) = op.tree {
-            return self.build(child, is_mnemonic);
-        }
-        let (value, text) = if let Some(id) = op.def.find(SUBSYM) {
-            let mut sym = op.def.symbol(id);
-            if matches!(sym.kind, VAR_LIST | VALUE_MAP | NAME_SYM) {
-                let index = self.eval(sym.children()[0], op.start, t);
-                let item = sym.children().get(index as usize + 1)?;
-                if sym.kind != VAR_LIST {
-                    let (v, text) = if sym.kind == NAME_SYM {
+    fn eval_handles(&self, t: &mut Tree, handles: &mut Vec<HandleState>) -> Option<()> {
+        for i in 0..t.operands.len() {
+            if t.operands[i].tree.is_some() {
+                let mut child = t.operands[i].tree.take().unwrap();
+                let ok = self.eval_handles(&mut child, handles);
+                let (value, pointer) = (child.value, child.pointer);
+                t.operands[i].tree = Some(child);
+                ok?;
+                t.operands[i].value = value;
+                t.operands[i].pointer = pointer;
+                continue;
+            }
+            let def = t.operands[i].def;
+            let start = t.operands[i].start;
+            if let Some(id) = def.find(SUBSYM) {
+                let mut sym = def.symbol(id);
+                if matches!(sym.kind, VAR_LIST | VALUE_MAP | NAME_SYM) {
+                    let index = self.eval(sym.children()[0], start, t);
+                    let item = sym.children().get(index as usize + 1)?;
+                    if sym.kind == NAME_SYM {
                         item.find(NAME)?;
-                        (index, item.string(NAME).to_owned())
-                    } else {
-                        let v = item.get(VAL);
-                        (v, scalar(v, self.arch.pointer_size()))
-                    };
-                    return Some(Export {
-                        value: var(CONSTANT, v, 0),
-                        text,
-                        scalar_range: None,
-                        pointer: None,
-                        ops: vec![],
-                    });
+                        t.operands[i].value = var(CONSTANT, index, 0);
+                        t.operands[i].name = Some(item.string(NAME).to_owned());
+                        continue;
+                    }
+                    if sym.kind == VALUE_MAP {
+                        let v = var(CONSTANT, item.get(VAL), 0);
+                        let hid = handles.len();
+                        handles.push(HandleState {
+                            value: v,
+                            fixable: true,
+                            name: None,
+                        });
+                        t.operands[i].value = v;
+                        t.operands[i].handle = Some(hid);
+                        continue;
+                    }
+                    sym = sym.symbol(item.find(ID)?);
                 }
-                sym = sym.symbol(item.find(ID)?);
-            }
-            if sym.kind != VARNODE {
-                return None;
-            }
-            (
-                var(
+                if sym.kind != VARNODE {
+                    return None;
+                }
+                let v = var(
                     self.arch.space_from_sla(sym.get(SPACE)).local_id,
                     sym.get(OFF),
                     sym.get(SIZE) as u32,
-                ),
-                sym.name(self.arch, sym.get(ID)).to_owned(),
-            )
-        } else {
-            let v = self.eval(op.def.children()[1], op.start, t);
-            (var(CONSTANT, v, 0), scalar(v, self.arch.pointer_size()))
-        };
-        Some(Export {
-            value,
-            scalar_range: (value.space == CONSTANT).then_some(0..text.len()),
-            text,
-            pointer: None,
-            ops: vec![],
-        })
+                );
+                let hid = handles.len();
+                handles.push(HandleState {
+                    value: v,
+                    fixable: false,
+                    name: Some(sym.name(self.arch, sym.get(ID)).to_owned()),
+                });
+                t.operands[i].value = v;
+                t.operands[i].handle = Some(hid);
+            } else {
+                let v = var(CONSTANT, self.eval(def.children()[1], start, t), 0);
+                let hid = handles.len();
+                handles.push(HandleState {
+                    value: v,
+                    fixable: true,
+                    name: None,
+                });
+                t.operands[i].value = v;
+                t.operands[i].handle = Some(hid);
+            }
+        }
+        if let Some(template) = t.ctor.children().iter().find(|p| p.kind == TEMPLATE) {
+            let (value, pointer) = self.export(template.children()[0], &t.operands, handles);
+            t.value = value;
+            t.pointer = pointer;
+        }
+        Some(())
     }
 
-    fn fix(&self, n: Node, args: &[Export]) -> u64 {
+    fn fix(&self, n: Node, args: &[Operand], handles: &[HandleState]) -> u64 {
         match n.kind {
             REAL | RELATIVE => n.get(VAL),
             SPACE_ID => self.arch.space_from_sla(n.get(SPACE)).local_id.into(),
@@ -331,7 +376,7 @@ impl Decoder<'_> {
             CUR_SPACE => RAM.into(),
             CUR_SIZE => u64::from(self.arch.pointer_size()),
             HANDLE => {
-                let v = args[n.get(VAL) as usize].value;
+                let v = args[n.get(VAL) as usize].current_value(handles);
                 match n.get(SELECT) {
                     0 => v.space.into(),
                     1 => v.offset,
@@ -350,12 +395,17 @@ impl Decoder<'_> {
     // HandleTpl stores the exported space and size, three pointer fields,
     // and the temporary space and offset. A REAL pointer space denotes a
     // plain export, which may forward an already dynamic child.
-    fn export(&self, result: Node, args: &[Export]) -> (Varnode, Option<Pointer>) {
+    fn export(
+        &self,
+        result: Node,
+        args: &[Operand],
+        handles: &[HandleState],
+    ) -> (Varnode, Option<Pointer>) {
         if result.kind == NULL {
             return (var(CONSTANT, 0, 0), None);
         }
         let parts = result.children();
-        let field = |i: usize| self.fix(parts[i], args);
+        let field = |i: usize| self.fix(parts[i], args, handles);
         let size = field(1) as u32;
         let mut value = var(field(0) as u32, field(3), size);
         if parts[2].kind == REAL {
@@ -386,13 +436,18 @@ impl Decoder<'_> {
         )
     }
 
-    fn location(&self, n: Node, args: &[Export]) -> (Varnode, Option<(Pointer, u64)>) {
+    fn location(
+        &self,
+        n: Node,
+        args: &[Operand],
+        handles: &[HandleState],
+    ) -> (Varnode, Option<(Pointer, u64)>) {
         let parts = n.children();
         let offset = parts[1];
         let mut v = var(
-            self.fix(parts[0], args) as u32,
-            self.fix(offset, args),
-            self.fix(parts[2], args) as u32,
+            self.fix(parts[0], args, handles) as u32,
+            self.fix(offset, args, handles),
+            self.fix(parts[2], args, handles) as u32,
         );
         if v.space == CSREG && offset.kind == HANDLE {
             // A CSR handle contains a word index. Fixed varnodes already
@@ -414,9 +469,16 @@ impl Decoder<'_> {
         (v, pointer)
     }
 
-    fn build(&self, t: &Tree, is_mnemonic: bool) -> Option<Export> {
-        const BUILD: u64 = 60;
-        const LABEL: u64 = 65;
+    // Constructor.printList promotes a sole fixable scalar handle when the
+    // constructor's export references that same operand, mutating the handle
+    // in place before p-code emission.
+    fn print_list(
+        &self,
+        t: &Tree,
+        is_mnemonic: bool,
+        handles: &mut [HandleState],
+        out: &mut Vec<PrintItem>,
+    ) {
         let flowthru = if is_mnemonic {
             let mut op_idx = None;
             let mut valid = true;
@@ -441,32 +503,189 @@ impl Decoder<'_> {
             None
         };
         let is_body = is_mnemonic && flowthru.is_none();
-        let mut args = t
+        let mut op_symbol_cnt = 0usize;
+        let mut last_handle: Option<(usize, u64)> = None;
+        for part in t.ctor.children() {
+            match part.kind {
+                PRINT => {
+                    let mut piece = part.string(PIECE);
+                    if piece.is_empty() {
+                        continue;
+                    }
+                    if is_body {
+                        let ends_comma = matches!(
+                            out.last(),
+                            Some(PrintItem::Text(s)) if s.ends_with(',')
+                        );
+                        if ends_comma {
+                            piece = piece.trim_start_matches([' ', '\t']);
+                        }
+                        let mut stripped = String::with_capacity(piece.len());
+                        let mut chars = piece.chars().peekable();
+                        while let Some(c) = chars.next() {
+                            stripped.push(c);
+                            if c == ',' {
+                                while chars.peek().is_some_and(|&n| n == ' ' || n == '\t') {
+                                    chars.next();
+                                }
+                            }
+                        }
+                        if !stripped.is_empty() {
+                            out.push(PrintItem::Text(stripped));
+                        }
+                    } else {
+                        out.push(PrintItem::Text(piece.to_owned()));
+                    }
+                }
+                OPPRINT => {
+                    let index = part.get(ID);
+                    let op = &t.operands[index as usize];
+                    let prev = out.len();
+                    if let Some(ref child) = op.tree {
+                        self.print_list(child, flowthru == Some(index as usize), handles, out);
+                    } else if let Some(hid) = op.handle {
+                        out.push(PrintItem::Handle(hid));
+                    } else if let Some(ref name) = op.name
+                        && !name.is_empty()
+                    {
+                        out.push(PrintItem::Text(name.clone()));
+                    }
+                    if out.len() != prev {
+                        op_symbol_cnt += 1;
+                        if op_symbol_cnt == 1 {
+                            let mut found = None;
+                            for item in &out[prev..] {
+                                if let PrintItem::Handle(hid) = *item {
+                                    if found.is_some() {
+                                        found = None;
+                                        break;
+                                    }
+                                    found = Some((hid, index));
+                                }
+                            }
+                            last_handle = found;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if op_symbol_cnt == 1
+            && let Some((hid, hidx)) = last_handle
+            && handles[hid].fixable
+            && let Some(template) = t.ctor.children().iter().find(|p| p.kind == TEMPLATE)
+        {
+            let result = template.children()[0];
+            if result.kind != NULL {
+                if handles[hid].value.space != CONSTANT {
+                    handles[hid].fixable = false;
+                } else {
+                    let parts = result.children();
+                    if parts[0].kind == SPACE_ID
+                        && self.arch.space_from_sla(parts[0].get(SPACE)).local_id == UNIQUE
+                    {
+                        handles[hid].fixable = false;
+                    } else if parts[3].kind == HANDLE && parts[3].get(VAL) == hidx {
+                        let new_space = self.fix(parts[0], &t.operands, handles) as u32;
+                        let new_size = self.fix(parts[1], &t.operands, handles) as u32;
+                        let mut new_offset = handles[hid].value.offset;
+                        if new_space != CONSTANT {
+                            let wordsize = u64::from(self.arch.space_info(new_space).wordsize);
+                            if new_space != CSREG && wordsize > 1 {
+                                new_offset = new_offset.wrapping_mul(wordsize);
+                            }
+                            new_offset = self.arch.truncate_space(new_space, new_offset);
+                        }
+                        handles[hid].value = var(new_space, new_offset, new_size);
+                    } else {
+                        handles[hid].fixable = false;
+                    }
+                }
+            }
+        }
+    }
+
+    fn format_items(&self, items: &[PrintItem], handles: &[HandleState]) -> String {
+        let mut text = String::new();
+        for item in items {
+            match item {
+                PrintItem::Text(s) => text.push_str(s),
+                PrintItem::Handle(hid) => {
+                    let h = &handles[*hid];
+                    if let Some(ref name) = h.name {
+                        text.push_str(name);
+                    } else if h.value.space == CONSTANT {
+                        let width = if h.value.size != 0 {
+                            h.value.size
+                        } else {
+                            self.arch.pointer_size()
+                        };
+                        text.push_str(&scalar(h.value.offset, width));
+                    } else if h.value.space == UNIQUE {
+                        // Ghidra's SleighInstructionPrototype.getHandleAddr returns null for unique handles.
+                    } else if h.value.space == CSREG {
+                        if let Some(name) = super::riscv_csr::name(h.value.offset) {
+                            text.push_str(name);
+                        } else {
+                            use std::fmt::Write;
+                            let _ = write!(text, "{:#06x}", h.value.offset);
+                        }
+                    } else if let Some(reg) =
+                        self.arch
+                            .mapped_register(h.value.space, h.value.offset, h.value.size)
+                    {
+                        text.push_str(reg);
+                    } else {
+                        let formatted = match self.arch {
+                            Architecture::X86_16Real => {
+                                let (seg, off) = if h.value.offset > 0xfffff {
+                                    (0xffff, h.value.offset - 0xffff0)
+                                } else {
+                                    ((h.value.offset >> 4) & 0xf000, h.value.offset & 0xffff)
+                                };
+                                format!("0x{seg:04x}:{off:04x}")
+                            }
+                            Architecture::X86_16Protected | Architecture::X86_32Smm => {
+                                format!(
+                                    "0x{:04x}:{:04x}",
+                                    h.value.offset >> 16,
+                                    h.value.offset & 0xffff
+                                )
+                            }
+                            _ => {
+                                let info = self.arch.space_info(h.value.space);
+                                let addr = h.value.offset / u64::from(info.wordsize);
+                                match info.size {
+                                    1 => format!("{addr:#04x}"),
+                                    2 => format!("{addr:#06x}"),
+                                    3 => format!("{addr:#08x}"),
+                                    _ => format!("{addr:#010x}"),
+                                }
+                            }
+                        };
+                        text.push_str(&formatted);
+                    }
+                }
+            }
+        }
+        text
+    }
+
+    fn emit_ops(&self, t: &Tree, handles: &[HandleState]) -> Option<Vec<PcodeOp>> {
+        const BUILD: u64 = 60;
+        const LABEL: u64 = 65;
+        let Some(template) = t.ctor.children().iter().find(|p| p.kind == TEMPLATE) else {
+            return Some(vec![unimplemented_op()]);
+        };
+        let mut child_ops: Vec<Option<Vec<PcodeOp>>> = t
             .operands
             .iter()
-            .enumerate()
-            .map(|(i, o)| self.operand(o, t, flowthru == Some(i)))
+            .map(|o| match o.tree {
+                Some(ref child) => self.emit_ops(child, handles).map(Some),
+                None => Some(None),
+            })
             .collect::<Option<Vec<_>>>()?;
-        let parts = t.ctor.children();
-        let Some(template) = parts.iter().find(|p| p.kind == TEMPLATE) else {
-            // A SLEIGH "unimpl" constructor still has valid assembly.
-            let value = var(CONSTANT, 0, 0);
-            let (text, scalar_range, _) = render(self.arch, t.ctor, is_body, None, value, &args);
-            return Some(Export {
-                value,
-                pointer: None,
-                text,
-                scalar_range,
-                ops: vec![unimplemented_op()],
-            });
-        };
         let template = template.children();
-        let (value, pointer) = self.export(template[0], &args);
-        let (text, scalar_range, promoted) =
-            render(self.arch, t.ctor, is_body, Some(template[0]), value, &args);
-        if let Some(idx) = promoted {
-            args[idx].value = value;
-        }
         let mut ops = vec![];
         let mut labels = vec![];
         let mut refs = vec![];
@@ -477,7 +696,9 @@ impl Decoder<'_> {
             if code == BUILD || code == LABEL {
                 let id = fields[1].children()[1].get(VAL) as usize;
                 if code == BUILD {
-                    ops.append(&mut args[id].ops)
+                    if let Some(mut sub) = child_ops[id].take() {
+                        ops.append(&mut sub);
+                    }
                 } else {
                     labels.resize(labels.len().max(id + 1), 0);
                     labels[id] = ops.len()
@@ -494,7 +715,7 @@ impl Decoder<'_> {
             let opcode = Opcode::try_from(code as u32).ok()?;
             let mut inputs = vec![];
             for input in &fields[1..] {
-                let (v, ptr) = self.location(*input, &args);
+                let (v, ptr) = self.location(*input, &t.operands, handles);
                 if let Some(ptr) = ptr {
                     memory(t.ctor, &mut ops, ptr, v, false)
                 }
@@ -506,7 +727,7 @@ impl Decoder<'_> {
             let (output, store) = if fields[0].kind == NULL {
                 (None, None)
             } else {
-                let (v, ptr) = self.location(fields[0], &args);
+                let (v, ptr) = self.location(fields[0], &t.operands, handles);
                 (Some(v), ptr)
             };
             ops.push(PcodeOp {
@@ -523,126 +744,8 @@ impl Decoder<'_> {
             dest.offset =
                 (labels[label].wrapping_sub(index) as u64) & mask(u64::from(dest.size) * 8);
         }
-        Some(Export {
-            value,
-            pointer,
-            scalar_range,
-            text,
-            ops,
-        })
+        Some(ops)
     }
-}
-
-// Constructor.printList promotes a sole printed scalar to an address
-// when the export references that same operand. Preserve delimiters
-// through nested tables, and leave multi-part expressions alone.
-fn render(
-    arch: Architecture,
-    ctor: Node,
-    top: bool,
-    result: Option<Node>,
-    value: Varnode,
-    args: &[Export],
-) -> (String, Option<std::ops::Range<usize>>, Option<usize>) {
-    let mut text = String::new();
-    let mut printed = 0;
-    let mut scalar_range = None;
-    let mut promoted_idx = None;
-    for part in ctor.children() {
-        match part.kind {
-            PRINT => {
-                let mut piece = part.string(PIECE);
-                if top {
-                    if text.ends_with(',') {
-                        piece = piece.trim_start_matches([' ', '\t']);
-                    }
-                    let mut chars = piece.chars().peekable();
-                    while let Some(c) = chars.next() {
-                        text.push(c);
-                        if c == ',' {
-                            while chars.peek().is_some_and(|&n| n == ' ' || n == '\t') {
-                                chars.next();
-                            }
-                        }
-                    }
-                } else {
-                    text.push_str(piece);
-                }
-            }
-            OPPRINT => {
-                let index = part.get(ID);
-                let arg = &args[index as usize];
-                if !arg.text.is_empty() {
-                    printed += 1;
-                    if printed == 1
-                        && let Some(range) = &arg.scalar_range
-                        && let Some(offset) = result.and_then(|n| n.children().get(3))
-                        && offset.kind == HANDLE
-                        && offset.get(VAL) == index
-                    {
-                        scalar_range = Some(text.len() + range.start..text.len() + range.end);
-                        promoted_idx = Some(index as usize);
-                    }
-                    text.push_str(&arg.text);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut promoted = None;
-    if printed != 1 || value.space == UNIQUE {
-        scalar_range = None;
-    } else if value.space == CONSTANT
-        && value.size != 0
-        && let Some(range) = &mut scalar_range
-    {
-        // Scalar display uses the exported width (e.g. ARM ADR, AArch64 ILP32 NEON).
-        let shown = scalar(value.offset, value.size);
-        text.replace_range(range.clone(), &shown);
-        range.end = range.start + shown.len();
-    } else if value.space == CSREG
-        && let Some(range) = scalar_range.take()
-    {
-        let name = super::riscv_csr::name(value.offset)
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("{:#06x}", value.offset));
-        text.replace_range(range, &name);
-    } else if value.space != CONSTANT
-        && value.space != REGISTER
-        && value.space != UNIQUE
-        && let Some(range) = scalar_range.take()
-    {
-        promoted = promoted_idx;
-        if let Some(reg) = arch.mapped_register(value.space, value.offset, value.size) {
-            text.replace_range(range, reg);
-        } else {
-            let formatted = match arch {
-                Architecture::X86_16Real => {
-                    let (seg, off) = if value.offset > 0xfffff {
-                        (0xffff, value.offset - 0xffff0)
-                    } else {
-                        ((value.offset >> 4) & 0xf000, value.offset & 0xffff)
-                    };
-                    format!("0x{seg:04x}:{off:04x}")
-                }
-                Architecture::X86_16Protected | Architecture::X86_32Smm => {
-                    format!("0x{:04x}:{:04x}", value.offset >> 16, value.offset & 0xffff)
-                }
-                _ => {
-                    let info = arch.space_info(value.space);
-                    let addr = value.offset / u64::from(info.wordsize);
-                    match info.size {
-                        1 => format!("{addr:#04x}"),
-                        2 => format!("{addr:#06x}"),
-                        3 => format!("{addr:#08x}"),
-                        _ => format!("{addr:#010x}"),
-                    }
-                }
-            };
-            text.replace_range(range, &formatted);
-        }
-    }
-    (text, scalar_range, promoted)
 }
 
 fn memory(
@@ -722,7 +825,7 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         next: 0,
         delay_ops: None,
     };
-    let tree = decoder.resolve(arch.root(), 0, 0)?;
+    let mut tree = decoder.resolve(arch.root(), 0, 0)?;
     let delay_slots = tree.delay_slots();
     let mut consumed = tree.end;
     let mut delay_slot_bytes = 0u8;
@@ -738,27 +841,31 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         decoder.delay_ops = Some(slot.ops);
     }
     decoder.next = arch.truncate_address(pc.wrapping_add(consumed as u64));
-    let mut result = decoder.build(&tree, true)?;
+    let mut handles = Vec::new();
+    decoder.eval_handles(&mut tree, &mut handles)?;
+    let mut items = Vec::new();
+    decoder.print_list(&tree, true, &mut handles, &mut items);
+    let raw_text = decoder.format_items(&items, &handles);
+    let mut ops = decoder.emit_ops(&tree, &handles)?;
     // An operand with no export cannot supply a varnode (e.g. indexed
     // USDOT). Ghidra replaces the entire failed expansion with UNIMPLEMENTED.
-    if result
-        .ops
+    if ops
         .iter()
         .any(|op| op.inputs.iter().chain(&op.output).any(|v| v.size == 0))
     {
-        result.ops = vec![unimplemented_op()];
+        ops = vec![unimplemented_op()];
     }
     let text = if arch.is_x86() {
-        result.text.trim().to_owned()
+        raw_text.trim().to_owned()
     } else {
-        result.text
+        raw_text
     };
     Some(Decoded {
         len: tree.end,
         delay_slots,
         delay_slot_bytes,
         text,
-        ops: result.ops,
+        ops,
         fallthrough_context: decoder.fallthrough,
         target: decoder.target,
     })

@@ -13,6 +13,7 @@ CHECKS = {
     'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement), LiftFacts.java (all 5 variants)',
     'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding), LiftFacts.java (all 13 variants)',
     'Ghidra/Processors/6502': 'LiftFacts.java (both variants)',
+    'Ghidra/Processors/68000': 'LiftFacts.java (all 5 variants)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -134,6 +135,11 @@ LIFTING = {
     'dsPIC33C:LE:24:default': 'dspic33c.hex, lifting.py',
     '6502:LE:16:default': '6502.hex, lifting.py',
     '65C02:LE:16:default': '65c02.hex, lifting.py',
+    '68000:BE:32:default': '68000.hex, lifting.py',
+    '68000:BE:32:MC68030': '68030.hex, lifting.py',
+    '68000:BE:32:MC68020': '68020.hex, lifting.py',
+    '68000:BE:32:Coldfire': 'coldfire.hex, lifting.py',
+    '68000:BE:32:CPU32': 'cpu32.hex, lifting.py',
 }
 
 

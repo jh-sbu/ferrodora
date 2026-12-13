@@ -173,6 +173,11 @@ pub enum Architecture {
     DsPic33C,
     M6502,
     M65C02,
+    M68000,
+    M68030,
+    M68020,
+    Coldfire,
+    Cpu32,
 }
 
 impl Architecture {
@@ -443,6 +448,13 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_m68k(self) -> bool {
+        matches!(
+            self,
+            Self::M68000 | Self::M68030 | Self::M68020 | Self::Coldfire | Self::Cpu32
+        )
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
             Self::TiMsp430
@@ -465,7 +477,13 @@ impl Architecture {
             | Self::DsPic33F
             | Self::DsPic33E
             | Self::DsPic33C => 3,
-            Self::TiMsp430X | Self::Avr32 => 4,
+            Self::TiMsp430X
+            | Self::Avr32
+            | Self::M68000
+            | Self::M68030
+            | Self::M68020
+            | Self::Coldfire
+            | Self::Cpu32 => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -691,6 +709,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
     let arch = match &program.format {
         Format::Elf(e) => match (e.header.machine, e.header.class, e.header.endian) {
             (3, Class::Elf32, Endian::Little) => Some(X86_32),
+            (4, Class::Elf32, Endian::Big) => Some(M68000),
             (8, Class::Elf32, Endian::Big) => Some(Mips32Be),
             (8, Class::Elf32, Endian::Little) => Some(Mips32Le),
             (8, Class::Elf64, Endian::Big) => Some(Mips64Be),
@@ -769,7 +788,8 @@ impl LiftContext {
                 || a.is_msp430()
                 || a.is_avr8()
                 || a == Architecture::Avr32
-                || a.is_pic() =>
+                || a.is_pic()
+                || a.is_m68k() =>
             {
                 2
             }
@@ -788,6 +808,7 @@ impl LiftContext {
             })
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
+            a if a.is_m68k() => 24,
             a if a.is_x86() => 15,
             a if a.is_mips() || a.is_msp430() || a.is_pic24() => 8,
             _ => 4,

@@ -150,6 +150,16 @@ M6502_SLA = '6502/data/languages/6502.sla'
 M6502_SHA = '6e9528e7f417b815f7dfdaaec357a5ebd975525e31c4d7c456694c1e99743d92'
 M65C02_SLA = '6502/data/languages/65c02.sla'
 M65C02_SHA = '6995ea3f14fc851009924d69ab06d47fee611dca50614c7e6761f555d8fc5ac1'
+M68040_SLA = '68000/data/languages/68040.sla'
+M68040_SHA = 'ac4b2b4b9f80e9dbeafb8162682b96fe8654bc446a5a70e6fe55a55bfe662de1'
+M68030_SLA = '68000/data/languages/68030.sla'
+M68030_SHA = '7a8ae2a92aabf6a6a4569732ba4e12024374bc0461fea5da858e8e7b10e45007'
+M68020_SLA = '68000/data/languages/68020.sla'
+M68020_SHA = '01206e63dfd2224c43855b6bd2506604773ea67c59b0cd58c3c9fb2fd299d351'
+COLDFIRE_SLA = '68000/data/languages/coldfire.sla'
+COLDFIRE_SHA = '77c80d4eb7f0a892860cf2bc1bc4b1c2a329347ce842b5f6c49798d694716372'
+CPU32_SLA = '68000/data/languages/CPU32.sla'
+CPU32_SHA = 'bff561767a89bfad30f763a3f5b7b8682ff92e3346738a89780c2833f17f405f'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -263,6 +273,11 @@ LANGUAGES = {
     'dspic33c': ('dsPIC33C:LE:24:default', DSPIC33C_SLA, 'dspic33c', DSPIC33C_SHA),
     '6502': ('6502:LE:16:default', M6502_SLA, '6502', M6502_SHA),
     '65c02': ('65C02:LE:16:default', M65C02_SLA, '65c02', M65C02_SHA),
+    '68000': ('68000:BE:32:default', M68040_SLA, '68000', M68040_SHA),
+    '68030': ('68000:BE:32:MC68030', M68030_SLA, '68030', M68030_SHA),
+    '68020': ('68000:BE:32:MC68020', M68020_SLA, '68020', M68020_SHA),
+    'coldfire': ('68000:BE:32:Coldfire', COLDFIRE_SLA, 'coldfire', COLDFIRE_SHA),
+    'cpu32': ('68000:BE:32:CPU32', CPU32_SLA, 'cpu32', CPU32_SHA),
 }
 
 
@@ -567,6 +582,21 @@ def batches(arch, root):
         yield 'opcodes', '284888edad47b485ac9746cf6c951ca3f4fdd5f34f08dde9f56a70ea2bc2f15b', (
             bytes([i & 0xff]) + rng.randbytes(15) for i in range(3840))
         return
+    if arch in ('68000', '68030', '68020', 'coldfire', 'cpu32'):
+        fixture = LANGUAGES[arch][2]
+        examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+        digest = {
+            '68000': 'c6325171d3d44b02c367cb7e17efb80fc772f2f294ff44b3b45ae9e68d96370d',
+            '68030': 'c6325171d3d44b02c367cb7e17efb80fc772f2f294ff44b3b45ae9e68d96370d',
+            '68020': 'c6325171d3d44b02c367cb7e17efb80fc772f2f294ff44b3b45ae9e68d96370d',
+            'coldfire': 'c6325171d3d44b02c367cb7e17efb80fc772f2f294ff44b3b45ae9e68d96370d',
+            'cpu32': '01d00108d7a8aa3eac0a3baf92328db94137653974ff873b23c4b9d2a4df68b5',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(68000)
+        yield 'words', '49e073b9ed316408470fcc3f9b8a4a98d331f93ec7d31a9f15fcc5a8d610c9db', (
+            i.to_bytes(2, 'big') + rng.randbytes(14) for i in range(65536))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -692,6 +722,9 @@ def compare(headless, arch):
         'avr8-atmega256': 'avr8eind',
         'avr8-xmega': 'avr8xmega',
         'pic24h': 'pic24f',
+        '68000': 'm68040',
+        '68030': 'm68030',
+        '68020': 'm68020',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():

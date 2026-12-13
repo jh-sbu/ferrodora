@@ -1103,6 +1103,11 @@ fn live_ghidra_comparison() {
         "dspic33c" => Architecture::DsPic33C,
         "6502" => Architecture::M6502,
         "65c02" => Architecture::M65C02,
+        "68000" => Architecture::M68000,
+        "68030" => Architecture::M68030,
+        "68020" => Architecture::M68020,
+        "coldfire" => Architecture::Coldfire,
+        "cpu32" => Architecture::Cpu32,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1252,6 +1257,40 @@ fn ghidra_6502_examples() {
             M65C02,
             include_str!("parity/fixtures/65c02.hex"),
             include_str!("parity/fixtures/65c02.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_68000_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            M68000,
+            include_str!("parity/fixtures/68000.hex"),
+            include_str!("parity/fixtures/68000.facts"),
+        ),
+        (
+            M68030,
+            include_str!("parity/fixtures/68030.hex"),
+            include_str!("parity/fixtures/68030.facts"),
+        ),
+        (
+            M68020,
+            include_str!("parity/fixtures/68020.hex"),
+            include_str!("parity/fixtures/68020.facts"),
+        ),
+        (
+            Coldfire,
+            include_str!("parity/fixtures/coldfire.hex"),
+            include_str!("parity/fixtures/coldfire.facts"),
+        ),
+        (
+            Cpu32,
+            include_str!("parity/fixtures/cpu32.hex"),
+            include_str!("parity/fixtures/cpu32.facts"),
         ),
     ] {
         examples(arch, hex, facts);
