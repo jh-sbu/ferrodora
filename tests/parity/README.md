@@ -116,10 +116,11 @@ additional checks with `VirtualSize` set to four bytes, Ghidra 12.3 DEV and
 Ferrodora both returned four file bytes followed by four zero bytes.
 Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 
-## x86-64 lifting
+## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. This separate comparison uses Python 3.9+ and verifies the SHA-256
+as above. Both languages run by default. Pass `--arch aarch64` or
+`--arch x86-64` to select one. The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
 the embedded tables against the installed file. The resource is the zlib
 payload of Ghidra's SLA v4 file after decompression. To regenerate it from
@@ -130,9 +131,10 @@ python3 - <<'PY'
 from pathlib import Path
 import os, zlib
 root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
-sla = (root / 'Ghidra/Processors/x86/data/languages/x86-64.sla').read_bytes()
-assert sla[:4] == b'sla\x04'
-Path('src/analysis/x86-64.packed').write_bytes(zlib.decompress(sla[4:]))
+for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('aarch64', 'AARCH64', 'AARCH64')]:
+    sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
+    assert sla[:4] == b'sla\x04'
+    Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
 PY
 ```
 
@@ -140,8 +142,11 @@ PY
 16-byte slot, starting at 0x401000, with automatic analysis disabled.
 The Rust test compares rejection or exact length, text and every ordered
 p-code operation, including temporary offsets and operand sizes. LOAD and
-STORE space IDs are translated by name to Ferrodora's local IDs. The 57
-examples in `lift.hex` cover prefixes, addressing, arithmetic, stack and
+STORE space IDs are translated by name to Ferrodora's local IDs.
+
+### x86-64 lifting
+
+The 57 examples in `lift.hex` cover prefixes, addressing, arithmetic, stack and
 control transfers, string operations, x87, SSE, AVX and AVX-512.
 `cargo test --offline` checks these against `lift.facts` exported by Ghidra
 and repeats decoding with truncated input.
@@ -152,6 +157,27 @@ pinned build matched 49,546 instructions (404,852 p-code operations) and
 32,495 rejected inputs. These checks cover the default long-mode context.
 They do not establish exhaustive encoding coverage, CPU execution semantics,
 other processor modes, or function-level control flow.
+
+### AArch64 lifting
+
+The target is `AARCH64:LE:64:v8A` with the default processor context.
+The 48 examples in `aarch64.hex` include integer and floating-point
+operations, bitfield aliases, PC-relative addressing, branches, stack
+accesses, exclusives, system operations and vector instructions.
+`cargo test --offline` compares them with `aarch64.facts` and checks each
+truncated prefix. The live comparison also exercises two generated batches.
+
+* 65,536 words cover every high halfword with a seeded low halfword.
+* 25,822 distinct words come from the instruction decision tree. The
+  `aarch64_patterns` test fills unconstrained bits with zeros, ones,
+  alternating bits and two mixed values, then sorts and deduplicates.
+
+Across all three batches, 48,593 instructions (246,034 p-code records)
+and 42,813 rejected inputs matched. The records include 33 instances of
+`UNIMPLEMENTED`. Ghidra emits this for missing templates such as `setffr`
+and logs expansion errors for some indexed `bfdot` and `usdot` forms.
+The comparison checks those records exactly. The batches sample the
+encoding space and do not verify CPU execution or alternative contexts.
 
 ## Analysis comparisons
 

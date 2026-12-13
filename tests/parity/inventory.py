@@ -4,7 +4,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2] / 'ref' / 'ghidra'
-# Only name comparisons actually exercised by run.py. Loading a binary for a
+# Only name comparisons actually exercised by run.py or lifting.py. Loading a binary for a
 # processor does not imply that its instructions have been lifted.
 CHECKS = {
     'Ghidra/Features/Base': 'ExportFacts.java (loaders), FlowFacts.java (function analysis)',
@@ -14,9 +14,13 @@ CHECKS = {
     'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement)',
     'Ghidra/Processors/PowerPC': 'ppc.o (big-endian ELF section placement)',
+    'Ghidra/Processors/AARCH64': 'LiftFacts.java (little-endian v8A)',
     'Ghidra/Processors/x86': 'LiftFacts.java (long mode), FlowFacts.java (analysis)',
 }
-LIFTING = {'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf'}
+LIFTING = {
+    'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf',
+    'AARCH64:LE:64:v8A': 'aarch64.hex, lifting.py',
+}
 
 
 def inventory(root):

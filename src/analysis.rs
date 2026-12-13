@@ -1,4 +1,4 @@
-//! Native long-mode lifting and single-successor function analysis.
+//! Native SLEIGH lifting and single-successor function analysis.
 mod packed;
 mod sleigh;
 use crate::address::{AddressRange, AddressSet};
@@ -30,7 +30,7 @@ pub enum Flow {
         fallthrough: u64,
     },
     Indirect,
-    /// Multiple transfers, e.g. a repeat prefix with an early exit.
+    /// Unknown semantics or multiple transfers, e.g. a repeat prefix with an early exit.
     Complex,
 }
 
@@ -42,21 +42,63 @@ pub struct Instruction {
     pub flow: Flow,
 }
 
-/// Lift one instruction in the default x86-64 context. Raw programs are
-/// assumed to contain long-mode code. Reads stay within one executable block.
-pub fn lift(program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error>> {
-    let supported = match &program.format {
-        Format::Elf(e) => {
-            e.header.machine == 62
-                && e.header.class == Class::Elf64
-                && e.header.endian == Endian::Little
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Architecture {
+    #[default]
+    X86_64,
+    AArch64,
+}
+
+fn architecture(program: &Program<'_>) -> Result<Architecture, Box<dyn Error>> {
+    use Architecture::*;
+    let arch = match &program.format {
+        Format::Elf(e) if e.header.class == Class::Elf64 && e.header.endian == Endian::Little => {
+            match e.header.machine {
+                62 => Some(X86_64),
+                183 => Some(AArch64),
+                _ => None,
+            }
         }
-        Format::Pe(p) => p.machine == 0x8664 && p.width == crate::pe::PeWidth::Pe32Plus,
-        Format::MachO(m) => m.cpu_type == 0x1000007 && m.endian == Endian::Little,
-        Format::Raw => true, // Explicit long-mode assumption for raw input.
+        Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32Plus => match p.machine {
+            0x8664 => Some(X86_64),
+            0xaa64 => Some(AArch64),
+            _ => None,
+        },
+        Format::MachO(m) if m.endian == Endian::Little => match m.cpu_type {
+            0x1000007 => Some(X86_64),
+            0x100000c => Some(AArch64),
+            _ => None,
+        },
+        Format::Raw => Some(X86_64),
+        _ => None,
     };
-    if !supported {
-        return Err("lifting requires x86-64".into());
+    arch.ok_or_else(|| "lifting requires little-endian x86-64 or AArch64".into())
+}
+
+/// Lift one instruction in default context. Raw programs default to x86-64.
+pub fn lift(program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error>> {
+    lift_at(program, pc, architecture(program)?)
+}
+
+/// Select the instruction set explicitly for raw bytes.
+pub fn lift_raw(
+    program: &Program<'_>,
+    pc: u64,
+    arch: Architecture,
+) -> Result<Instruction, Box<dyn Error>> {
+    if !matches!(program.format, Format::Raw) {
+        return Err("lift_raw requires a raw program".into());
+    }
+    lift_at(program, pc, arch)
+}
+
+fn lift_at(
+    program: &Program<'_>,
+    pc: u64,
+    arch: Architecture,
+) -> Result<Instruction, Box<dyn Error>> {
+    if arch == Architecture::AArch64 && !pc.is_multiple_of(4) {
+        return Err(format!("unaligned AArch64 instruction at {pc:#x}").into());
     }
     let block = program
         .memory
@@ -66,9 +108,13 @@ pub fn lift(program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error
             b.range.contains(pc) && (b.permissions.execute || matches!(program.format, Format::Raw))
         })
         .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
-    let available = 1 + (block.range.end() - pc).min(14) as usize;
+    let limit = match arch {
+        Architecture::X86_64 => 15,
+        Architecture::AArch64 => 4,
+    };
+    let available = 1 + (block.range.end() - pc).min(limit - 1) as usize;
     let bytes = program.memory.read(pc, available)?;
-    let (len, text, ops) = sleigh::decode(&bytes, pc)
+    let (len, text, ops) = sleigh::decode(arch, &bytes, pc)
         .ok_or_else(|| format!("invalid or truncated instruction at {pc:#x}"))?;
     let range =
         AddressRange::from_start_len(pc, len as u64).ok_or("instruction address overflow")?;
@@ -89,6 +135,7 @@ fn instruction_flow(ops: &[PcodeOp], next: u64) -> Flow {
     let mut skip = false;
     for (index, op) in ops.iter().enumerate() {
         let transfer = match op.opcode {
+            Opcode::Unimplemented => Flow::Complex,
             Opcode::Branch if op.inputs[0].space == RAM => Flow::Jump(op.inputs[0].offset),
             Opcode::Cbranch if op.inputs[0].space == RAM => {
                 if op.inputs[0].offset == next && index + 1 < ops.len() {
@@ -136,13 +183,19 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         return_value: None,
     };
     let mut pc = entry;
-    let mut rax = None;
+    let arch = architecture(program)?;
+    // RAX and X0 in the respective SLEIGH register spaces.
+    let return_offset = match arch {
+        Architecture::X86_64 => 0,
+        Architecture::AArch64 => 0x4000,
+    };
+    let mut result = None;
     let mut leaders = std::collections::BTreeSet::from([entry]);
     while !f.instructions.contains_key(&pc) {
         if f.instructions.len() >= 65536 {
             return Err("instruction budget exceeded".into());
         }
-        let ins = lift(program, pc)?;
+        let ins = lift_at(program, pc, arch)?;
         if f.instructions
             .range(..=ins.range.end())
             .next_back()
@@ -154,10 +207,10 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         for op in &ins.ops {
             if let Some(v) = op.output
                 && v.space == REGISTER
-                && v.offset < 8
+                && (return_offset..return_offset + 8).contains(&v.offset)
             {
-                rax = if !conditional
-                    && v.offset == 0
+                result = if !conditional
+                    && v.offset == return_offset
                     && v.size == 8
                     && op.opcode == Opcode::Copy
                     && op.inputs[0].space == CONSTANT
@@ -169,7 +222,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
             }
             conditional |= matches!(op.opcode, Opcode::Cbranch | Opcode::Branch);
             if op.opcode == Opcode::Callother {
-                rax = None;
+                result = None;
             }
         }
         let flow = ins.flow;
@@ -184,7 +237,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
                 return Err(format!("unsupported function control flow at {pc:#x}").into());
             }
             Flow::Return => {
-                f.return_value = rax;
+                f.return_value = result;
                 break;
             }
         }

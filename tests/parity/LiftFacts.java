@@ -1,4 +1,4 @@
-// Decode each 16-byte slot independently in default long mode.
+// Decode each 16-byte slot independently in the selected language’s default context.
 // @category Ferrodora
 import ghidra.app.script.GhidraScript;
 import ghidra.app.util.PseudoDisassembler;

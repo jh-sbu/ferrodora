@@ -17,7 +17,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
-  ferrodora lift [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
+  ferrodora lift [--raw BASE | --raw-aarch64 BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
   ferrodora analyze FILE ADDRESS
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -408,6 +408,7 @@ fn print_pe_relocations(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dy
 enum Input {
     Auto,
     Raw(u64),
+    RawAarch64(u64),
     PeBase(u64),
     Relocatable(u64),
     Fixups(u64),
@@ -452,6 +453,9 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (input, args) = match args {
         [flag, value, rest @ ..] if matches!(command, "info" | "read" | "lift") => {
             match flag.to_str() {
+                Some("--raw-aarch64") if command == "lift" => {
+                    (Input::RawAarch64(number(value)?), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),
@@ -632,7 +636,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         _ => {}
     }
     let program = match input {
-        Input::Raw(base) => Program::from_raw(&bytes, base)?,
+        Input::Raw(base) | Input::RawAarch64(base) => Program::from_raw(&bytes, base)?,
         Input::PeBase(base) => Program::from_pe_at(&bytes, base)?,
         Input::Fixups(base) => Program::from_elf_relocated(&bytes, base)?,
         Input::Relocatable(base) => Program::from_elf_at(&bytes, base)?,
@@ -660,7 +664,13 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         Input::Auto => Program::from_bytes(&bytes)?,
     };
     if command == "lift" {
-        ferrodora::analysis::lift(&program, number(&args[1])?)?.write_lift(out)?;
+        use ferrodora::analysis::{Architecture, lift, lift_raw};
+        let pc = number(&args[1])?;
+        match input {
+            Input::RawAarch64(_) => lift_raw(&program, pc, Architecture::AArch64),
+            _ => lift(&program, pc),
+        }?
+        .write_lift(out)?;
     } else if command == "analyze" {
         ferrodora::analysis::analyze(&program, number(&args[1])?)?.write(out)?;
     } else if let Some((space, address, len)) = read {

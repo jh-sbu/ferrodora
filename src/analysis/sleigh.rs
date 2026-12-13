@@ -1,8 +1,8 @@
-//! Interpret the subset of the compiled SLEIGH format used by x86:LE:64:default.
+//! Interpret the subset of the compiled SLEIGH format used by the embedded languages.
 //! Resolve constructors first. Only then is inst_next known for RIP-relative
 //! expressions, operand exports, and the final p-code expansion.
 use super::packed::*;
-use super::{CONSTANT, RAM, REGISTER, UNIQUE};
+use super::{Architecture, CONSTANT, RAM, REGISTER, UNIQUE};
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 
 struct Decoder<'a> {
@@ -77,6 +77,9 @@ impl Decoder<'_> {
         match e.kind {
             INT => e.get(VAL),
             END_EXP => self.next,
+            START_EXP => self.pc,
+            SUB => arg(0).wrapping_sub(arg(1)),
+            MINUS => arg(0).wrapping_neg(),
             TOKEN_FIELD | CONTEXT_FIELD => {
                 let low = e.get(START_BIT);
                 let high = e.get(END_BIT);
@@ -100,7 +103,11 @@ impl Decoder<'_> {
             }
             OPERAND_EXP => {
                 let op = &t.operands[e.get(INDEX) as usize];
-                self.eval(op.def.children()[1], op.start, t)
+                let expr = op.def.children().get(1).or_else(|| {
+                    let sym = op.def.symbol(op.def.find(SUBSYM)?);
+                    sym.children().first()
+                });
+                expr.map_or(0, |&expr| self.eval(expr, op.start, t))
             }
             NOT => !arg(0),
             PLUS_EXP => arg(0).wrapping_add(arg(1)),
@@ -127,7 +134,7 @@ impl Decoder<'_> {
         for &part in ctor.children() {
             match part.kind {
                 OPER => {
-                    let def = symbol(part.get(ID));
+                    let def = part.symbol(part.get(ID));
                     let pos = start + def.get(OFF) as usize;
                     t.operands.push(Operand {
                         def,
@@ -156,7 +163,11 @@ impl Decoder<'_> {
             let op = &mut t.operands[i];
             op.start = origin + def.get(OFF) as usize;
             op.end = op.start + def.get(MIN_LEN) as usize;
-            if let Some(sub) = def.find(SUBSYM).map(symbol).filter(|s| s.kind == SUBTABLE) {
+            if let Some(sub) = def
+                .find(SUBSYM)
+                .map(|id| def.symbol(id))
+                .filter(|s| s.kind == SUBTABLE)
+            {
                 let child = self.resolve(sub, op.start, depth + 1)?;
                 op.end = child.end;
                 op.tree = Some(child);
@@ -213,28 +224,34 @@ impl Decoder<'_> {
             return self.build(child);
         }
         let (value, text) = if let Some(id) = op.def.find(SUBSYM) {
-            let mut sym = symbol(id);
-            if matches!(sym.kind, VAR_LIST | VALUE_MAP) {
+            let mut sym = op.def.symbol(id);
+            if matches!(sym.kind, VAR_LIST | VALUE_MAP | NAME_SYM) {
                 let index = self.eval(sym.children()[0], op.start, t);
                 let item = sym.children().get(index as usize + 1)?;
-                if sym.kind == VALUE_MAP {
-                    let v = item.get(VAL);
+                if sym.kind != VAR_LIST {
+                    let (v, text) = if sym.kind == NAME_SYM {
+                        item.find(NAME)?;
+                        (index, item.string(NAME).to_owned())
+                    } else {
+                        let v = item.get(VAL);
+                        (v, scalar(v))
+                    };
                     return Some(Export {
                         value: var(CONSTANT, v, 0),
-                        text: scalar(v),
+                        text,
                         scalar_range: None,
                         pointer: None,
                         ops: vec![],
                     });
                 }
-                sym = symbol(item.find(ID)?);
+                sym = sym.symbol(item.find(ID)?);
             }
             if sym.kind != VARNODE {
                 return None;
             }
             (
                 var(space(sym.get(SPACE)), sym.get(OFF), sym.get(SIZE) as u32),
-                name(sym.get(ID)).to_owned(),
+                sym.name(sym.get(ID)).to_owned(),
             )
         } else {
             let v = self.eval(op.def.children()[1], op.start, t);
@@ -336,9 +353,21 @@ impl Decoder<'_> {
             .map(|o| self.operand(o, t))
             .collect::<Option<Vec<_>>>()?;
         let parts = t.ctor.children();
-        let template = parts.iter().find(|p| p.kind == TEMPLATE)?.children();
+        let Some(template) = parts.iter().find(|p| p.kind == TEMPLATE) else {
+            // A SLEIGH "unimpl" constructor still has valid assembly.
+            let value = var(CONSTANT, 0, 0);
+            let (text, scalar_range) = render(t.ctor, None, value, &args);
+            return Some(Export {
+                value,
+                pointer: None,
+                text,
+                scalar_range,
+                ops: vec![unimplemented_op()],
+            });
+        };
+        let template = template.children();
         let (value, pointer) = self.export(template[0], &args);
-        let (text, scalar_range) = render(t.ctor, template[0], value, &args);
+        let (text, scalar_range) = render(t.ctor, Some(template[0]), value, &args);
         let mut ops = vec![];
         let mut labels = vec![];
         let mut refs = vec![];
@@ -361,7 +390,7 @@ impl Decoder<'_> {
             for input in &fields[1..] {
                 let (v, ptr) = self.location(*input, &args);
                 if let Some(ptr) = ptr {
-                    memory(&mut ops, ptr, v, false)
+                    memory(t.ctor, &mut ops, ptr, v, false)
                 }
                 if input.children()[1].kind == RELATIVE {
                     refs.push((ops.len(), v.offset as usize))
@@ -380,7 +409,7 @@ impl Decoder<'_> {
                 inputs,
             });
             if let Some(ptr) = store {
-                memory(&mut ops, ptr, output.unwrap(), true)
+                memory(t.ctor, &mut ops, ptr, output.unwrap(), true)
             }
         }
         for (index, label) in refs {
@@ -403,7 +432,7 @@ impl Decoder<'_> {
 // through nested tables, and leave multi-part expressions alone.
 fn render(
     ctor: Node,
-    result: Node,
+    result: Option<Node>,
     value: Varnode,
     args: &[Export],
 ) -> (String, Option<std::ops::Range<usize>>) {
@@ -417,7 +446,11 @@ fn render(
                 if ctor.get(PARENT) == 0 && text.ends_with(',') && piece == " " {
                     continue;
                 }
-                text.push_str(piece);
+                if ctor.get(PARENT) == 0 && piece == ", " {
+                    text.push(',');
+                } else {
+                    text.push_str(piece);
+                }
             }
             OPPRINT => {
                 let index = part.get(ID);
@@ -426,7 +459,7 @@ fn render(
                     printed += 1;
                     if printed == 1
                         && let Some(range) = &arg.scalar_range
-                        && let Some(offset) = result.children().get(3)
+                        && let Some(offset) = result.and_then(|n| n.children().get(3))
                         && offset.kind == HANDLE
                         && offset.get(VAL) == index
                     {
@@ -448,10 +481,16 @@ fn render(
     (text, scalar_range)
 }
 
-fn memory(ops: &mut Vec<PcodeOp>, (pointer, plus): (Pointer, u64), data: Varnode, store: bool) {
+fn memory(
+    ctor: Node,
+    ops: &mut Vec<PcodeOp>,
+    (pointer, plus): (Pointer, u64),
+    data: Varnode,
+    store: bool,
+) {
     let mut ptr = pointer.address;
     if plus != 0 {
-        let temp = var(UNIQUE, bitrange_temp(), ptr.size);
+        let temp = var(UNIQUE, ctor.bitrange_temp(), ptr.size);
         ops.push(PcodeOp {
             opcode: Opcode::IntAdd,
             output: Some(temp),
@@ -475,16 +514,45 @@ fn memory(ops: &mut Vec<PcodeOp>, (pointer, plus): (Pointer, u64), data: Varnode
     });
 }
 
-pub(super) fn decode(bytes: &[u8], pc: u64) -> Option<(usize, String, Vec<PcodeOp>)> {
-    // x86-64.pspec: longMode=1, addrsize=2, opsize=1, rexprefix=0.
+fn unimplemented_op() -> PcodeOp {
+    PcodeOp {
+        opcode: Opcode::Unimplemented,
+        output: None,
+        inputs: vec![],
+    }
+}
+
+pub(super) fn decode(
+    arch: Architecture,
+    bytes: &[u8],
+    pc: u64,
+) -> Option<(usize, String, Vec<PcodeOp>)> {
     let mut decoder = Decoder {
         bytes,
-        context: 0x8900_0000_0000_0000,
+        context: match arch {
+            // x86-64.pspec: longMode=1, addrsize=2, opsize=1, rexprefix=0.
+            Architecture::X86_64 => 0x8900_0000_0000_0000,
+            // AARCH64.pspec disables ShowPAC, PAC_clobber, ShowBTI and ShowMemTag.
+            Architecture::AArch64 => 0,
+        },
         pc,
         next: 0,
     };
-    let tree = decoder.resolve(symbol(0), 0, 0)?;
+    let tree = decoder.resolve(arch.root(), 0, 0)?;
     decoder.next = pc.wrapping_add(tree.end as u64);
-    let result = decoder.build(&tree)?;
-    Some((tree.end, result.text.trim().to_owned(), result.ops))
+    let mut result = decoder.build(&tree)?;
+    // An operand with no export cannot supply a varnode (e.g. indexed
+    // USDOT). Ghidra replaces the entire failed expansion with UNIMPLEMENTED.
+    if result
+        .ops
+        .iter()
+        .any(|op| op.inputs.iter().chain(&op.output).any(|v| v.size == 0))
+    {
+        result.ops = vec![unimplemented_op()];
+    }
+    let text = match arch {
+        Architecture::X86_64 => result.text.trim().to_owned(),
+        Architecture::AArch64 => result.text,
+    };
+    Some((tree.end, text, result.ops))
 }

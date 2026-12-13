@@ -1,11 +1,32 @@
 //! Read the trusted, uncompressed SLA v4 resource. Record layout and IDs
 //! follow Ghidra's marshal.hh (PackedFormat) and slaformat.cc. Only the
-//! embedded language is parsed here, never bytes from an imported program.
+//! embedded languages are parsed here, never bytes from an imported program.
+use super::Architecture;
 use std::sync::LazyLock;
 
-const DATA: &[u8] = include_bytes!("x86-64.packed");
+impl Architecture {
+    fn data(self) -> &'static [u8] {
+        match self {
+            Self::X86_64 => include_bytes!("x86-64.packed"),
+            Self::AArch64 => include_bytes!("aarch64.packed"),
+        }
+    }
 
-// Element and attribute IDs used by the long-mode interpreter.
+    fn language(self) -> &'static Language {
+        static X86: LazyLock<Language> = LazyLock::new(|| parse(Architecture::X86_64));
+        static ARM: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64));
+        match self {
+            Self::X86_64 => &X86,
+            Self::AArch64 => &ARM,
+        }
+    }
+
+    pub(super) fn root(self) -> Node {
+        self.language().symbols[0]
+    }
+}
+
+// Element and attribute IDs used by the interpreter.
 pub const REAL: u8 = 1;
 pub const SPACE_ID: u8 = 3;
 pub const HANDLE: u8 = 4;
@@ -25,14 +46,18 @@ pub const RELATIVE: u8 = 31;
 pub const CONTEXT_OP: u8 = 32;
 pub const AND: u8 = 47;
 pub const LSHIFT: u8 = 49;
+pub const MINUS: u8 = 50;
 pub const MULT: u8 = 51;
 pub const NOT: u8 = 52;
 pub const OR: u8 = 53;
 pub const PLUS_EXP: u8 = 54;
 pub const RSHIFT: u8 = 55;
+pub const SUB: u8 = 56;
 pub const XOR: u8 = 57;
 pub const INT: u8 = 58;
 pub const END_EXP: u8 = 59;
+pub const START_EXP: u8 = 61;
+pub const NAME_SYM: u8 = 64;
 pub const SUBTABLE: u8 = 71;
 pub const VALUE_MAP: u8 = 73;
 pub const VAR_LIST: u8 = 76;
@@ -50,7 +75,7 @@ pub const CODE: u8 = 7;
 pub const MASK: u8 = 8;
 pub const INDEX: u8 = 9;
 pub const PIECE: u8 = 11;
-const NAME: u8 = 12;
+pub const NAME: u8 = 12;
 pub const START_BIT: u8 = 14;
 pub const SIZE: u8 = 15;
 pub const MIN_LEN: u8 = 18;
@@ -70,16 +95,20 @@ pub const WORD: u8 = 52;
 #[derive(Clone, Copy, Default)]
 pub struct Node {
     pub kind: u8,
+    arch: Architecture,
     attrs: u32,
     first: u32,
     count: u16,
 }
 
-struct Reader(usize);
+struct Reader {
+    pos: usize,
+    arch: Architecture,
+}
 impl Reader {
     fn byte(&mut self) -> u8 {
-        self.0 += 1;
-        DATA[self.0 - 1]
+        self.pos += 1;
+        self.arch.data()[self.pos - 1]
     }
 
     fn tag(&mut self) -> u8 {
@@ -105,7 +134,7 @@ impl Reader {
         }
         match ty >> 4 {
             3 => v = v.wrapping_neg(),
-            7 => self.0 += v as usize,
+            7 => self.pos += v as usize,
             _ => {}
         }
         (id, v)
@@ -114,12 +143,12 @@ impl Reader {
     // Store siblings contiguously for constant-time decision and constructor lookup.
     fn element(&mut self, arena: &mut Vec<Node>, stack: &mut Vec<Node>) -> Node {
         let kind = self.tag();
-        let attrs = self.0 as u32;
-        while DATA[self.0] >= 192 {
+        let attrs = self.pos as u32;
+        while self.arch.data()[self.pos] >= 192 {
             self.attr();
         }
         let base = stack.len();
-        while DATA[self.0] < 128 {
+        while self.arch.data()[self.pos] < 128 {
             let child = self.element(arena, stack);
             stack.push(child);
         }
@@ -128,6 +157,7 @@ impl Reader {
         let count = (stack.len() - base).try_into().unwrap();
         arena.extend(stack.drain(base..));
         Node {
+            arch: self.arch,
             kind,
             attrs,
             first,
@@ -150,12 +180,15 @@ impl Node {
     }
 
     pub fn children(self) -> &'static [Node] {
-        self.slice(&LANGUAGE.arena)
+        self.slice(&self.arch.language().arena)
     }
 
     pub fn find(self, id: u8) -> Option<u64> {
-        let mut r = Reader(self.attrs as usize);
-        while DATA[r.0] >= 192 {
+        let mut r = Reader {
+            pos: self.attrs as usize,
+            arch: self.arch,
+        };
+        while self.arch.data()[r.pos] >= 192 {
             let (k, v) = r.attr();
             if k == id {
                 return Some(v);
@@ -169,20 +202,23 @@ impl Node {
     }
 
     pub fn string(self, id: u8) -> &'static str {
-        let mut r = Reader(self.attrs as usize);
-        while DATA[r.0] >= 192 {
+        let mut r = Reader {
+            pos: self.attrs as usize,
+            arch: self.arch,
+        };
+        while self.arch.data()[r.pos] >= 192 {
             let (k, n) = r.attr();
             if k == id {
-                return std::str::from_utf8(&DATA[r.0 - n as usize..r.0]).unwrap();
+                return std::str::from_utf8(&self.arch.data()[r.pos - n as usize..r.pos]).unwrap();
             }
         }
         unreachable!("missing SLA string")
     }
 }
 
-static LANGUAGE: LazyLock<Language> = LazyLock::new(|| {
+fn parse(arch: Architecture) -> Language {
     let mut arena = Vec::new();
-    let root = Reader(0).element(&mut arena, &mut Vec::new());
+    let root = Reader { pos: 0, arch }.element(&mut arena, &mut Vec::new());
     let table = *root.slice(&arena).last().unwrap();
     let n = table.get(SYMBOL_SIZE) as usize;
     let mut symbols = vec![Node::default(); n];
@@ -204,16 +240,64 @@ static LANGUAGE: LazyLock<Language> = LazyLock::new(|| {
         names,
         unique_base: root.get(UNIQUE_BASE),
     }
-});
-
-pub fn symbol(id: u64) -> Node {
-    LANGUAGE.symbols[id as usize]
 }
 
-pub fn name(id: u64) -> &'static str {
-    LANGUAGE.names[id as usize]
+impl Node {
+    pub fn symbol(self, id: u64) -> Node {
+        self.arch.language().symbols[id as usize]
+    }
+
+    pub fn name(self, id: u64) -> &'static str {
+        self.arch.language().names[id as usize]
+    }
+
+    pub fn bitrange_temp(self) -> u64 {
+        self.arch.language().unique_base + 0x100
+    }
 }
 
-pub fn bitrange_temp() -> u64 {
-    LANGUAGE.unique_base + 0x100
+// Exercise the pinned A64 decision tree independently of the decoder's
+// constructor selection. Each leaf contains single-word instruction masks.
+#[test]
+#[ignore = "run with python3 tests/parity/lifting.py"]
+fn aarch64_patterns() {
+    fn walk(d: Node, words: &mut std::collections::BTreeSet<u32>) {
+        if d.get(SIZE) != 0 {
+            for &child in d.children() {
+                walk(child, words)
+            }
+            return;
+        }
+        for pair in d.children() {
+            let mut pat = pair.children()[0];
+            if pat.kind == COMBINE_PAT {
+                pat = *pat
+                    .children()
+                    .iter()
+                    .find(|x| x.kind != CONTEXT_PAT)
+                    .unwrap()
+            }
+            let block = pat.children()[0];
+            let [w] = block.children() else {
+                panic!("expected a single A64 pattern word")
+            };
+            let shift = 8 * block.get(OFF);
+            let mask = (w.get(MASK) >> shift) as u32;
+            let v = (w.get(VAL) >> shift) as u32;
+            for fill in [0, u32::MAX, 0x55555555, 0xaaaaaaaa, 0x217cbfe9, 0x0fac1573] {
+                words.insert((v | (fill & !mask)).swap_bytes());
+            }
+        }
+    }
+    let mut words = std::collections::BTreeSet::new();
+    walk(
+        *Architecture::AArch64.root().children().last().unwrap(),
+        &mut words,
+    );
+    let mut data = vec![];
+    for w in words {
+        data.extend(w.to_le_bytes());
+        data.extend([0; 12])
+    }
+    std::fs::write(std::env::var_os("FERRODORA_PATTERNS").unwrap(), data).unwrap();
 }

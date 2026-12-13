@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare independent long-mode decodes with the pinned Ghidra distribution."""
+"""Compare independent instruction lifts with the pinned Ghidra distribution."""
 import argparse
 import hashlib
 import os
@@ -11,8 +11,12 @@ import zlib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-LANGUAGE = ROOT / 'src/analysis/x86-64.packed'
-SLA_HASH = '302318e581190f1d5d01c0d10a68e790cbfc2c8429b3127bd3804a19438233cc'
+LANGUAGES = {
+    'x86-64': ('x86:LE:64:default', 'x86/data/languages/x86-64.sla', 'lift',
+               '302318e581190f1d5d01c0d10a68e790cbfc2c8429b3127bd3804a19438233cc'),
+    'aarch64': ('AARCH64:LE:64:v8A', 'AARCH64/data/languages/AARCH64.sla', 'aarch64',
+                '7cb361638886770685619f74488782a8afbdeb7fc8c8e89e974f13782c1e3c7f'),
+}
 
 
 def generated(seed, prefixes, modrm, count, random_prefixes):
@@ -26,7 +30,20 @@ def generated(seed, prefixes, modrm, count, random_prefixes):
         yield (prefix + rng.randbytes(16))[:16]
 
 
-def batches():
+def batches(arch, root):
+    if arch == 'aarch64':
+        examples = (HERE / 'fixtures/aarch64.hex').read_text().split()
+        yield 'examples', '24b5ecdf14df4a49d2d02823d231ce3a0431d00b2945e748d597f0c35df316c0', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(640)
+        yield 'encodings', 'f3d31e2f28b04039da8307c5a9a640332a6a63c278662f10ac91492a40a8ad62', (
+            (i << 16 | rng.randrange(65536)).to_bytes(4, 'little') + bytes(12) for i in range(65536))
+        patterns = root / 'patterns.bin'
+        subprocess.run(['cargo', 'test', '--offline', '--lib', 'aarch64_patterns', '--', '--ignored'],
+                       cwd=ROOT, check=True, env=dict(os.environ, FERRODORA_PATTERNS=str(patterns)))
+        yield 'patterns', '933f379373a0b38ff469007eea5b2befb7fbf712d846057b0fd88b01c39eebaf', (
+            patterns.read_bytes(),)
+        return
     examples = (HERE / 'fixtures/lift.hex').read_text().split()
     yield 'examples', '7ab9c553cc127a1a3c50cf63e5b37d5acfdbf383aa1663142dc79630208f7ad2', (
         bytes.fromhex(s).ljust(16, b'\0') for s in examples)
@@ -44,15 +61,22 @@ def batches():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--headless', default=os.environ.get('GHIDRA_HEADLESS', '/opt/ghidra/support/analyzeHeadless'))
+    parser.add_argument('--arch', choices=LANGUAGES)
     args = parser.parse_args()
-    headless = Path(args.headless).resolve()
-    sla = (headless.parent.parent / 'Ghidra/Processors/x86/data/languages/x86-64.sla').read_bytes()
-    if hashlib.sha256(sla).hexdigest() != SLA_HASH or zlib.decompress(sla[4:]) != LANGUAGE.read_bytes():
-        raise ValueError('expected the pinned Ghidra 12.3 DEV x86-64 language')
+    for arch in [args.arch] if args.arch else LANGUAGES:
+        compare(Path(args.headless).resolve(), arch)
+
+
+def compare(headless, arch):
+    processor, path, fixture, digest = LANGUAGES[arch]
+    sla = (headless.parent.parent / 'Ghidra/Processors' / path).read_bytes()
+    language = ROOT / f'src/analysis/{arch}.packed'
+    if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
+        raise ValueError(f'expected the pinned Ghidra 12.3 DEV {arch} language')
     with tempfile.TemporaryDirectory(prefix='ferrodora-lift-') as tmp:
         root = Path(tmp)
         env = dict(os.environ, XDG_CONFIG_HOME=str(root / 'config'), XDG_CACHE_HOME=str(root / 'cache'))
-        for name, digest, slots in batches():
+        for name, digest, slots in batches(arch, root):
             data = b''.join(slots)
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError(f'fixture hash mismatch for {name}')
@@ -63,16 +87,16 @@ def main():
             facts = folder / 'lift.facts'
             command = [headless, folder, 'project', '-import', image, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'LiftFacts.java', facts, '-deleteProject', '-loader', 'BinaryLoader',
-                       '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x401000']
+                       '-processor', processor, '-loader-baseAddr', '0x401000']
             result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if result.returncode or not facts.exists() or not facts.read_text().endswith('END\n'):
                 raise RuntimeError(result.stdout)
-            if name == 'examples' and facts.read_text() != (HERE / 'fixtures/lift.facts').read_text():
+            if name == 'examples' and facts.read_text() != (HERE / f'fixtures/{fixture}.facts').read_text():
                 raise ValueError('checked-in facts differ from Ghidra')
             subprocess.run(['cargo', 'test', '--offline', '--test', 'lifting', '--', '--ignored',
                             '--exact', 'live_ghidra_comparison'], cwd=ROOT, check=True,
-                           env=dict(os.environ, FERRODORA_LIFT_DIR=str(folder)))
-            print(f'{name} matched {len(data) // 16} slots', flush=True)
+                           env=dict(os.environ, FERRODORA_ARCH=arch, FERRODORA_LIFT_DIR=str(folder)))
+            print(f'{arch} {name} matched {len(data) // 16} slots', flush=True)
 
 
 if __name__ == '__main__':

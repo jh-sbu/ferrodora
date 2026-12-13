@@ -1,7 +1,7 @@
 # Ferrodora
 
-Ferrodora is an early Rust port of Ghidra. It supports headless binary
-inspection and x86-64 instruction lifting with no external Rust dependencies.
+Ferrodora is an early Rust port of Ghidra. It inspects binaries headlessly
+and lifts x86-64 and AArch64 instructions without external Rust dependencies.
 
 ```sh
 cargo run -- info /path/to/program
@@ -140,26 +140,33 @@ programs. Both commands print nothing for an absent directory.
 
 Thin Mach-O maps segments and skips the page-zero guard.
 
-## Lift an x86-64 instruction
+## Lift an x86-64 or AArch64 instruction
 
 ```sh
 cargo run -- lift tests/parity/fixtures/flow.elf 0x401000
+cargo run -- lift --slice 1 tests/parity/fixtures/sample.fat 0x3000
 cargo run -- lift --raw 0x1000 image.bin 0x1000
+cargo run -- lift --raw-aarch64 0x1000 arm64.bin 0x1000
 ```
 
 `lift` prints the length, assembly and ordered p-code for one instruction.
-It accepts the mapping options of `read`. The Rust API is `analysis::lift`.
-Both use the default long-mode context for each instruction and require the
-bytes to fit in one executable block. Raw input assumes x86-64. Invalid,
-truncated and over-15-byte instructions fail.
+The CLI and `analysis::lift` select the processor from the ELF64, PE32+ or
+Mach-O header, including the selected slice of a universal binary. Raw
+input defaults to x86-64. Use `--raw-aarch64 BASE` or
+`analysis::lift_raw(&program, pc, Architecture::AArch64)` for raw A64 bytes.
+Instructions must fit in one executable block. A64 instructions are four
+bytes long and require four-byte alignment. The x86-64 limit is 15 bytes.
 
-The native Rust interpreter uses the compiled `x86:LE:64:default` SLEIGH
-tables embedded from the pinned Ghidra build. It resolves prefix context,
-addressing modes and nested operands before expanding p-code templates.
-No Ghidra installation or JVM is needed to build or run Ferrodora.
-The [lifting comparison](tests/parity/README.md#x86-64-lifting) matched all
-82,041 inputs against Ghidra, including 49,546 decoded instructions and
-32,495 rejected inputs. This is sampled coverage of the pinned language.
+The native Rust interpreter embeds the pinned Ghidra SLEIGH tables for
+`x86:LE:64:default` and `AARCH64:LE:64:v8A`. Each lift starts in the
+language's default context. No Ghidra installation or JVM is needed to
+build or run Ferrodora.
+
+The [lifting comparisons](tests/parity/README.md#instruction-lifting)
+matched Ghidra on 82,041 x86-64 inputs and 91,406 AArch64 inputs.
+These are sampled checks. AArch64 coverage excludes big-endian data and
+the separate Apple Silicon language. When Ghidra emits `UNIMPLEMENTED`,
+the lifter preserves that operation and function analysis stops.
 
 ## Analyze and navigate a function
 
@@ -170,12 +177,12 @@ printf 'next\nnext\nshow\n' | cargo run -- open flow.frd at-return.frd
 cargo run -- open at-return.frd
 ```
 
-`analyze` accepts a known function entry in an x86-64 ELF, PE or thin Mach-O.
+`analyze` accepts a known function entry in an x86-64 or AArch64 ELF, PE or thin Mach-O.
 It reports reachable ranges, basic blocks, direct edges, instruction text and
 p-code. Function analysis follows fallthrough and direct unconditional jumps.
 It stops on a return or a revisit and rejects calls, conditional or indirect
 transfers, complex flow, overlapping instructions and functions exceeding
-65,536 instructions. A known constant copied to RAX and preserved until RET
+65,536 instructions. A known constant copied to RAX or X0 and preserved until return
 produces a C return statement. Writes to aliases such as AH invalidate it.
 Use `lift` to inspect individual instructions independently of these limits.
 
@@ -224,10 +231,10 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 | Projects, UI, and extensibility | `Framework/DB`, `Project`, `Docking`, and feature modules | Verify project persistence and migrations, repeatable headless analysis, interactive code navigation, and extension and scripting interfaces. Track each mirrored module until it has a parity test. |
 
 The headless import foundation and the planned loader checks are implemented
-for the pinned corpus. The first language for processor lifting is x86-64. Loader coverage
-is scoped to the formats, architectures and relocation types described above.
-The interpreter currently targets the SLEIGH features in the pinned x86-64
-language. Next, extend lifting comparisons to other languages in the mirror.
+for the pinned corpus. Loader coverage is scoped to the formats, architectures
+and relocation types described above. Processor lifting comparisons cover
+x86-64 long mode and little-endian AArch64 v8A. Next, extend the interpreter
+and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program
 projects, desktop UI and plugin compatibility remain open. Run
