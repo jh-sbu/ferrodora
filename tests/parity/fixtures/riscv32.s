@@ -20,3 +20,7 @@ csrrs a0, mepc, a1
 csrrwi a0, mstatus, 7
 ecall
 fence.i
+.globl riscv_constant_return
+riscv_constant_return:
+addi a0, zero, 42
+ret

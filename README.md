@@ -225,8 +225,10 @@ It reports reachable ranges, basic blocks, direct edges, instruction text and
 p-code. Function analysis follows fallthrough and direct unconditional jumps.
 It stops on a return or a revisit and rejects calls, conditional or indirect
 transfers, complex flow, overlapping instructions and functions exceeding
-65,536 instructions. A known constant copied to RAX, X0 or R0 and preserved until return
-produces a C return statement. Writes to aliases such as AH invalidate it.
+65,536 instructions. A known constant copied to the ABI return register
+(RAX, X0, R0, a0, v0 or r3) and preserved until return produces a C return
+statement. Analysis follows consecutive copies through temporary storage
+within one instruction. Writes to aliases such as AH invalidate the result.
 Use `lift` to inspect individual instructions independently of these limits.
 
 `project` saves a self-contained image and entry. `open` recomputes the analysis

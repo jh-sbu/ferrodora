@@ -141,6 +141,23 @@ fn riscv_elf_classes_select_the_matching_lifter() {
 }
 
 #[test]
+fn riscv_analysis_tracks_the_integer_return_register() {
+    for (image, entry) in [
+        (
+            include_bytes!("parity/fixtures/riscv32.o").as_slice(),
+            0x1_0044,
+        ),
+        (
+            include_bytes!("parity/fixtures/riscv64.o").as_slice(),
+            0x1_0046,
+        ),
+    ] {
+        let program = Program::from_bytes(image).unwrap();
+        assert_eq!(analyze(&program, entry).unwrap().return_value, Some(42));
+    }
+}
+
+#[test]
 fn riscv_compressed_alignment_and_32_bit_wraparound() {
     for arch in [Architecture::RiscV32, Architecture::RiscV64] {
         let program = Program::from_raw(&[0x01, 0x00], BASE).unwrap();

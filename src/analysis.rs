@@ -415,18 +415,25 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
             return Err(format!("overlapping instructions at {pc:#x}").into());
         }
         let mut conditional = false;
+        // RISC-V li copies an immediate into a unique temporary, then
+        // copies it into the destination. Follow consecutive copies only,
+        // since temporary storage can be reused within an instruction.
+        let mut temporary = None;
         for op in &ins.ops {
+            let copied = match (op.opcode, op.inputs.as_slice()) {
+                (Opcode::Copy, [src]) if src.space == CONSTANT => Some(src.offset),
+                (Opcode::Copy, [src]) if src.space == UNIQUE => {
+                    temporary.filter(|(v, _)| v == src).map(|(_, value)| value)
+                }
+                _ => None,
+            };
+            temporary = op.output.filter(|v| v.space == UNIQUE).zip(copied);
             if let Some(v) = op.output
                 && v.space == REGISTER
                 && (return_offset..return_offset + u64::from(return_size)).contains(&v.offset)
             {
-                result = if !conditional
-                    && v.offset == return_offset
-                    && v.size == return_size
-                    && op.opcode == Opcode::Copy
-                    && op.inputs[0].space == CONSTANT
-                {
-                    Some(op.inputs[0].offset)
+                result = if !conditional && v.offset == return_offset && v.size == return_size {
+                    copied
                 } else {
                     None
                 };
