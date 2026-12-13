@@ -85,6 +85,8 @@ public class ExportFacts extends GhidraScript {
                 peTls(out);
             } else if (args[0].equals("imports")) {
                 peImports(out);
+            } else if (args[0].equals("short") || args[0].equals("oversized")) {
+                bytes(out, 0x401000, 8);
             } else if (args[0].equals("pe")) {
                 bytes(out, 0x401000, 4);
             } else if (args[0].equals("macho")) {

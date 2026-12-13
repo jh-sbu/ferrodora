@@ -27,6 +27,8 @@ The repository's upstream source reference is Ghidra 12.3 DEV commit `89a3e1f6f0
 | `certificates.pe` | File offsets, lengths, revisions and types of two synthetic certificates with inter-record padding |
 | `tables.pe` | PE32+ RCDATA type, UTF-16 name, language IDs and all four data fields for two leaves, plus both AMD64 runtime function triples |
 | `metadata.pe` | All eight fields of two PE debug records and the target RVAs and types of two HIGHLOW relocations |
+| `short.pe` | Four surviving bytes and four zero-fill bytes with a truncated section, oversized header and excessive directory count |
+| `oversized.pe` | Eight bytes inside VirtualSize when SizeOfRawData is 0xffffffff |
 | `sample.pe` | Four bytes in an aligned PE32 `.text` section |
 | `tls.pe` | All six PE32 TLS directory fields and two callback virtual addresses in table order |
 | `imports.pe` | Bound module and forwarder names and timestamps; delay module name, timestamp, named and ordinal imports and IAT slot RVAs |
@@ -82,3 +84,8 @@ ld --build-id=none -e narrow -o width.elf /tmp/ferrowidth.o
 language ID under the mirror, including build templates. It lists the scoped
 tests associated with each item. A listed comparison establishes only the
 specific facts described above.
+
+The recovery comparisons stay within the declared virtual size. On an earlier
+four-byte VirtualSize variant, Ghidra 12.1.2 stopped at the fourth byte.
+Ferrodora follows the mirrored PeLoader and SectionHeader alignment rules
+and retains the aligned tail. Rust tests check the boundary of file backing.

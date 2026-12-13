@@ -503,7 +503,7 @@ impl<'a> Program<'a> {
 
     /// Imports PE metadata and maps headers and sections at the preferred image base.
     pub fn from_pe(bytes: &'a [u8]) -> Result<Self, ImportError> {
-        let pe = Pe::parse(bytes).map_err(ImportError::Pe)?;
+        let pe = Pe::parse_recovering(bytes).map_err(ImportError::Pe)?;
         let reader = Reader::new(bytes, Endian::Little);
         let mut memory = Memory::default();
         let size = pe.effective_header_size();

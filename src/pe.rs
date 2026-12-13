@@ -37,6 +37,8 @@ pub struct Pe {
     pub section_alignment: u32,
     pub directories: Vec<DataDirectory>,
     pub sections: Vec<PeSection>,
+    /// Adjustments made when parsing incomplete or inconsistent input.
+    pub warnings: Vec<String>,
     structural_header_size: u64,
     file_len: u64,
 }
@@ -617,7 +619,18 @@ impl Pe {
         }
         Ok(Some(blocks))
     }
+    /// Strictly validate declared header and raw section ranges.
     pub fn parse(bytes: &[u8]) -> Result<Self, PeError> {
+        Self::parse_headers(bytes, false)
+    }
+
+    /// Import intact structural headers even when padding or section tails
+    /// are missing. Directory payloads still require actual file bytes.
+    pub fn parse_recovering(bytes: &[u8]) -> Result<Self, PeError> {
+        Self::parse_headers(bytes, true)
+    }
+
+    fn parse_headers(bytes: &[u8], recover: bool) -> Result<Self, PeError> {
         let r = Reader::new(bytes, Endian::Little);
         if r.bytes(0, 2)? != b"MZ" {
             return Err(PeError::Invalid("missing DOS signature"));
@@ -657,9 +670,23 @@ impl Pe {
             u64::from(opt.u32(count_offset)?)
         };
         let directory_offset = count_offset + 4;
-        if directory_count > optional_size.saturating_sub(directory_offset) / 8 {
+        let mut warnings = Vec::new();
+        let capacity = optional_size.saturating_sub(directory_offset) / 8;
+        let directory_count = if recover {
+            // OptionalHeader caps the count at IMAGE_NUMBEROF_DIRECTORY_ENTRIES.
+            // Never consume section headers as additional directories.
+            let count = directory_count.min(16).min(capacity);
+            if count != directory_count {
+                warnings.push(format!(
+                    "limited {directory_count} data directories to {count}"
+                ));
+            }
+            count
+        } else if directory_count > capacity {
             return Err(PeError::Invalid("data directories exceed optional header"));
-        }
+        } else {
+            directory_count
+        };
         let mut directories = Vec::with_capacity(directory_count as usize);
         for index in 0..directory_count {
             let pos = directory_offset + index * 8;
@@ -669,7 +696,11 @@ impl Pe {
                 size: opt.u32(pos + 4)?,
             });
         }
-        r.bytes(0, u64::from(header_size))?;
+        if !recover {
+            r.bytes(0, u64::from(header_size))?;
+        } else if u64::from(header_size) > bytes.len() as u64 {
+            warnings.push("clipped headers at end of file".into());
+        }
         let section_table = optional + optional_size;
         r.bytes(section_table, count * 40)?;
         let mut sections = Vec::with_capacity(count as usize);
@@ -685,11 +716,30 @@ impl Pe {
                 raw_offset: r.u32(pos + 20)?,
                 characteristics: r.u32(pos + 36)?,
             };
-            if section.raw_size != 0 {
+            if recover
+                && section.raw_size != 0
+                && u64::from(section.raw_offset) > bytes.len() as u64
+            {
+                return Err(PeError::Invalid("section starts beyond end of file"));
+            }
+            if !recover && section.raw_size != 0 {
                 if section.raw_offset == 0 {
                     return Err(PeError::Invalid("nonempty section has no raw data offset"));
                 }
                 r.bytes(u64::from(section.raw_offset), u64::from(section.raw_size))?;
+            }
+            if recover && section.raw_size != 0 {
+                if section.raw_offset == 0 {
+                    warnings.push(format!("section {i} has no raw pointer, using zeroes"));
+                } else if section.raw_size > i32::MAX as u32 {
+                    warnings.push(format!(
+                        "section {i} has negative raw size, using virtual size"
+                    ));
+                } else if u64::from(section.raw_offset) + u64::from(section.raw_size)
+                    > bytes.len() as u64
+                {
+                    warnings.push(format!("clipped section {i} at end of file"));
+                }
             }
             sections.push(section);
         }
@@ -703,6 +753,7 @@ impl Pe {
             section_alignment,
             directories,
             sections,
+            warnings,
             structural_header_size: optional
                 + optional_size.max(match width {
                     PeWidth::Pe32 => 224,
@@ -728,7 +779,12 @@ impl Pe {
     /// Computes aligned section placement and its file-backed prefix.
     pub fn effective_section_layout(&self, section: &PeSection) -> Option<PeSectionLayout> {
         let virtual_address = align_up(section.virtual_address, self.section_alignment)?;
-        let aligned_raw = align_up(section.raw_size, self.file_alignment)?;
+        // SectionHeader substitutes VirtualSize for a negative signed raw size.
+        let aligned_raw = if section.raw_size > i32::MAX as u32 {
+            section.virtual_size
+        } else {
+            align_up(section.raw_size, self.file_alignment)?
+        };
         let virtual_size = if section.virtual_size == 0 {
             aligned_raw
         } else {
@@ -767,7 +823,7 @@ impl Pe {
         let mut overlaps = 0;
         if start < self.effective_header_size() {
             overlaps += 1;
-            if end <= u64::from(self.header_size) {
+            if end <= u64::from(self.header_size).min(self.file_len) {
                 result = Some(start);
             }
         }

@@ -51,8 +51,12 @@ PE reports file and section alignment, directory RVAs, and file offsets for
 unambiguously backed ranges. The certificate directory stores a file offset
 directly. PE maps aligned headers and sections at its preferred image base.
 Directory payloads require both declared and effective file-backed ranges. Zero
-alignment leaves values unchanged. Ferrodora rejects overflowing section
-layouts and declared raw ranges outside the file. For PE, `symbols` lists
+alignment leaves values unchanged. `Pe::parse` validates declared ranges strictly.
+CLI commands and program imports use `Pe::parse_recovering`. They clip header
+padding and raw tails to EOF, cap directory counts at 16 and the space available,
+and substitute virtual size for negative signed raw sizes. Missing raw pointers
+yield zero-filled mappings. `info` reports recovery warnings. Truncated structural
+headers, raw starts beyond EOF and overflowing layouts still fail import. For PE, `symbols` lists
 export RVAs, ordinals, aliases, and forwarder strings.
 `relocations` lists PE base relocation types and HIGHADJ companions.
 `imports` lists regular PE import libraries and their IAT slot RVAs, names and

@@ -95,6 +95,9 @@ fn info(out: &mut impl Write, program: &Program<'_>) -> io::Result<()> {
                 pe.section_alignment,
                 pe.file_alignment
             )?;
+            for warning in &pe.warnings {
+                writeln!(out, "  warning: {warning}")?;
+            }
             for section in &pe.sections {
                 writeln!(
                     out,
@@ -200,7 +203,7 @@ fn print_symbols(out: &mut impl Write, elf: &Elf<'_>) -> Result<(), Box<dyn Erro
 }
 
 fn print_pe_symbols(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
-    let pe = Pe::parse(bytes)?;
+    let pe = Pe::parse_recovering(bytes)?;
     if let Some(exports) = pe.exports(bytes)? {
         for export in exports.entries {
             if export.rva == 0 {
@@ -234,7 +237,7 @@ fn print_pe_symbols(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Er
 }
 
 fn print_pe_tls(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
-    if let Some(tls) = Pe::parse(bytes)?.tls(bytes)? {
+    if let Some(tls) = Pe::parse_recovering(bytes)?.tls(bytes)? {
         writeln!(
             out,
             "raw_start_va={:#x} raw_end_va={:#x} index_va={:#x} callbacks_va={:#x} zero_fill={} characteristics={:#x}",
@@ -289,7 +292,7 @@ fn print_pe_import_target(out: &mut impl Write, target: PeImportTarget<'_>) -> i
 }
 
 fn print_pe_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
-    let pe = Pe::parse(bytes)?;
+    let pe = Pe::parse_recovering(bytes)?;
     for library in pe.imports(bytes)?.unwrap_or_default() {
         for entry in library.entries {
             write!(
@@ -305,7 +308,7 @@ fn print_pe_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Er
 }
 
 fn print_pe_delay_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
-    let pe = Pe::parse(bytes)?;
+    let pe = Pe::parse_recovering(bytes)?;
     for library in pe.delay_imports(bytes)?.unwrap_or_default() {
         if library.entries.is_empty() {
             writeln!(
@@ -330,7 +333,7 @@ fn print_pe_delay_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<
 }
 
 fn print_pe_bound_imports(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
-    let pe = Pe::parse(bytes)?;
+    let pe = Pe::parse_recovering(bytes)?;
     for library in pe.bound_imports(bytes)?.unwrap_or_default() {
         if library.forwarders.is_empty() {
             writeln!(
@@ -378,7 +381,7 @@ fn print_relocations(out: &mut impl Write, elf: &Elf<'_>) -> Result<(), Box<dyn 
 }
 
 fn print_pe_relocations(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
-    let pe = Pe::parse(bytes)?;
+    let pe = Pe::parse_recovering(bytes)?;
     for block in pe.base_relocations(bytes)?.unwrap_or_default() {
         for entry in block.entries {
             write!(
@@ -485,13 +488,13 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         .map_err(|err| format!("{}: {err}", std::path::Path::new(path).display()))?;
     match command {
         "resources" => {
-            if let Some(root) = Pe::parse(&bytes)?.resources(&bytes)? {
+            if let Some(root) = Pe::parse_recovering(&bytes)?.resources(&bytes)? {
                 print_resources(out, &root, &mut String::new())?;
             }
             return Ok(());
         }
         "exceptions" => {
-            for entry in Pe::parse(&bytes)?
+            for entry in Pe::parse_recovering(&bytes)?
                 .exception_entries(&bytes)?
                 .unwrap_or_default()
             {
@@ -513,7 +516,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         "debug" => {
-            for entry in Pe::parse(&bytes)?
+            for entry in Pe::parse_recovering(&bytes)?
                 .debug_entries(&bytes)?
                 .unwrap_or_default()
             {
@@ -533,7 +536,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         "certificates" => {
-            for entry in Pe::parse(&bytes)?.certificates(&bytes)? {
+            for entry in Pe::parse_recovering(&bytes)?.certificates(&bytes)? {
                 writeln!(
                     out,
                     "offset={:#x} length={} revision={:#x} type={:#x}",
@@ -543,7 +546,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         "load-config" => {
-            if let Some(config) = Pe::parse(&bytes)?.load_config(&bytes)? {
+            if let Some(config) = Pe::parse_recovering(&bytes)?.load_config(&bytes)? {
                 for (name, value) in config.fields {
                     writeln!(out, "{name}={value:#x}")?;
                 }

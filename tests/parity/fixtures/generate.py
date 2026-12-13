@@ -159,3 +159,15 @@ struct.pack_into('<II', certs, 0xf8 + 4 * 8, len(certs), 32)
 certs.extend(struct.pack('<IHH3s5x', 11, 0x100, 1, b'abc'))
 certs.extend(struct.pack('<IHH8s', 16, 0x200, 2, b'abcdefgh'))
 (P / 'certificates.pe').write_bytes(certs)
+
+# Preserve the section prefix but truncate its declared raw extent.
+short = bytearray((P / 'sample.pe').read_bytes()[:0x204])
+put(short, s + 8, 'I', 0x200)
+put(short, 0xf4, 'I', 100)
+put(short, 0xd4, 'I', 0x400)
+(P / 'short.pe').write_bytes(short)
+oversized = bytearray((P / 'sample.pe').read_bytes())
+put(oversized, s + 8, 'I', 8)
+put(oversized, s + 16, 'I', 0xffffffff)
+oversized[0x204:0x208] = b'tail'
+(P / 'oversized.pe').write_bytes(oversized)
