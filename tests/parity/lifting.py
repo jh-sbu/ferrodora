@@ -14,11 +14,19 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 ARM_SLA = 'ARM/data/languages/ARM8_le.sla'
 ARM_SHA = '8b30b79d2b5029083d3923905879c5a7b155768cdeb2c6c31a39908ad5e86f9d'
+X86_64_SLA = 'x86/data/languages/x86-64.sla'
+X86_64_SHA = '302318e581190f1d5d01c0d10a68e790cbfc2c8429b3127bd3804a19438233cc'
+X86_SLA = 'x86/data/languages/x86.sla'
+X86_SHA = '48c45845c7246d7396d7b8b3d0652ff8fc91d21da7a43dd60fc47c72b143c13f'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM_SLA, 'arm32', ARM_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM_SLA, 'thumb', ARM_SHA),
-    'x86-64': ('x86:LE:64:default', 'x86/data/languages/x86-64.sla', 'lift',
-               '302318e581190f1d5d01c0d10a68e790cbfc2c8429b3127bd3804a19438233cc'),
+    'x86-64': ('x86:LE:64:default', X86_64_SLA, 'lift', X86_64_SHA),
+    'x86-64-compat32': ('x86:LE:64:compat32', X86_64_SLA, 'x86-64-compat32', X86_64_SHA),
+    'x86-32': ('x86:LE:32:default', X86_SLA, 'x86-32', X86_SHA),
+    'x86-32-smm': ('x86:LE:32:System Management Mode', X86_SLA, 'x86-32-smm', X86_SHA),
+    'x86-16-protected': ('x86:LE:16:Protected Mode', X86_SLA, 'x86-16-protected', X86_SHA),
+    'x86-16-real': ('x86:LE:16:Real Mode', X86_SLA, 'x86-16-real', X86_SHA),
     'aarch64': ('AARCH64:LE:64:v8A', 'AARCH64/data/languages/AARCH64.sla', 'aarch64',
                 '7cb361638886770685619f74488782a8afbdeb7fc8c8e89e974f13782c1e3c7f'),
     'powerpc32': ('PowerPC:BE:32:default', 'PowerPC/data/languages/ppc_32_be.sla', 'powerpc32',
@@ -136,9 +144,17 @@ def batches(arch, root):
         yield 'csrs', '53ee855e5faabb3c66c4e1ac136948feb2475934a0567e3e519a4f24f4d130c1', (
             (i << 20 | 0x59573).to_bytes(4, 'little') + bytes(12) for i in range(4096))
         return
-    examples = (HERE / 'fixtures/lift.hex').read_text().split()
-    yield 'examples', '7ab9c553cc127a1a3c50cf63e5b37d5acfdbf383aa1663142dc79630208f7ad2', (
-        bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+    fixture = LANGUAGES[arch][2]
+    examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+    digest = {
+        'x86-64': '7ab9c553cc127a1a3c50cf63e5b37d5acfdbf383aa1663142dc79630208f7ad2',
+        'x86-64-compat32': '2810f8c74e9214688ce4b48636c98f644223399d5ee5a1adae98cb22d986b7dd',
+        'x86-32': '2810f8c74e9214688ce4b48636c98f644223399d5ee5a1adae98cb22d986b7dd',
+        'x86-32-smm': '88d65522a75d5d4ea9f3fd7cb6527bcbcda6f66ec8e3ffdd69cfbabd29cd9521',
+        'x86-16-protected': '88d65522a75d5d4ea9f3fd7cb6527bcbcda6f66ec8e3ffdd69cfbabd29cd9521',
+        'x86-16-real': '88d65522a75d5d4ea9f3fd7cb6527bcbcda6f66ec8e3ffdd69cfbabd29cd9521',
+    }[arch]
+    yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
     yield 'opcodes', '7927eb3206f2b5e1bb59d3e6713399db0fd97909708c3a51b807fee5a82a0d47', generated(
         1234, ['', '48', '66', '67', 'f3', 'f2', '0f', '480f', '660f', 'f20f', 'f30f',
                '660f38', '660f3a', 'c5f8', 'c4e27d', '62f17c48', '62f27d48', '62f37d48'],
@@ -164,6 +180,11 @@ def compare(headless, arch):
     sla = (headless.parent.parent / 'Ghidra/Processors' / path).read_bytes()
     table = {
         'thumb': 'arm32',
+        'x86-64-compat32': 'x86-64',
+        'x86-32': 'x86',
+        'x86-32-smm': 'x86',
+        'x86-16-protected': 'x86',
+        'x86-16-real': 'x86',
         'mips32-be': 'mips32be',
         'mips32-le': 'mips32le',
         'mips64-be': 'mips64be',
@@ -198,9 +219,11 @@ def compare(headless, arch):
             image = folder / 'lift.bin'
             image.write_bytes(data)
             facts = folder / 'lift.facts'
+            loader_base = '1000:0000' if arch == 'x86-16-real' else '0x401000'
+            script_base = '0x10000' if arch == 'x86-16-real' else '0x401000'
             command = [headless, folder, 'project', '-import', image, '-noanalysis', '-scriptPath', HERE,
-                       '-postScript', 'LiftFacts.java', facts, '-deleteProject', '-loader', 'BinaryLoader',
-                       '-processor', processor, '-loader-baseAddr', '0x401000']
+                       '-postScript', 'LiftFacts.java', facts, script_base, '-deleteProject',
+                       '-loader', 'BinaryLoader', '-processor', processor, '-loader-baseAddr', loader_base]
             result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if result.returncode or not facts.exists() or not facts.read_text().endswith('END\n'):
                 raise RuntimeError(result.stdout)

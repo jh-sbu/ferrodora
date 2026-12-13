@@ -336,7 +336,7 @@ impl Decoder<'_> {
         let size = field(1) as u32;
         let mut value = var(field(0) as u32, field(3), size);
         if value.space == RAM {
-            value.offset &= self.arch.address_mask();
+            value.offset = self.arch.truncate_address(value.offset);
         }
         if parts[2].kind == REAL {
             let ptr = if parts[3].kind == HANDLE {
@@ -368,7 +368,7 @@ impl Decoder<'_> {
             self.fix(parts[2], args) as u32,
         );
         if v.space == RAM {
-            v.offset &= self.arch.address_mask();
+            v.offset = self.arch.truncate_address(v.offset);
         } else if v.space == CSREG && offset.kind == HANDLE {
             // A CSR handle contains a word index. Fixed varnodes already
             // carry byte offsets, including floating-point control registers.
@@ -399,7 +399,7 @@ impl Decoder<'_> {
         let Some(template) = parts.iter().find(|p| p.kind == TEMPLATE) else {
             // A SLEIGH "unimpl" constructor still has valid assembly.
             let value = var(CONSTANT, 0, 0);
-            let (text, scalar_range) = render(t.ctor, None, value, &args);
+            let (text, scalar_range) = render(self.arch, t.ctor, None, value, &args);
             return Some(Export {
                 value,
                 pointer: None,
@@ -410,7 +410,7 @@ impl Decoder<'_> {
         };
         let template = template.children();
         let (value, pointer) = self.export(template[0], &args);
-        let (text, scalar_range) = render(t.ctor, Some(template[0]), value, &args);
+        let (text, scalar_range) = render(self.arch, t.ctor, Some(template[0]), value, &args);
         let mut ops = vec![];
         let mut labels = vec![];
         let mut refs = vec![];
@@ -481,6 +481,7 @@ impl Decoder<'_> {
 // when the export references that same operand. Preserve delimiters
 // through nested tables, and leave multi-part expressions alone.
 fn render(
+    arch: Architecture,
     ctor: Node,
     result: Option<Node>,
     value: Varnode,
@@ -542,7 +543,21 @@ fn render(
     } else if value.space == RAM
         && let Some(range) = scalar_range.take()
     {
-        text.replace_range(range, &format!("{:#010x}", value.offset));
+        let formatted = match arch {
+            Architecture::X86_16Real => {
+                let (seg, off) = if value.offset > 0xfffff {
+                    (0xffff, value.offset - 0xffff0)
+                } else {
+                    ((value.offset >> 4) & 0xf000, value.offset & 0xffff)
+                };
+                format!("0x{seg:04x}:{off:04x}")
+            }
+            Architecture::X86_16Protected | Architecture::X86_32Smm => {
+                format!("0x{:04x}:{:04x}", value.offset >> 16, value.offset & 0xffff)
+            }
+            _ => format!("{:#010x}", value.offset),
+        };
+        text.replace_range(range, &formatted);
     }
     (text, scalar_range)
 }
@@ -627,12 +642,12 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
     if delay_slots != 0 {
         // The embedded MIPS languages use one four-byte slot. Restrict the
         // nested decode to those bytes, rejecting a second delayed transfer.
-        let slot_pc = pc.wrapping_add(tree.end as u64) & arch.address_mask();
+        let slot_pc = arch.truncate_address(pc.wrapping_add(tree.end as u64));
         let slot = decode(initial, bytes.get(tree.end..)?, slot_pc)?;
         consumed += slot.len;
         decoder.delay_ops = Some(slot.ops);
     }
-    decoder.next = pc.wrapping_add(consumed as u64) & arch.address_mask();
+    decoder.next = arch.truncate_address(pc.wrapping_add(consumed as u64));
     let mut result = decoder.build(&tree)?;
     // An operand with no export cannot supply a varnode (e.g. indexed
     // USDOT). Ghidra replaces the entire failed expansion with UNIMPLEMENTED.
@@ -643,9 +658,10 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
     {
         result.ops = vec![unimplemented_op()];
     }
-    let text = match arch {
-        Architecture::X86_64 => result.text.trim().to_owned(),
-        _ => result.text,
+    let text = if arch.is_x86() {
+        result.text.trim().to_owned()
+    } else {
+        result.text
     };
     Some(Decoded {
         len: tree.end,

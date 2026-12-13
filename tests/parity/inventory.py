@@ -18,7 +18,7 @@ CHECKS = {
     'Ghidra/Processors/PowerPC': 'ppc.o (ELF placement), LiftFacts.java (big-endian 32/64-bit p-code)',
     'Ghidra/Processors/ARM': 'LiftFacts.java (little-endian v8 and v8T)',
     'Ghidra/Processors/AARCH64': 'LiftFacts.java (little-endian v8A)',
-    'Ghidra/Processors/x86': 'LiftFacts.java (long mode), FlowFacts.java (analysis)',
+    'Ghidra/Processors/x86': 'LiftFacts.java (all 6 modes), FlowFacts.java (analysis)',
 }
 LIFTING = {
     'MIPS:BE:32:default': 'mips32-be.hex, lifting.py',
@@ -30,6 +30,11 @@ LIFTING = {
     'ARM:LE:32:v8': 'arm32.hex, lifting.py',
     'ARM:LE:32:v8T': 'thumb.hex, lifting.py',
     'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf',
+    'x86:LE:64:compat32': 'x86-64-compat32.hex, lifting.py',
+    'x86:LE:32:default': 'x86-32.hex, lifting.py',
+    'x86:LE:32:System Management Mode': 'x86-32-smm.hex, lifting.py',
+    'x86:LE:16:Protected Mode': 'x86-16-protected.hex, lifting.py',
+    'x86:LE:16:Real Mode': 'x86-16-real.hex, lifting.py',
     'AARCH64:LE:64:v8A': 'aarch64.hex, lifting.py',
     'PowerPC:BE:32:default': 'powerpc32.hex, lifting.py',
     'PowerPC:BE:64:default': 'powerpc64.hex, lifting.py',

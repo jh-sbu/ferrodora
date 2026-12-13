@@ -1,7 +1,7 @@
 # Ferrodora
 
 Ferrodora is an early Rust port of Ghidra. It inspects binaries headlessly
-and lifts x86-64, AArch64, ARM32, Thumb, RISC-V, MIPS and PowerPC instructions
+and lifts x86 (16-, 32- and 64-bit), AArch64, ARM32, Thumb, RISC-V, MIPS and PowerPC instructions
 without external Rust dependencies.
 
 ```sh
@@ -147,6 +147,11 @@ Thin Mach-O maps segments and skips the page-zero guard.
 cargo run -- lift tests/parity/fixtures/flow.elf 0x401000
 cargo run -- lift --slice 1 tests/parity/fixtures/sample.fat 0x3000
 cargo run -- lift --raw 0x1000 image.bin 0x1000
+cargo run -- lift --raw-x86-64-compat32 0x1000 image.bin 0x1000
+cargo run -- lift --raw-x86-32 0x1000 image.bin 0x1000
+cargo run -- lift --raw-x86-32-smm 0x1000 image.bin 0x1000
+cargo run -- lift --raw-x86-16-protected 0x1000 image.bin 0x1000
+cargo run -- lift --raw-x86-16-real 0x10000 image.bin 0x10000
 cargo run -- lift --raw-aarch64 0x1000 arm64.bin 0x1000
 cargo run -- lift --raw-arm32 0x1000 arm.bin 0x1000
 cargo run -- lift --raw-thumb 0x1000 thumb.bin 0x1000
@@ -198,7 +203,7 @@ matched Ghidra on these samples.
 
 | Processor | Ghidra language | Inputs |
 | --- | --- | ---: |
-| x86-64 | `x86:LE:64:default` | 82,041 |
+| x86 | `x86:LE:64:default`, `x86:LE:64:compat32`, `x86:LE:32:default`, `x86:LE:32:System Management Mode`, `x86:LE:16:Protected Mode`, `x86:LE:16:Real Mode` | 492,301 |
 | AArch64 | `AARCH64:LE:64:v8A` | 91,406 |
 | ARM32 | `ARM:LE:32:v8` | 65,568 |
 | Thumb | `ARM:LE:32:v8T` | 131,108 |
@@ -278,7 +283,8 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 The headless import foundation and the planned loader checks are implemented
 for the pinned corpus. Loader coverage is scoped to the formats, architectures
 and relocation types described above. Processor lifting comparisons cover
-x86-64 long mode, little-endian AArch64 v8A, little-endian ARM v8 in ARM and
+all six x86 modes (16-bit Real/Protected, 32-bit default/SMM, 64-bit default/compat32),
+little-endian AArch64 v8A, little-endian ARM v8 in ARM and
 Thumb modes, little-endian RISC-V, big-endian PowerPC and both MIPS byte
 orders at 32 and 64 bits. Continue extending the
 interpreter and comparisons to additional languages in the mirror.

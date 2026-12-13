@@ -18,7 +18,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
-  ferrodora lift [--raw BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-powerpc32 BASE | --raw-powerpc64 BASE | --raw-riscv32 BASE | --raw-riscv64 BASE | --raw-mips32-be BASE | --raw-mips32-le BASE | --raw-mips64-be BASE | --raw-mips64-le BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
+  ferrodora lift [--raw BASE | --raw-x86-64-compat32 BASE | --raw-x86-32 BASE | --raw-x86-32-smm BASE | --raw-x86-16-protected BASE | --raw-x86-16-real BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-powerpc32 BASE | --raw-powerpc64 BASE | --raw-riscv32 BASE | --raw-riscv64 BASE | --raw-mips32-be BASE | --raw-mips32-le BASE | --raw-mips64-be BASE | --raw-mips64-le BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
   ferrodora analyze FILE ADDRESS
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -453,6 +453,23 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (input, args) = match args {
         [flag, value, rest @ ..] if matches!(command, "info" | "read" | "lift") => {
             match flag.to_str() {
+                Some("--raw-x86-64-compat32") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::X86_64Compat32),
+                    rest,
+                ),
+                Some("--raw-x86-32") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::X86_32), rest)
+                }
+                Some("--raw-x86-32-smm") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::X86_32Smm), rest)
+                }
+                Some("--raw-x86-16-protected") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::X86_16Protected),
+                    rest,
+                ),
+                Some("--raw-x86-16-real") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::X86_16Real), rest)
+                }
                 Some("--raw-aarch64") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::AArch64), rest)
                 }

@@ -55,6 +55,11 @@ pub struct Instruction {
 pub enum Architecture {
     #[default]
     X86_64,
+    X86_64Compat32,
+    X86_32,
+    X86_32Smm,
+    X86_16Protected,
+    X86_16Real,
     AArch64,
     Arm32,
     Thumb,
@@ -69,9 +74,25 @@ pub enum Architecture {
 }
 
 impl Architecture {
+    pub(crate) fn is_x86(self) -> bool {
+        matches!(
+            self,
+            Self::X86_64
+                | Self::X86_64Compat32
+                | Self::X86_32
+                | Self::X86_32Smm
+                | Self::X86_16Protected
+                | Self::X86_16Real
+        )
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
-            Self::Arm32
+            Self::X86_32
+            | Self::X86_32Smm
+            | Self::X86_16Protected
+            | Self::X86_16Real
+            | Self::Arm32
             | Self::Thumb
             | Self::PowerPC32
             | Self::RiscV32
@@ -81,8 +102,19 @@ impl Architecture {
         }
     }
 
-    fn address_mask(self) -> u64 {
-        u64::MAX >> (64 - 8 * self.pointer_size())
+    fn max_address(self) -> u64 {
+        match self {
+            Self::X86_16Real => 0x10_ffef,
+            _ => u64::MAX >> (64 - 8 * self.pointer_size()),
+        }
+    }
+
+    fn truncate_address(self, offset: u64) -> u64 {
+        match self {
+            // SegmentedAddressSpace uses REALMODE_MAXOFFSET = 0x10ffef (size 0x10fff0).
+            Self::X86_16Real => (offset as i64).rem_euclid(0x10_fff0) as u64,
+            _ => offset & self.max_address(),
+        }
     }
 }
 
@@ -99,6 +131,12 @@ impl LiftContext {
         let bits = match arch {
             // x86-64.pspec longMode=1, addrsize=2, opsize=1.
             Architecture::X86_64 => 0x8900_0000_0000_0000,
+            // x86-64-compat32.pspec and x86.pspec set addrsize=1, opsize=1.
+            Architecture::X86_64Compat32 | Architecture::X86_32 => 0x0500_0000_0000_0000,
+            // x86-16.pspec sets addrsize=0, opsize=0, protectedMode=1.
+            Architecture::X86_32Smm | Architecture::X86_16Protected => 0x0010_0000_0000_0000,
+            // x86-16-real.pspec sets addrsize=0, opsize=0, protectedMode=0.
+            Architecture::X86_16Real => 0,
             // ARMtTHUMB.pspec sets TMode, the top context bit.
             Architecture::Thumb => 1 << 63,
             // RV32.pspec and RV64.pspec set MXL in context bits 4..5.
@@ -201,6 +239,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
     use Architecture::*;
     let arch = match &program.format {
         Format::Elf(e) => match (e.header.machine, e.header.class, e.header.endian) {
+            (3, Class::Elf32, Endian::Little) => Some(X86_32),
             (8, Class::Elf32, Endian::Big) => Some(Mips32Be),
             (8, Class::Elf32, Endian::Little) => Some(Mips32Le),
             (8, Class::Elf64, Endian::Big) => Some(Mips64Be),
@@ -215,6 +254,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             _ => None,
         },
         Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32 => match p.machine {
+            0x14c => Some(X86_32),
             0x166 => Some(Mips32Le),
             0x1c0 => Some(Arm32),
             0x1c2 | 0x1c4 => Some(Thumb),
@@ -226,6 +266,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             _ => None,
         },
         Format::MachO(m) if m.endian == Endian::Little => match m.cpu_type {
+            7 => Some(X86_32),
             12 => Some(Arm32),
             0x1000007 => Some(X86_64),
             0x100000c => Some(AArch64),
@@ -259,11 +300,11 @@ impl LiftContext {
     pub fn lift(self, program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error>> {
         let arch = self.arch;
         let alignment = match arch {
-            Architecture::X86_64 => 1,
+            a if a.is_x86() => 1,
             Architecture::Thumb | Architecture::RiscV32 | Architecture::RiscV64 => 2,
             _ => 4,
         };
-        if pc > arch.address_mask() || !pc.is_multiple_of(alignment) {
+        if pc > arch.max_address() || !pc.is_multiple_of(alignment) {
             return Err(format!("invalid {arch:?} instruction at {pc:#x}").into());
         }
         let block = program
@@ -276,7 +317,7 @@ impl LiftContext {
             })
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
-            Architecture::X86_64 => 15,
+            a if a.is_x86() => 15,
             Architecture::Mips32Be
             | Architecture::Mips32Le
             | Architecture::Mips64Be
@@ -284,7 +325,7 @@ impl LiftContext {
             _ => 4,
         };
         let available =
-            1 + (block.range.end().min(arch.address_mask()) - pc).min(limit - 1) as usize;
+            1 + (block.range.end().min(arch.max_address()) - pc).min(limit - 1) as usize;
         let bytes = program.memory.read(pc, available)?;
         let decoded = sleigh::decode(self, &bytes, pc)
             .ok_or_else(|| format!("invalid or truncated instruction at {pc:#x}"))?;
@@ -298,7 +339,7 @@ impl LiftContext {
         } = decoded;
         let range =
             AddressRange::from_start_len(pc, len as u64).ok_or("instruction address overflow")?;
-        let next = pc.wrapping_add(len as u64 + u64::from(delay_slots) * 4) & arch.address_mask();
+        let next = arch.truncate_address(pc.wrapping_add(len as u64 + u64::from(delay_slots) * 4));
         let flow = instruction_flow(&ops, next, delay_slots != 0);
         Ok(Instruction {
             range,
@@ -389,7 +430,12 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
     let mut context = LiftContext::new(arch);
     // ABI return registers in the corresponding SLEIGH register spaces.
     let return_offset = match arch {
-        Architecture::X86_64 => 0,
+        Architecture::X86_64
+        | Architecture::X86_64Compat32
+        | Architecture::X86_32
+        | Architecture::X86_32Smm
+        | Architecture::X86_16Protected
+        | Architecture::X86_16Real => 0,
         Architecture::AArch64 => 0x4000,
         Architecture::Arm32 | Architecture::Thumb => 0x20,
         Architecture::PowerPC32 => 0xc,
@@ -399,7 +445,10 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         Architecture::Mips32Be | Architecture::Mips32Le => 8,
         Architecture::Mips64Be | Architecture::Mips64Le => 0x10,
     };
-    let return_size = arch.pointer_size();
+    let return_size = match arch {
+        Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => 2,
+        _ => arch.pointer_size(),
+    };
     let mut result = None;
     let mut leaders = std::collections::BTreeSet::from([entry]);
     while !f.instructions.contains_key(&pc) {

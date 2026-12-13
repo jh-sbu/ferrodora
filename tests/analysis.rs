@@ -62,8 +62,8 @@ fn rejects_unknown_overlapping_unmapped_or_wrong_architecture() {
     }
     assert!(
         lift(
-            &Program::from_bytes(include_bytes!("parity/fixtures/sample.pe")).unwrap(),
-            ENTRY
+            &Program::from_bytes(include_bytes!("parity/fixtures/msp430.o")).unwrap(),
+            0x1000
         )
         .is_err()
     );

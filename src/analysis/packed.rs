@@ -9,7 +9,10 @@ use std::sync::LazyLock;
 impl Architecture {
     fn data(self) -> &'static [u8] {
         match self {
-            Self::X86_64 => include_bytes!("x86-64.packed"),
+            Self::X86_64 | Self::X86_64Compat32 => include_bytes!("x86-64.packed"),
+            Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => {
+                include_bytes!("x86.packed")
+            }
             Self::Arm32 | Self::Thumb => include_bytes!("arm32.packed"),
             Self::AArch64 => include_bytes!("aarch64.packed"),
             Self::PowerPC32 => include_bytes!("powerpc32.packed"),
@@ -24,7 +27,8 @@ impl Architecture {
     }
 
     fn language(self) -> &'static Language {
-        static X86: LazyLock<Language> = LazyLock::new(|| parse(Architecture::X86_64));
+        static X86_64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::X86_64));
+        static X86: LazyLock<Language> = LazyLock::new(|| parse(Architecture::X86_32));
         static ARM32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Arm32));
         static ARM64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64));
         static PPC32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC32));
@@ -36,7 +40,8 @@ impl Architecture {
         static MIPS64BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Be));
         static MIPS64LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Le));
         match self {
-            Self::X86_64 => &X86,
+            Self::X86_64 | Self::X86_64Compat32 => &X86_64,
+            Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
             Self::AArch64 => &ARM64,
             Self::Arm32 | Self::Thumb => &ARM32,
             Self::Mips32Be => &MIPS32BE,

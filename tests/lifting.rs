@@ -3,15 +3,24 @@ use ferrodora::program::Program;
 use std::fmt::Write;
 
 const BASE: u64 = 0x401000;
+const REAL_BASE: u64 = 0x10000;
+
+fn default_base(arch: Architecture) -> u64 {
+    match arch {
+        Architecture::X86_16Real => REAL_BASE,
+        _ => BASE,
+    }
+}
 
 // Each input starts a new instruction in default context, even after a branch
 // or a failed decode. Match the complete record including op order and arity.
 fn compare(arch: Architecture, bytes: &[u8], expected: &str) {
     assert!(!bytes.is_empty() && bytes.len().is_multiple_of(16));
-    let p = Program::from_raw(bytes, BASE).unwrap();
+    let base = default_base(arch);
+    let p = Program::from_raw(bytes, base).unwrap();
     let mut lines = expected.lines().peekable();
     for (i, slot) in bytes.as_chunks::<16>().0.iter().enumerate() {
-        let pc = BASE + 16 * i as u64;
+        let pc = base + 16 * i as u64;
         let mut record = String::new();
         writeln!(record, "{}", lines.next().unwrap()).unwrap();
         while lines
@@ -56,6 +65,62 @@ fn ghidra_long_mode_examples() {
         include_str!("parity/fixtures/lift.hex"),
         include_str!("parity/fixtures/lift.facts"),
     );
+}
+
+#[test]
+fn ghidra_x86_variant_examples() {
+    examples(
+        Architecture::X86_64Compat32,
+        include_str!("parity/fixtures/x86-64-compat32.hex"),
+        include_str!("parity/fixtures/x86-64-compat32.facts"),
+    );
+    examples(
+        Architecture::X86_32,
+        include_str!("parity/fixtures/x86-32.hex"),
+        include_str!("parity/fixtures/x86-32.facts"),
+    );
+    examples(
+        Architecture::X86_32Smm,
+        include_str!("parity/fixtures/x86-32-smm.hex"),
+        include_str!("parity/fixtures/x86-32-smm.facts"),
+    );
+    examples(
+        Architecture::X86_16Protected,
+        include_str!("parity/fixtures/x86-16-protected.hex"),
+        include_str!("parity/fixtures/x86-16-protected.facts"),
+    );
+    examples(
+        Architecture::X86_16Real,
+        include_str!("parity/fixtures/x86-16-real.hex"),
+        include_str!("parity/fixtures/x86-16-real.facts"),
+    );
+}
+
+#[test]
+fn x86_32_pe_autodetection_and_segmented_bounds() {
+    let pe = Program::from_bytes(include_bytes!("parity/fixtures/sample.pe")).unwrap();
+    let ins = lift(&pe, 0x401000).unwrap();
+    assert_eq!(ins.fallthrough_context.architecture(), Architecture::X86_32);
+
+    // Real mode caps at 0x10ffef and formats addresses above 0xfffff in segment 0xffff.
+    let high = Program::from_raw(&[0xeb, 0x10], 0x10_0000).unwrap();
+    let jmp = lift_raw(&high, 0x10_0000, Architecture::X86_16Real).unwrap();
+    assert_eq!(jmp.text, "JMP 0xffff:0022");
+    assert_eq!(jmp.flow, Flow::Jump(0x10_0012));
+
+    let edge = Program::from_raw(&[0x90], 0x10_ffef).unwrap();
+    let nop = lift_raw(&edge, 0x10_ffef, Architecture::X86_16Real).unwrap();
+    assert_eq!(nop.flow, Flow::Next(0));
+    let oob = Program::from_raw(&[0x90], 0x10_fff0).unwrap();
+    assert!(lift_raw(&oob, 0x10_fff0, Architecture::X86_16Real).is_err());
+
+    // Protected mode and SMM encode segment in the high 16 bits.
+    let prot = Program::from_raw(&[0xeb, 0x05], 0x40_1020).unwrap();
+    for arch in [Architecture::X86_16Protected, Architecture::X86_32Smm] {
+        let ins = lift_raw(&prot, 0x40_1020, arch).unwrap();
+        assert_eq!(ins.text, "JMP 0x0040:1027");
+        assert_eq!(ins.flow, Flow::Jump(0x40_1027));
+    }
 }
 
 #[test]
@@ -299,7 +364,7 @@ fn examples(arch: Architecture, hexes: &str, facts: &str) {
         }
         // The oracle uses padded slots. Also require decoding to work with
         // exactly the instruction bytes and reject every truncated prefix.
-        let pc = BASE + bytes.len() as u64;
+        let pc = default_base(arch) + bytes.len() as u64;
         let ins = lift_raw(&Program::from_raw(&slot[..len], pc).unwrap(), pc, arch).unwrap();
         assert_eq!(
             ins.range.end() + 1 + 4 * u64::from(ins.delay_slots),
@@ -323,6 +388,11 @@ fn live_ghidra_comparison() {
     let dir = std::path::PathBuf::from(std::env::var_os("FERRODORA_LIFT_DIR").unwrap());
     let arch = match std::env::var("FERRODORA_ARCH").unwrap().as_str() {
         "x86-64" => Architecture::X86_64,
+        "x86-64-compat32" => Architecture::X86_64Compat32,
+        "x86-32" => Architecture::X86_32,
+        "x86-32-smm" => Architecture::X86_32Smm,
+        "x86-16-protected" => Architecture::X86_16Protected,
+        "x86-16-real" => Architecture::X86_16Real,
         "aarch64" => Architecture::AArch64,
         "arm32" => Architecture::Arm32,
         "thumb" => Architecture::Thumb,

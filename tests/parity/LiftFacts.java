@@ -14,15 +14,17 @@ public class LiftFacts extends GhidraScript {
 
     public void run() throws Exception {
         var dis = new PseudoDisassembler(currentProgram);
+        long base = getScriptArgs().length > 1 ? Long.decode(getScriptArgs()[1]) : 0x401000L;
+        var ram = currentProgram.getAddressFactory().getDefaultAddressSpace();
         // Some processors also define blocks in other spaces, e.g. RISC-V CSRs.
-        var image = currentProgram.getMemory().getBlock(toAddr(0x401000L));
+        var image = currentProgram.getMemory().getBlock(ram.getAddress(base));
         if (image == null || image.getSize() % 16 != 0) {
-            throw new Exception("Expected a whole number of 16-byte slots at 0x401000");
+            throw new Exception("Expected a whole number of 16-byte slots at " + Long.toHexString(base));
         }
         try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
             for (long pc = image.getStart().getOffset();
                     pc <= image.getEnd().getOffset(); pc += 16) {
-                var ins = dis.disassemble(toAddr(pc));
+                var ins = dis.disassemble(ram.getAddress(pc));
                 if (ins == null) {
                     out.printf("invalid:%x%n", pc);
                     continue;

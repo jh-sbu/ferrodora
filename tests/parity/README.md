@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All twelve languages run by default. Use `--arch` to select one.
+as above. All seventeen languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -133,7 +133,8 @@ python3 - <<'PY'
 from pathlib import Path
 import os, zlib
 root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
-for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('aarch64', 'AARCH64', 'AARCH64'),
+for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86'),
+                              ('aarch64', 'AARCH64', 'AARCH64'),
                               ('arm32', 'ARM', 'ARM8_le'),
                               ('riscv32', 'RISCV', 'riscv.ilp32d'),
                               ('riscv64', 'RISCV', 'riscv.lp64d'),
@@ -169,24 +170,35 @@ PY
 ```
 
 `LiftFacts.java` uses Ghidra's pseudo-disassembler at the start of each
-16-byte slot, starting at 0x401000, with automatic analysis disabled.
+16-byte slot, starting at 0x401000 (or 0x10000 for 16-bit Real Mode), with
+automatic analysis disabled.
 The Rust test compares rejection or exact length, text and every ordered
 p-code operation, including temporary offsets and operand sizes. LOAD and
 STORE space IDs are translated by name to Ferrodora's local IDs.
 
-### x86-64 lifting
+### x86 lifting
 
-The 57 examples in `lift.hex` cover prefixes, addressing, arithmetic, stack and
-control transfers, string operations, x87, SSE, AVX and AVX-512.
-`cargo test --offline` checks these against `lift.facts` exported by Ghidra
-and repeats decoding with truncated input.
+All six x86 languages in `x86.ldefs` are covered across `x86-64.sla`
+(`x86:LE:64:default`, `x86:LE:64:compat32`) and `x86.sla` (`x86:LE:32:default`,
+`x86:LE:32:System Management Mode`, `x86:LE:16:Protected Mode`,
+`x86:LE:16:Real Mode`).
+
+The 57 long-mode examples in `lift.hex`, 68 32-bit examples in `x86-32.hex` /
+`x86-64-compat32.hex`, and 68 16-bit examples in `x86-16-real.hex` /
+`x86-16-protected.hex` / `x86-32-smm.hex` cover prefixes, addressing,
+segmented far transfers, arithmetic, stack and control transfers, string
+operations, x87, SSE, AVX and AVX-512. `cargo test --offline` checks each
+fixture against its Ghidra `.facts` file and repeats decoding with truncated
+input.
 
 Two seeded batches sweep opcode bytes with different prefixes and ModR/M
-values and include random byte sequences. Across all three batches the
-pinned build matched 49,546 instructions (404,852 p-code operations) and
-32,495 rejected inputs. These checks cover the default long-mode context.
-They do not establish exhaustive encoding coverage, CPU execution semantics,
-other processor modes, or function-level control flow.
+values and include random byte sequences (81,984 generated inputs per variant).
+Across all three batches, `x86:LE:64:default` matched 82,041 inputs (49,546
+instructions / 404,852 p-code operations and 32,495 rejected inputs), and each
+of the five remaining x86 variants matched 82,052 inputs (410,260 additional
+inputs, 492,301 total across x86). These checks cover each variant's default
+processor context. They do not establish exhaustive encoding coverage, CPU
+execution semantics, or function-level control flow.
 
 ### AArch64 lifting
 
