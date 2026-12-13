@@ -22,7 +22,13 @@ fn default_base(arch: Architecture) -> u64 {
         | Architecture::Avr8Atmega256
         | Architecture::Avr8Xmega
         | Architecture::Pic17C7xx
-        | Architecture::Cp1600 => AVR8_BASE,
+        | Architecture::Cp1600
+        | Architecture::Hc05
+        | Architecture::Hc05M68Hc05Tb
+        | Architecture::Hc08
+        | Architecture::Hc08Mc68Hc908Qy4
+        | Architecture::Hcs08
+        | Architecture::Hcs08Mc9S08Gb60 => AVR8_BASE,
         Architecture::Pic12C5xx
         | Architecture::Pic16
         | Architecture::Pic16C5x
@@ -1140,6 +1146,12 @@ fn live_ghidra_comparison() {
         "dalvik-dex-android11" => Architecture::DalvikDexAndroid11,
         "dalvik-dex-android12" => Architecture::DalvikDexAndroid12,
         "dalvik-dex-android13" => Architecture::DalvikDexAndroid13,
+        "hc05" => Architecture::Hc05,
+        "hc05-m68hc05tb" => Architecture::Hc05M68Hc05Tb,
+        "hc08" => Architecture::Hc08,
+        "hc08-mc68hc908qy4" => Architecture::Hc08Mc68Hc908Qy4,
+        "hcs08" => Architecture::Hcs08,
+        "hcs08-mc9s08gb60" => Architecture::Hcs08Mc9S08Gb60,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1493,6 +1505,45 @@ fn ghidra_dalvik_examples() {
             DalvikDexAndroid13,
             include_str!("parity/fixtures/dalvik-dex-android12.hex"),
             include_str!("parity/fixtures/dalvik-dex-android12.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_hcs08_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Hc05,
+            include_str!("parity/fixtures/hc05.hex"),
+            include_str!("parity/fixtures/hc05.facts"),
+        ),
+        (
+            Hc05M68Hc05Tb,
+            include_str!("parity/fixtures/hc05.hex"),
+            include_str!("parity/fixtures/hc05.facts"),
+        ),
+        (
+            Hc08,
+            include_str!("parity/fixtures/hc08.hex"),
+            include_str!("parity/fixtures/hc08.facts"),
+        ),
+        (
+            Hc08Mc68Hc908Qy4,
+            include_str!("parity/fixtures/hc08.hex"),
+            include_str!("parity/fixtures/hc08.facts"),
+        ),
+        (
+            Hcs08,
+            include_str!("parity/fixtures/hcs08.hex"),
+            include_str!("parity/fixtures/hcs08.facts"),
+        ),
+        (
+            Hcs08Mc9S08Gb60,
+            include_str!("parity/fixtures/hcs08.hex"),
+            include_str!("parity/fixtures/hcs08.facts"),
         ),
     ] {
         examples(arch, hex, facts);

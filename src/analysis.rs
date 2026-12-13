@@ -214,6 +214,12 @@ pub enum Architecture {
     DalvikDexAndroid11,
     DalvikDexAndroid12,
     DalvikDexAndroid13,
+    Hc05,
+    Hc05M68Hc05Tb,
+    Hc08,
+    Hc08Mc68Hc908Qy4,
+    Hcs08,
+    Hcs08Mc9S08Gb60,
 }
 
 impl Architecture {
@@ -510,6 +516,18 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_hcs08(self) -> bool {
+        matches!(
+            self,
+            Self::Hc05
+                | Self::Hc05M68Hc05Tb
+                | Self::Hc08
+                | Self::Hc08Mc68Hc908Qy4
+                | Self::Hcs08
+                | Self::Hcs08Mc9S08Gb60
+        )
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
             Self::TiMsp430
@@ -525,7 +543,13 @@ impl Architecture {
             | Self::I8051
             | Self::Cip51
             | Self::I8085
-            | Self::Cp1600 => 2,
+            | Self::Cp1600
+            | Self::Hc05
+            | Self::Hc05M68Hc05Tb
+            | Self::Hc08
+            | Self::Hc08Mc68Hc908Qy4
+            | Self::Hcs08
+            | Self::Hcs08Mc9S08Gb60 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -848,6 +872,7 @@ impl LiftContext {
         let alignment = match arch {
             a if a.is_x86()
                 || a.is_dalvik()
+                || a.is_hcs08()
                 || matches!(
                     a,
                     Architecture::M6502
@@ -899,6 +924,7 @@ impl LiftContext {
             a if a.is_mips()
                 || a.is_msp430()
                 || a.is_pic24()
+                || a.is_hcs08()
                 || matches!(
                     a,
                     Architecture::I80251

@@ -203,6 +203,12 @@ DALVIK_DEX_ANDROID10_SLA = 'Dalvik/data/languages/Dalvik_DEX_Android10.sla'
 DALVIK_DEX_ANDROID11_SLA = 'Dalvik/data/languages/Dalvik_DEX_Android11.sla'
 DALVIK_DEX_ANDROID12_SLA = 'Dalvik/data/languages/Dalvik_DEX_Android12.sla'
 DALVIK_DEX_ANDROID12_SHA = '5fe0fe31a4214204f4eb0cfe1ff2a5e312ec9f5682654e66eac1658277175f86'
+HC05_SLA = 'HCS08/data/languages/HC05.sla'
+HC05_SHA = 'd0d62a84739892ea7dad1b5e5ff8d081e9534ec78479aa7d483d584e2f0ff758'
+HC08_SLA = 'HCS08/data/languages/HC08.sla'
+HC08_SHA = 'ec258b9cde089a91f341b4d62fa2d44b59b42bb660113e8a77e751c5ef9dbcfd'
+HCS08_SLA = 'HCS08/data/languages/HCS08.sla'
+HCS08_SHA = 'cd49d7de045b8179253443292c39b0ffbff1e3740d767e25dd50edbddfcaabc1'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -346,6 +352,12 @@ LANGUAGES = {
     'dalvik-dex-android11': ('Dalvik:LE:32:DEX_Android11', DALVIK_DEX_ANDROID11_SLA, 'dalvik-dex-pie', DALVIK_DEX_PIE_SHA),
     'dalvik-dex-android12': ('Dalvik:LE:32:DEX_Android12', DALVIK_DEX_ANDROID12_SLA, 'dalvik-dex-android12', DALVIK_DEX_ANDROID12_SHA),
     'dalvik-dex-android13': ('Dalvik:LE:32:DEX_Android13', DALVIK_DEX_ANDROID12_SLA, 'dalvik-dex-android12', DALVIK_DEX_ANDROID12_SHA),
+    'hc05': ('HC05:BE:16:default', HC05_SLA, 'hc05', HC05_SHA),
+    'hc05-m68hc05tb': ('HC05:BE:16:M68HC05TB', HC05_SLA, 'hc05', HC05_SHA),
+    'hc08': ('HC08:BE:16:default', HC08_SLA, 'hc08', HC08_SHA),
+    'hc08-mc68hc908qy4': ('HC08:BE:16:MC68HC908QY4', HC08_SLA, 'hc08', HC08_SHA),
+    'hcs08': ('HCS08:BE:16:default', HCS08_SLA, 'hcs08', HCS08_SHA),
+    'hcs08-mc9s08gb60': ('HCS08:BE:16:MC9S08GB60', HCS08_SLA, 'hcs08', HCS08_SHA),
 }
 
 
@@ -754,6 +766,23 @@ def batches(arch, root):
         yield 'opcodes', 'a777d951f3158400bf65a798b25cb10d989b858716d3924951bbca2be8c97647', (
             bytes([i & 0xff]) + rng.randbytes(15) for i in range(3840))
         return
+    if arch.startswith(('hc05', 'hc08', 'hcs08')):
+        fixture = LANGUAGES[arch][2]
+        examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+        digest = {
+            'hc05': '0c0d94ab87b752e37ea6b64c407470d64301296b649128ce3d293464ae0b4273',
+            'hc08': '75eba97111e2725237ab0d78be4edaeff1d8d15c87a07a45c92170f5b8ec8166',
+            'hcs08': '92d4fe4132e6e170afcc91102245154bb0ddc350dd391dd1a9a1cd7ba0e086d5',
+        }[fixture]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(6805)
+        yield 'opcodes', '93a7f9e68161547d60462146e31dad40afefa85de2e3d7cdaaf415b7a89e3d1b', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(2560))
+        if not arch.startswith('hc05'):
+            rng = random.Random(6808)
+            yield 'prefix9e', '7c26e68b0f609686d5aa3e3b0f04487e6c3e4c460c9c63f1e5bb7a64fa65a0eb', (
+                bytes([0x9e, i & 0xff]) + rng.randbytes(14) for i in range(2560))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -897,6 +926,9 @@ def compare(headless, arch):
         'dalvik-dex-android11': 'dalvik_dex_pie',
         'dalvik-dex-android12': 'dalvik_dex_android12',
         'dalvik-dex-android13': 'dalvik_dex_android12',
+        'hc05-m68hc05tb': 'hc05',
+        'hc08-mc68hc908qy4': 'hc08',
+        'hcs08-mc9s08gb60': 'hcs08',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
@@ -954,6 +986,12 @@ def compare(headless, arch):
                 '8048': '0x0400',
                 'pic17c7xx': '0x1000',
                 'cp1600': '0x1000',
+                'hc05': '0x2000',
+                'hc05-m68hc05tb': '0x2000',
+                'hc08': '0x2000',
+                'hc08-mc68hc908qy4': '0x2000',
+                'hcs08': '0x2000',
+                'hcs08-mc9s08gb60': '0x2000',
                 'pic24e': '0x200800',
                 'pic24f': '0x200800',
                 'pic24h': '0x200800',
@@ -981,6 +1019,12 @@ def compare(headless, arch):
                 '8048': '0x0400',
                 'pic17c7xx': '0x2000',
                 'cp1600': '0x2000',
+                'hc05': '0x2000',
+                'hc05-m68hc05tb': '0x2000',
+                'hc08': '0x2000',
+                'hc08-mc68hc908qy4': '0x2000',
+                'hcs08': '0x2000',
+                'hcs08-mc9s08gb60': '0x2000',
             }.get(arch, '0x401000')
             command = [headless, folder, 'project', '-import', image, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'LiftFacts.java', facts, script_base, '-deleteProject',

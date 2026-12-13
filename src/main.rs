@@ -920,6 +920,26 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                     Input::Raw(number(value)?, Architecture::DalvikDexAndroid13),
                     rest,
                 ),
+                Some("--raw-hc05") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Hc05), rest)
+                }
+                Some("--raw-hc05-m68hc05tb") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Hc05M68Hc05Tb), rest)
+                }
+                Some("--raw-hc08") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Hc08), rest)
+                }
+                Some("--raw-hc08-mc68hc908qy4") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Hc08Mc68Hc908Qy4),
+                    rest,
+                ),
+                Some("--raw-hcs08") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Hcs08), rest)
+                }
+                Some("--raw-hcs08-mc9s08gb60") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Hcs08Mc9S08Gb60),
+                    rest,
+                ),
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

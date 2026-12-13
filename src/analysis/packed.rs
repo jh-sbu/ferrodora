@@ -142,6 +142,9 @@ impl Architecture {
             Self::DalvikDexAndroid12 | Self::DalvikDexAndroid13 => {
                 include_bytes!("dalvik_dex_android12.packed")
             }
+            Self::Hc05 | Self::Hc05M68Hc05Tb => include_bytes!("hc05.packed"),
+            Self::Hc08 | Self::Hc08Mc68Hc908Qy4 => include_bytes!("hc08.packed"),
+            Self::Hcs08 | Self::Hcs08Mc9S08Gb60 => include_bytes!("hcs08.packed"),
         }
     }
 
@@ -262,6 +265,9 @@ impl Architecture {
             LazyLock::new(|| parse(Architecture::DalvikDexPie));
         static DALVIK_DEX_ANDROID12: LazyLock<Language> =
             LazyLock::new(|| parse(Architecture::DalvikDexAndroid12));
+        static HC05: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hc05));
+        static HC08: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hc08));
+        static HCS08: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hcs08));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -377,6 +383,9 @@ impl Architecture {
                 &DALVIK_DEX_PIE
             }
             Self::DalvikDexAndroid12 | Self::DalvikDexAndroid13 => &DALVIK_DEX_ANDROID12,
+            Self::Hc05 | Self::Hc05M68Hc05Tb => &HC05,
+            Self::Hc08 | Self::Hc08Mc68Hc908Qy4 => &HC08,
+            Self::Hcs08 | Self::Hcs08Mc9S08Gb60 => &HCS08,
         }
     }
 

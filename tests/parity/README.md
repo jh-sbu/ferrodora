@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 142 languages run by default. Use `--arch` to select one.
+as above. All 148 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -224,7 +224,10 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('dalvik_dex_nougat', 'Dalvik', 'Dalvik_DEX_Nougat'),
                               ('dalvik_dex_oreo', 'Dalvik', 'Dalvik_DEX_Oreo'),
                               ('dalvik_dex_pie', 'Dalvik', 'Dalvik_DEX_Pie'),
-                              ('dalvik_dex_android12', 'Dalvik', 'Dalvik_DEX_Android12')]:
+                              ('dalvik_dex_android12', 'Dalvik', 'Dalvik_DEX_Android12'),
+                              ('hc05', 'HCS08', 'HC05'),
+                              ('hc08', 'HCS08', 'HC08'),
+                              ('hcs08', 'HCS08', 'HCS08')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -586,6 +589,21 @@ and arithmetic) plus release-specific opcodes (`0x73`, `0xe3`–`0xff`). The
 live comparison sweeps 3,840 inputs per variant visiting every 1-byte opcode
 15 times with seeded operands, matching **50,562 inputs** against Ghidra 12.3
 DEV.
+
+### Freescale HCS08 (HC05, HC08, HCS08)
+
+All six HCS08-family languages across `HC05.ldefs`, `HC08.ldefs`, and
+`HCS08.ldefs` (`HC05:BE:16:default`, `HC05:BE:16:M68HC05TB`,
+`HC08:BE:16:default`, `HC08:BE:16:MC68HC908QY4`, `HCS08:BE:16:default`, and
+`HCS08:BE:16:MC9S08GB60`) are covered across all three compiled SLA tables
+(`HC05.sla`, `HC08.sla`, and `HCS08.sla`).
+
+`hc05.hex`, `hc08.hex`, and `hcs08.hex` (45 distinct mnemonics each at base
+`0x2000`) cover direct/extended/indexed addressing, branches, bit manipulation,
+stack operations, `0x9e` SP-indexed prebyte forms (`HC08`/`HCS08`), and `BGND`
+(`HCS08`). The live comparison sweeps 2,560 1-byte opcodes per variant plus
+2,560 `0x9e`-prefixed opcodes for each `HC08` and `HCS08` variant, matching
+**25,870 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

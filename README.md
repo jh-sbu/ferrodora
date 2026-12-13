@@ -186,6 +186,7 @@ cargo run -- lift --raw-cr16c 0x401000 cr16c.bin 0x401000
 cargo run -- lift --raw-data-le 0x401000 data.bin 0x401000
 cargo run -- lift --raw-data-be 0x401000 data.bin 0x401000
 cargo run -- lift --raw-dalvik 0x401000 classes.dex 0x401000
+cargo run -- lift --raw-hcs08 0x2000 hcs08.bin 0x2000
 cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
 cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
@@ -259,6 +260,7 @@ matched Ghidra on these samples.
 | CR16 | `CR16C:LE:16:default` (16/32/48-bit CompactRISC) | 65,581 |
 | DATA | Both `DATA:LE:64:default` and `DATA:BE:64:default` data-only languages | 8,212 |
 | Dalvik | All 13 `Dalvik:LE:32:*` DEX/ODEX variants (`default` through `DEX_Android13`) | 50,562 |
+| HCS08 | All 6 `HC05`/`HC08`/`HCS08` variants (`default` and MCU sub-variants) | 25,870 |
 
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -347,8 +349,9 @@ all 5 8051 variants (`8051`, `80251`, `80390`, `mx51`, and `cip-51`),
 BPF (`BPF:LE:32:default`),
 CP1600 (`CP1600:BE:16:default`),
 CR16 (`CR16C:LE:16:default`),
-both DATA variants (`DATA:LE:64:default` and `DATA:BE:64:default`), and
-all 13 Dalvik variants (`default`, `DEX_Base`, `DEX_KitKat`–`DEX_Android13`, and `ODEX_KitKat`). Continue extending the
+both DATA variants (`DATA:LE:64:default` and `DATA:BE:64:default`),
+all 13 Dalvik variants (`default`, `DEX_Base`, `DEX_KitKat`–`DEX_Android13`, and `ODEX_KitKat`), and
+all 6 HCS08 variants (`HC05`, `HC08`, `HCS08`, and MCU sub-variants). Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

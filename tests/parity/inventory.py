@@ -22,6 +22,7 @@ CHECKS = {
     'Ghidra/Processors/CR16': 'LiftFacts.java (CR16C)',
     'Ghidra/Processors/DATA': 'LiftFacts.java (both variants)',
     'Ghidra/Processors/Dalvik': 'LiftFacts.java (all 13 variants)',
+    'Ghidra/Processors/HCS08': 'LiftFacts.java (all 6 variants)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -173,6 +174,12 @@ LIFTING = {
     'Dalvik:LE:32:DEX_Android11': 'dalvik-dex-pie.hex, lifting.py',
     'Dalvik:LE:32:DEX_Android12': 'dalvik-dex-android12.hex, lifting.py',
     'Dalvik:LE:32:DEX_Android13': 'dalvik-dex-android12.hex, lifting.py',
+    'HC05:BE:16:default': 'hc05.hex, lifting.py',
+    'HC05:BE:16:M68HC05TB': 'hc05.hex, lifting.py',
+    'HC08:BE:16:default': 'hc08.hex, lifting.py',
+    'HC08:BE:16:MC68HC908QY4': 'hc08.hex, lifting.py',
+    'HCS08:BE:16:default': 'hcs08.hex, lifting.py',
+    'HCS08:BE:16:MC9S08GB60': 'hcs08.hex, lifting.py',
 }
 
 
