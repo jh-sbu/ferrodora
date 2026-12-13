@@ -11,7 +11,7 @@ const PIC12_16_BASE: u64 = 0x0400;
 fn default_base(arch: Architecture) -> u64 {
     match arch {
         Architecture::X86_16Real => REAL_BASE,
-        Architecture::TiMsp430 => MSP430_BASE,
+        Architecture::TiMsp430 | Architecture::M6502 | Architecture::M65C02 => MSP430_BASE,
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
@@ -1101,6 +1101,8 @@ fn live_ghidra_comparison() {
         "dspic33f" => Architecture::DsPic33F,
         "dspic33e" => Architecture::DsPic33E,
         "dspic33c" => Architecture::DsPic33C,
+        "6502" => Architecture::M6502,
+        "65c02" => Architecture::M65C02,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1231,6 +1233,25 @@ fn ghidra_pic_examples() {
             DsPic33C,
             include_str!("parity/fixtures/dspic33c.hex"),
             include_str!("parity/fixtures/dspic33c.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_6502_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            M6502,
+            include_str!("parity/fixtures/6502.hex"),
+            include_str!("parity/fixtures/6502.facts"),
+        ),
+        (
+            M65C02,
+            include_str!("parity/fixtures/65c02.hex"),
+            include_str!("parity/fixtures/65c02.facts"),
         ),
     ] {
         examples(arch, hex, facts);

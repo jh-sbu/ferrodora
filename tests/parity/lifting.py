@@ -146,6 +146,10 @@ DSPIC33E_SLA = 'PIC/data/languages/dsPIC33E.sla'
 DSPIC33E_SHA = 'b4b76a841b96efbb959aded266f0d1f540437d374f437c6da5e9345ea7e73450'
 DSPIC33C_SLA = 'PIC/data/languages/dsPIC33C.sla'
 DSPIC33C_SHA = 'e21813d734a541306e2aab4e78aa79d17985da8fe954a6c12a9f454bf3d7eb67'
+M6502_SLA = '6502/data/languages/6502.sla'
+M6502_SHA = '6e9528e7f417b815f7dfdaaec357a5ebd975525e31c4d7c456694c1e99743d92'
+M65C02_SLA = '6502/data/languages/65c02.sla'
+M65C02_SHA = '6995ea3f14fc851009924d69ab06d47fee611dca50614c7e6761f555d8fc5ac1'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -257,6 +261,8 @@ LANGUAGES = {
     'dspic33f': ('dsPIC33F:LE:24:default', DSPIC33F_SLA, 'dspic33f', DSPIC33F_SHA),
     'dspic33e': ('dsPIC33E:LE:24:default', DSPIC33E_SLA, 'dspic33e', DSPIC33E_SHA),
     'dspic33c': ('dsPIC33C:LE:24:default', DSPIC33C_SLA, 'dspic33c', DSPIC33C_SHA),
+    '6502': ('6502:LE:16:default', M6502_SLA, '6502', M6502_SHA),
+    '65c02': ('65C02:LE:16:default', M65C02_SLA, '65c02', M65C02_SHA),
 }
 
 
@@ -549,6 +555,18 @@ def batches(arch, root):
                 + rng.randrange(0x1000000).to_bytes(4, 'little') + bytes(8)
                 for i in range(65536))
         return
+    if arch in ('6502', '65c02'):
+        fixture = LANGUAGES[arch][2]
+        examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+        digest = {
+            '6502': 'e6bb9c9ff465ccf87f833d9dfd41ba1fc8862a976f8a8d235fc8fad345e18c12',
+            '65c02': '48ba63e7c66bb09d83fcd01010ee595e6590de24e1cbd87e562371a703e9b98d',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(6502)
+        yield 'opcodes', '284888edad47b485ac9746cf6c951ca3f4fdd5f34f08dde9f56a70ea2bc2f15b', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(3840))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -715,6 +733,8 @@ def compare(headless, arch):
             loader_base = {
                 'x86-16-real': '1000:0000',
                 'ti-msp430': '0x1000',
+                '6502': '0x1000',
+                '65c02': '0x1000',
                 'avr8': '0x1000',
                 'avr8-extended': '0x1000',
                 'avr8-atmega256': '0x1000',
@@ -735,6 +755,8 @@ def compare(headless, arch):
             script_base = {
                 'x86-16-real': '0x10000',
                 'ti-msp430': '0x1000',
+                '6502': '0x1000',
+                '65c02': '0x1000',
                 'avr8': '0x2000',
                 'avr8-extended': '0x2000',
                 'avr8-atmega256': '0x2000',

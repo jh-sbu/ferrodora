@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 110 languages run by default. Use `--arch` to select one.
+as above. All 112 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -197,7 +197,9 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('dspic30f', 'PIC', 'dsPIC30F'),
                               ('dspic33f', 'PIC', 'dsPIC33F'),
                               ('dspic33e', 'PIC', 'dsPIC33E'),
-                              ('dspic33c', 'PIC', 'dsPIC33C')]:
+                              ('dspic33c', 'PIC', 'dsPIC33C'),
+                              ('6502', '6502', '6502'),
+                              ('65c02', '6502', '65c02')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -441,6 +443,17 @@ each for `pic16`, `pic16f`, and `pic17c7xx`, all 65,536 initial halfwords for
 `pic18`, and 65,536 24-bit words for each of the seven `PIC24` and `dsPIC`
 variants. Across all 13 PIC languages, **556,008 inputs** matched Ghidra 12.3
 DEV.
+
+### 6502 and 65C02
+
+Both 6502 languages in `6502.ldefs` are covered across both compiled SLA tables
+(`6502.sla` for `6502:LE:16:default` and `65c02.sla` for `65C02:LE:16:default`).
+
+`6502.hex` and `65c02.hex` (45 distinct mnemonics each at base `0x1000`) cover
+arithmetic, logic, shifts, branches, stack, zero-page and indexed addressing,
+and 65C02 extensions. The live comparison sweeps 3,840 inputs per variant
+covering every 1-byte opcode 15 times with seeded operands. Across both
+languages, **7,770 inputs** matched Ghidra 12.3 DEV (3,885 each).
 
 ## Analysis comparisons
 

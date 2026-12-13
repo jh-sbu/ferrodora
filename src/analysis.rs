@@ -171,6 +171,8 @@ pub enum Architecture {
     DsPic33F,
     DsPic33E,
     DsPic33C,
+    M6502,
+    M65C02,
 }
 
 impl Architecture {
@@ -449,7 +451,9 @@ impl Architecture {
             | Self::Pic16
             | Self::Pic16C5x
             | Self::Pic16F
-            | Self::Pic17C7xx => 2,
+            | Self::Pic17C7xx
+            | Self::M6502
+            | Self::M65C02 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -758,7 +762,7 @@ impl LiftContext {
     pub fn lift(self, program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error>> {
         let arch = self.arch;
         let alignment = match arch {
-            a if a.is_x86() => 1,
+            a if a.is_x86() || matches!(a, Architecture::M6502 | Architecture::M65C02) => 1,
             a if a.is_arm() && self.bits >> 63 == 1 => 2,
             a if a.is_mips() && (self.bits >> 62) & 1 == 1 => 2,
             a if a.is_riscv()

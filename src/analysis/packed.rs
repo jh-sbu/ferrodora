@@ -106,6 +106,8 @@ impl Architecture {
             Self::DsPic33F => include_bytes!("dspic33f.packed"),
             Self::DsPic33E => include_bytes!("dspic33e.packed"),
             Self::DsPic33C => include_bytes!("dspic33c.packed"),
+            Self::M6502 => include_bytes!("6502.packed"),
+            Self::M65C02 => include_bytes!("65c02.packed"),
         }
     }
 
@@ -192,6 +194,8 @@ impl Architecture {
         static DSPIC33F: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DsPic33F));
         static DSPIC33E: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DsPic33E));
         static DSPIC33C: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DsPic33C));
+        static M6502: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M6502));
+        static M65C02: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M65C02));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -278,6 +282,8 @@ impl Architecture {
             Self::DsPic33F => &DSPIC33F,
             Self::DsPic33E => &DSPIC33E,
             Self::DsPic33C => &DSPIC33C,
+            Self::M6502 => &M6502,
+            Self::M65C02 => &M65C02,
         }
     }
 
