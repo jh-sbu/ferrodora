@@ -11,6 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'tls.pe': 'e7f1f07c67ae5309bff4a83092c2dbd33f98089e67fc468ea2b6c3bcd33d75de',
     'avr.o': '4157a7d5e6c254432ee76f08b54bd66d3ccbc8902905ba06ed4745eb7c1d0a2e',
     'msp430.o': 'fd06f52647d137d6c414d5793edb2041d5473aace4d54c8587da6044cb8d9569',
     'imports.pe': '11a7b6f397bc1fceaf5b0ae463da080b1f17f661be2f1ed8ef68c202501429d5',
@@ -21,7 +22,7 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-CASES = {'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
+CASES = {'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
@@ -47,7 +48,7 @@ def main():
         env.update(XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'))
         for kind, addresses in CASES.items():
             fixture_name = kind + '.o' if kind in ('avr', 'msp430') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind
-            if kind in ('exports', 'imports'):
+            if kind in ('exports', 'imports', 'tls'):
                 fixture_name = kind + '.pe'
             fixture = HERE / 'fixtures' / fixture_name
             imported = fixture
@@ -107,6 +108,10 @@ def main():
                         continue
                     result = run([args.ferrodora, 'read', fixture, start, '2'], stdout=subprocess.PIPE).stdout
                     ferro['content:' + name] = ''.join(result.split()[1:])
+            if kind == 'tls':
+                lines = run([args.ferrodora, 'tls', fixture], stdout=subprocess.PIPE).stdout.splitlines()
+                for index, line in enumerate(lines):
+                    ferro['tls:%d' % index] = line
             if kind == 'imports':
                 for flag, expected_count in (('bound', 1), ('delay', 2)):
                     lines = run([args.ferrodora, 'imports', '--' + flag, fixture], stdout=subprocess.PIPE).stdout.splitlines()

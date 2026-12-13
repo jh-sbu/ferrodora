@@ -8,6 +8,7 @@ cargo run -- info /path/to/program
 cargo run -- read /path/to/program 0x401000 64
 cargo run -- symbols /path/to/elf
 cargo run -- symbols /path/to/library.dll
+cargo run -- tls /path/to/program.exe
 cargo run -- imports /path/to/program.exe
 cargo run -- imports --delay /path/to/program.exe
 cargo run -- imports --bound /path/to/program.exe
@@ -59,6 +60,13 @@ libraries, descriptor timestamps and any forwarder libraries and their
 timestamps. Timestamps are hexadecimal. Libraries without entries or
 forwarders still appear; absent directories produce no output. Names use the
 same escaping as regular imports.
+
+For PE32 and PE32+, `tls` lists the thread-local storage template bounds,
+index address, callback table address, zero-fill byte count, and characteristics.
+It prints each callback in table order. All addresses are preferred virtual
+addresses. The callback table must be file-backed through its null terminator.
+An absent TLS directory produces no output.
+
 Thin Mach-O maps segments and skips the page-zero guard.
 
 The source baseline is Ghidra 12.3 DEV, commit
@@ -69,7 +77,8 @@ The opt-in [Ghidra comparison corpus](tests/parity/README.md) compares selected
 bytes and metadata for raw, ELF, PE, and Mach-O fixtures. Its ELF objects
 exercise AVR code and data spaces and MSP430 placement. Its universal Mach-O
 fixture exercises x86-64 and ARM64 slices, and its pinned PE fixtures compare
-named export RVAs and bound and delay import metadata.
+named export RVAs, bound and delay import metadata, TLS directory fields,
+and callback addresses.
 Run `cargo build --offline && python3 tests/parity/run.py --headless /path/to/analyzeHeadless`.
 The local comparison uses Ghidra 12.1.2 DEV. The 12.3 DEV source baseline
 remains unverified by this corpus.

@@ -62,6 +62,16 @@ imports[0x2d2:0x2d8] = b'hello\0'
 (P/'imports.pe').write_bytes(imports)
 
 
+# PE32 TLS directory with a template, writable index and two callback VAs.
+tls = bytearray(b)
+put(tls, s + 8, 'I', 0x200)
+put(tls, s + 36, 'I', 0xe0000020)
+struct.pack_into('<II', tls, 0xf8 + 9 * 8, 0x1040, 24)
+struct.pack_into('<6I', tls, 0x240, 0x401080, 0x401084, 0x401088, 0x401090, 12, 0x300000)
+tls[0x280:0x284] = b'data'
+struct.pack_into('<III', tls, 0x290, 0x401000, 0x401001, 0)
+(P/'tls.pe').write_bytes(tls)
+
 b = bytearray(0x104)
 b[:4] = b'\xcf\xfa\xed\xfe'
 for offset, fmt, value in [(4,'I',0x1000007),(8,'I',3),(12,'I',2),(16,'I',1),(20,'I',152),(32,'I',0x19),(36,'I',152),(56,'Q',0x2000),(64,'Q',4),(72,'Q',0x100),(80,'Q',4),(88,'I',7),(92,'I',5),(96,'I',1),(136,'Q',0x2000),(144,'Q',4),(152,'I',0x100),(168,'I',0x80000400)]:

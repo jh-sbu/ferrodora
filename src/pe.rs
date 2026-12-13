@@ -5,7 +5,9 @@ use crate::binary::{Endian, ReadError, Reader};
 use std::{error::Error, fmt};
 
 mod bound_imports;
+mod tls;
 pub use bound_imports::{PeBoundForwarder, PeBoundImport};
+pub use tls::PeTls;
 
 /// Optional-header address width.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

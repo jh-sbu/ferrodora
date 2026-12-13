@@ -14,6 +14,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --reloc-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
+  ferrodora tls FILE
   ferrodora imports [--delay | --bound] FILE
 
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
@@ -221,6 +222,25 @@ fn print_pe_symbols(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Er
     Ok(())
 }
 
+fn print_pe_tls(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    if let Some(tls) = Pe::parse(bytes)?.tls(bytes)? {
+        writeln!(
+            out,
+            "raw_start_va={:#x} raw_end_va={:#x} index_va={:#x} callbacks_va={:#x} zero_fill={} characteristics={:#x}",
+            tls.raw_start_va,
+            tls.raw_end_va,
+            tls.index_va,
+            tls.callbacks_va,
+            tls.zero_fill_size,
+            tls.characteristics
+        )?;
+        for va in tls.callbacks {
+            writeln!(out, "callback_va={va:#x}")?;
+        }
+    }
+    Ok(())
+}
+
 fn print_pe_import_target(out: &mut impl Write, target: PeImportTarget<'_>) -> io::Result<()> {
     match target {
         PeImportTarget::Name { hint, name: symbol } => {
@@ -371,7 +391,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         _ => (None, args),
     };
     let (path, read) = match (command, args) {
-        ("info" | "symbols" | "relocations" | "imports", [path]) => (path, None),
+        ("info" | "symbols" | "relocations" | "imports" | "tls", [path]) => (path, None),
         ("read", [path, address, len]) => {
             let address_str = address.to_str().ok_or("address is not valid UTF-8")?;
             let (space, address) = if let Some((space, offset)) = address_str.split_once(':') {
@@ -393,6 +413,8 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(path)
         .map_err(|err| format!("{}: {err}", std::path::Path::new(path).display()))?;
     match command {
+        "tls" if bytes.starts_with(b"MZ") => return print_pe_tls(out, &bytes),
+        "tls" => return Err("tls requires a PE file".into()),
         "imports" if bytes.starts_with(b"MZ") => {
             return match import_mode {
                 Some("--delay") => print_pe_delay_imports(out, &bytes),

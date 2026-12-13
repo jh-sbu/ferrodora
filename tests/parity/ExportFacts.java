@@ -10,6 +10,7 @@ import ghidra.app.util.bin.format.pe.BoundImportDataDirectory;
 import ghidra.app.util.bin.format.pe.DelayImportDataDirectory;
 import ghidra.app.util.bin.format.pe.OptionalHeader;
 import ghidra.app.util.bin.format.pe.PortableExecutable;
+import ghidra.app.util.bin.format.pe.TLSDataDirectory;
 import java.util.List;
 
 public class ExportFacts extends GhidraScript {
@@ -44,6 +45,8 @@ public class ExportFacts extends GhidraScript {
                     if (symbols.size() != 1) throw new Exception("Expected one global symbol " + name);
                     out.printf("symbol:%s=%x%n", name, symbols.get(0).getAddress().getOffset() - currentProgram.getImageBase().getOffset());
                 }
+            } else if (args[0].equals("tls")) {
+                peTls(out);
             } else if (args[0].equals("imports")) {
                 peImports(out);
             } else if (args[0].equals("pe")) {
@@ -59,6 +62,24 @@ public class ExportFacts extends GhidraScript {
                 out.printf("block=%x:%x:%s%n", block.getStart().getOffset(), block.getEnd().getOffset(), permissions);
             } else throw new Exception("Unknown fixture " + args[0]);
             if (out.checkError()) throw new Exception("Failed writing facts");
+        }
+    }
+    private void peTls(PrintWriter out) throws Exception {
+        try (var provider = new FileByteProvider(
+                new File(currentProgram.getExecutablePath()), null, AccessMode.READ)) {
+            var pe = new PortableExecutable(provider, PortableExecutable.SectionLayout.FILE);
+            var directories = pe.getNTHeader().getOptionalHeader().getDataDirectories();
+            var dir = (TLSDataDirectory) directories[OptionalHeader.IMAGE_DIRECTORY_ENTRY_TLS];
+            var tls = dir.getTLSDirectory();
+            out.printf("tls:0=raw_start_va=0x%x raw_end_va=0x%x index_va=0x%x callbacks_va=0x%x zero_fill=%d characteristics=0x%x%n",
+                tls.getStartAddressOfRawData(), tls.getEndAddressOfRawData(), tls.getAddressOfIndex(),
+                tls.getAddressOfCallBacks(), tls.getSizeOfZeroFill(), tls.getCharacteristics());
+            var table = toAddr(tls.getAddressOfCallBacks());
+            for (int i = 0; i < 3; i++) {
+                int va = currentProgram.getMemory().getInt(table.add(i * 4));
+                if ((va == 0) != (i == 2)) throw new Exception("Unexpected TLS callback count");
+                if (va != 0) out.printf("tls:%d=callback_va=0x%x%n", i + 1, va);
+            }
         }
     }
     private void peImports(PrintWriter out) throws Exception {
