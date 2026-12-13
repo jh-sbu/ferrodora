@@ -13,6 +13,7 @@ struct Decoder<'a> {
     target: LiftContext,
     pc: u64,
     next: u64,
+    delay_ops: Option<Vec<PcodeOp>>,
 }
 
 struct Tree {
@@ -427,6 +428,13 @@ impl Decoder<'_> {
                 }
                 continue;
             }
+            // SLEIGH DELAY_SLOT uses the INDIRECT opcode as a directive.
+            // The template decides where slot effects belong relative to
+            // condition evaluation, link-register writes and the transfer.
+            if code == Opcode::Indirect as u64 {
+                ops.extend_from_slice(self.delay_ops.as_ref()?);
+                continue;
+            }
             let opcode = Opcode::try_from(code as u32).ok()?;
             let mut inputs = vec![];
             for input in &fields[1..] {
@@ -582,6 +590,7 @@ fn unimplemented_op() -> PcodeOp {
 
 pub(super) struct Decoded {
     pub len: usize,
+    pub delay_slots: u8,
     pub text: String,
     pub ops: Vec<PcodeOp>,
     pub fallthrough_context: LiftContext,
@@ -604,9 +613,26 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         target: successor,
         pc,
         next: 0,
+        delay_ops: None,
     };
     let tree = decoder.resolve(arch.root(), 0, 0)?;
-    decoder.next = pc.wrapping_add(tree.end as u64) & arch.address_mask();
+    let delay_slots = tree
+        .ctor
+        .children()
+        .iter()
+        .find(|p| p.kind == TEMPLATE)
+        .and_then(|p| p.find(DELAY))
+        .unwrap_or(0) as u8;
+    let mut consumed = tree.end;
+    if delay_slots != 0 {
+        // The embedded MIPS languages use one four-byte slot. Restrict the
+        // nested decode to those bytes, rejecting a second delayed transfer.
+        let slot_pc = pc.wrapping_add(tree.end as u64) & arch.address_mask();
+        let slot = decode(initial, bytes.get(tree.end..)?, slot_pc)?;
+        consumed += slot.len;
+        decoder.delay_ops = Some(slot.ops);
+    }
+    decoder.next = pc.wrapping_add(consumed as u64) & arch.address_mask();
     let mut result = decoder.build(&tree)?;
     // An operand with no export cannot supply a varnode (e.g. indexed
     // USDOT). Ghidra replaces the entire failed expansion with UNIMPLEMENTED.
@@ -623,6 +649,7 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
     };
     Some(Decoded {
         len: tree.end,
+        delay_slots,
         text,
         ops: result.ops,
         fallthrough_context: decoder.fallthrough,

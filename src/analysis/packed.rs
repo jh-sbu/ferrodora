@@ -15,6 +15,10 @@ impl Architecture {
             Self::PowerPC64 => include_bytes!("powerpc64.packed"),
             Self::RiscV32 => include_bytes!("riscv32.packed"),
             Self::RiscV64 => include_bytes!("riscv64.packed"),
+            Self::Mips32Be => include_bytes!("mips32be.packed"),
+            Self::Mips32Le => include_bytes!("mips32le.packed"),
+            Self::Mips64Be => include_bytes!("mips64be.packed"),
+            Self::Mips64Le => include_bytes!("mips64le.packed"),
         }
     }
 
@@ -26,10 +30,18 @@ impl Architecture {
         static PPC64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC64));
         static RISCV32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV32));
         static RISCV64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::RiscV64));
+        static MIPS32BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32Be));
+        static MIPS32LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32Le));
+        static MIPS64BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Be));
+        static MIPS64LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Le));
         match self {
             Self::X86_64 => &X86,
             Self::AArch64 => &ARM64,
             Self::Arm32 | Self::Thumb => &ARM32,
+            Self::Mips32Be => &MIPS32BE,
+            Self::Mips32Le => &MIPS32LE,
+            Self::Mips64Be => &MIPS64BE,
+            Self::Mips64Le => &MIPS64LE,
             Self::RiscV32 => &RISCV32,
             Self::RiscV64 => &RISCV64,
             Self::PowerPC32 => &PPC32,
@@ -129,6 +141,7 @@ pub const END_BYTE: u8 = 32;
 pub const START_BYTE: u8 = 33;
 pub const BIG_ENDIAN: u8 = 35;
 const UNIQUE_BASE: u8 = 37;
+pub const DELAY: u8 = 42;
 const SYMBOL_SIZE: u8 = 46;
 pub const WORD: u8 = 52;
 

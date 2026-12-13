@@ -119,8 +119,8 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All eight languages run by default. Use `--arch` with `arm32`,
-`thumb`, `aarch64`, `x86-64`, `riscv32`, `riscv64`, `powerpc32` or `powerpc64` to select one.
+as above. All twelve languages run by default. Use `--arch` to select one.
+Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
 the embedded tables against the installed file. PowerPC runs validate the
@@ -137,6 +137,10 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('aarch64', 'AARCH64'
                               ('arm32', 'ARM', 'ARM8_le'),
                               ('riscv32', 'RISCV', 'riscv.ilp32d'),
                               ('riscv64', 'RISCV', 'riscv.lp64d'),
+                              ('mips32be', 'MIPS', 'mips32be'),
+                              ('mips32le', 'MIPS', 'mips32le'),
+                              ('mips64be', 'MIPS', 'mips64be'),
+                              ('mips64le', 'MIPS', 'mips64le'),
                               ('powerpc32', 'PowerPC', 'ppc_32_be'),
                               ('powerpc64', 'PowerPC', 'ppc_64_be')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
@@ -242,6 +246,25 @@ These batches sample 32-bit encodings and check all compressed encodings.
 Rebuild the objects in `fixtures/` using
 `clang -target riscv32 -march=rv32gc -c riscv32.s -o riscv32.o` and
 `clang -target riscv64 -march=rv64gc -c riscv64.s -o riscv64.o`.
+
+### MIPS32 and MIPS64
+
+The four default languages cover both byte orders. Each MIPS32 batch
+includes 19 examples and each MIPS64 batch includes 25. A separate sweep
+visits every high halfword with a seeded low halfword, followed by a valid
+`li`, `lw`, `sw` or `addu` to exercise delay slots. The two byte orders
+encode the same sequence of words. The comparison covers 262,232 inputs.
+
+Each line of the MIPS hex fixtures holds one instruction and, when needed,
+its delay slot. Ghidra reports the first instruction's length and inlines
+the slot's p-code at the template directive. The tests check both details.
+Rebuild the function fixtures from `fixtures/` with
+
+```sh
+for t in mips mipsel mips64 mips64el; do
+    clang -target "$t-unknown-linux-gnu" -c mips-delay.s -o "$t-delay.o"
+done
+```
 
 ### Big-endian PowerPC
 

@@ -29,6 +29,14 @@ LANGUAGES = {
                 '1344c5d0875db3602a9d2a2752bf4d58d1fc6b495386465bb6a8bde29e5b4d6a'),
     'riscv64': ('RISCV:LE:64:default', 'RISCV/data/languages/riscv.lp64d.sla', 'riscv64',
                 'f9b79778dac6ed67836795cdc783b19be624fd78bbe51b937f54ce3b9f7af207'),
+    'mips32-be': ('MIPS:BE:32:default', 'MIPS/data/languages/mips32be.sla', 'mips32-be',
+                  '35e2a6d8dc08c96460189e2e033811e22a3ee1a26f05927ee75c5bae34a731db'),
+    'mips32-le': ('MIPS:LE:32:default', 'MIPS/data/languages/mips32le.sla', 'mips32-le',
+                  '41292aab14b09adb46fa89382dac083ec90cba8603b5bf3309b404960e890f50'),
+    'mips64-be': ('MIPS:BE:64:default', 'MIPS/data/languages/mips64be.sla', 'mips64-be',
+                  '2072fa316d24313e23d52163118426b0c3cc1e7119ec2919c0a9bec756f7e099'),
+    'mips64-le': ('MIPS:LE:64:default', 'MIPS/data/languages/mips64le.sla', 'mips64-le',
+                  '8ba0d2aae851841093decf3ffc379291477b1ed52e046cbb19950635ea538b60'),
 }
 
 
@@ -41,6 +49,15 @@ def generated(seed, prefixes, modrm, count, random_prefixes):
     for _ in range(count):
         prefix = bytes.fromhex(rng.choice(random_prefixes)) if random_prefixes else b''
         yield (prefix + rng.randbytes(16))[:16]
+
+
+def mips_words(order):
+    rng = random.Random(645342)
+    for high in range(65536):
+        word = high << 16 | rng.randrange(65536)
+        # Give delayed transfers a valid nontrivial slot (li, lw, sw or addu).
+        slot = rng.choice([0x24020001, 0x8c420004, 0xac820004, 0x00431021])
+        yield word.to_bytes(4, order) + slot.to_bytes(4, order) + bytes(8)
 
 
 def batches(arch, root):
@@ -57,6 +74,20 @@ def batches(arch, root):
         yield 'encodings', digest, (
             (((i & 0x3f) << 26) | rng.getrandbits(26)).to_bytes(4, 'big') + bytes(12)
             for i in range(65536))
+        return
+    if arch.startswith('mips'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = {
+            'mips32-be': 'dc1d032a39eef98bc2e47a87dc69d87ca53ca8d4a7184876593e3b5b6a0d09d1',
+            'mips32-le': '0c194c86bb271e01ec80c9b0fdccbaabe0f9f7acad2bf78414319c7c6e0526c0',
+            'mips64-be': '07a9fa4d896367c8d2c7d2b0e83afcc912d070eef12cfa3456652aee5250e7a4',
+            'mips64-le': '111e514b10b00aa59efd14327b19a13ebce9782d035441ad14b60c7045aa0fe7',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        big = arch.endswith('-be')
+        digest = ('536bbe8496af68ac63301a37234ce9976734e41cbd5c105c88cb636879c3c056' if big else
+                  'a0f6c850e32313e23b5c3bca78f60dc4001a514eafc9e03a9b3246668171b55d')
+        yield 'encodings', digest, mips_words('big' if big else 'little')
         return
     if arch in ('arm32', 'thumb'):
         examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
@@ -131,7 +162,13 @@ def main():
 def compare(headless, arch):
     processor, path, fixture, digest = LANGUAGES[arch]
     sla = (headless.parent.parent / 'Ghidra/Processors' / path).read_bytes()
-    table = 'arm32' if arch == 'thumb' else arch
+    table = {
+        'thumb': 'arm32',
+        'mips32-be': 'mips32be',
+        'mips32-le': 'mips32le',
+        'mips64-be': 'mips64be',
+        'mips64-le': 'mips64le',
+    }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
         raise ValueError(f'expected the pinned Ghidra 12.3 DEV {arch} language')

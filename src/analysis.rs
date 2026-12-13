@@ -42,6 +42,9 @@ pub struct Instruction {
     pub text: String,
     pub ops: Vec<PcodeOp>,
     pub flow: Flow,
+    /// Number of sequential instruction slots that execute before a MIPS
+    /// control transfer takes effect. Other supported architectures use zero.
+    pub delay_slots: u8,
     /// Context for the sequential instruction (including a call's return site).
     pub fallthrough_context: LiftContext,
     /// Context for a direct branch or call destination.
@@ -59,12 +62,21 @@ pub enum Architecture {
     PowerPC64,
     RiscV32,
     RiscV64,
+    Mips32Be,
+    Mips32Le,
+    Mips64Be,
+    Mips64Le,
 }
 
 impl Architecture {
     fn pointer_size(self) -> u32 {
         match self {
-            Self::Arm32 | Self::Thumb | Self::PowerPC32 | Self::RiscV32 => 4,
+            Self::Arm32
+            | Self::Thumb
+            | Self::PowerPC32
+            | Self::RiscV32
+            | Self::Mips32Be
+            | Self::Mips32Le => 4,
             _ => 8,
         }
     }
@@ -188,47 +200,26 @@ fn arm_elf_mode(
 fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn Error>> {
     use Architecture::*;
     let arch = match &program.format {
-        Format::Elf(e)
-            if e.header.class == Class::Elf32
-                && e.header.endian == Endian::Little
-                && e.header.machine == 40 =>
-        {
-            return arm_elf_mode(program, e, pc);
-        }
-        Format::Elf(e)
-            if e.header.class == Class::Elf32
-                && e.header.endian == Endian::Big
-                && e.header.machine == 20 =>
-        {
-            Some(PowerPC32)
-        }
-        Format::Elf(e)
-            if e.header.class == Class::Elf64
-                && e.header.endian == Endian::Big
-                && e.header.machine == 21 =>
-        {
-            Some(PowerPC64)
-        }
+        Format::Elf(e) => match (e.header.machine, e.header.class, e.header.endian) {
+            (8, Class::Elf32, Endian::Big) => Some(Mips32Be),
+            (8, Class::Elf32, Endian::Little) => Some(Mips32Le),
+            (8, Class::Elf64, Endian::Big) => Some(Mips64Be),
+            (8, Class::Elf64, Endian::Little) => Some(Mips64Le),
+            (20, Class::Elf32, Endian::Big) => Some(PowerPC32),
+            (21, Class::Elf64, Endian::Big) => Some(PowerPC64),
+            (40, Class::Elf32, Endian::Little) => return arm_elf_mode(program, e, pc),
+            (62, Class::Elf64, Endian::Little) => Some(X86_64),
+            (183, Class::Elf64, Endian::Little) => Some(AArch64),
+            (243, Class::Elf32, Endian::Little) => Some(RiscV32),
+            (243, Class::Elf64, Endian::Little) => Some(RiscV64),
+            _ => None,
+        },
         Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32 => match p.machine {
+            0x166 => Some(Mips32Le),
             0x1c0 => Some(Arm32),
             0x1c2 | 0x1c4 => Some(Thumb),
             _ => None,
         },
-        Format::Elf(e) if e.header.class == Class::Elf64 && e.header.endian == Endian::Little => {
-            match e.header.machine {
-                62 => Some(X86_64),
-                183 => Some(AArch64),
-                243 => Some(RiscV64),
-                _ => None,
-            }
-        }
-        Format::Elf(e)
-            if e.header.class == Class::Elf32
-                && e.header.endian == Endian::Little
-                && e.header.machine == 243 =>
-        {
-            Some(RiscV32)
-        }
         Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32Plus => match p.machine {
             0x8664 => Some(X86_64),
             0xaa64 => Some(AArch64),
@@ -286,6 +277,10 @@ impl LiftContext {
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
             Architecture::X86_64 => 15,
+            Architecture::Mips32Be
+            | Architecture::Mips32Le
+            | Architecture::Mips64Be
+            | Architecture::Mips64Le => 8,
             _ => 4,
         };
         let available =
@@ -295,6 +290,7 @@ impl LiftContext {
             .ok_or_else(|| format!("invalid or truncated instruction at {pc:#x}"))?;
         let sleigh::Decoded {
             len,
+            delay_slots,
             text,
             ops,
             fallthrough_context,
@@ -302,13 +298,14 @@ impl LiftContext {
         } = decoded;
         let range =
             AddressRange::from_start_len(pc, len as u64).ok_or("instruction address overflow")?;
-        let next = pc.wrapping_add(len as u64) & arch.address_mask();
-        let flow = instruction_flow(&ops, next);
+        let next = pc.wrapping_add(len as u64 + u64::from(delay_slots) * 4) & arch.address_mask();
+        let flow = instruction_flow(&ops, next, delay_slots != 0);
         Ok(Instruction {
             range,
             text,
             ops,
             flow,
+            delay_slots,
             fallthrough_context,
             target_context: matches!(
                 flow,
@@ -325,7 +322,7 @@ impl LiftContext {
 
 // Relative p-code labels are local to one instruction. A conditional skip
 // to inst_next (e.g. CMOV) can also be local, unless followed by a transfer.
-fn instruction_flow(ops: &[PcodeOp], next: u64) -> Flow {
+fn instruction_flow(ops: &[PcodeOp], next: u64, delayed: bool) -> Flow {
     let mut flow = Flow::Next(next);
     let mut skip = false;
     for (index, op) in ops.iter().enumerate() {
@@ -350,7 +347,17 @@ fn instruction_flow(ops: &[PcodeOp], next: u64) -> Flow {
             Opcode::Return => Flow::Return,
             _ => continue,
         };
-        flow = if !skip && matches!(flow, Flow::Next(_)) {
+        // Branch-likely skips the slot and the final branch when false.
+        flow = if delayed
+            && skip
+            && matches!(flow, Flow::Next(_))
+            && let Flow::Jump(target) = transfer
+        {
+            Flow::Conditional {
+                target,
+                fallthrough: next,
+            }
+        } else if !skip && matches!(flow, Flow::Next(_)) {
             transfer
         } else {
             Flow::Complex
@@ -380,7 +387,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
     let mut pc = entry;
     let arch = architecture(program, pc)?;
     let mut context = LiftContext::new(arch);
-    // RAX, X0 and R0 in the respective SLEIGH register spaces.
+    // ABI return registers in the corresponding SLEIGH register spaces.
     let return_offset = match arch {
         Architecture::X86_64 => 0,
         Architecture::AArch64 => 0x4000,
@@ -389,6 +396,8 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         Architecture::PowerPC64 => 0x18,
         Architecture::RiscV32 => 0x2028,
         Architecture::RiscV64 => 0x2050,
+        Architecture::Mips32Be | Architecture::Mips32Le => 8,
+        Architecture::Mips64Be | Architecture::Mips64Le => 0x10,
     };
     let return_size = arch.pointer_size();
     let mut result = None;
@@ -399,9 +408,9 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         }
         let ins = context.lift(program, pc)?;
         if f.instructions
-            .range(..=ins.range.end())
+            .range(..=ins.execution_range().end())
             .next_back()
-            .is_some_and(|(_, prev)| prev.range.intersects(ins.range))
+            .is_some_and(|(_, prev)| prev.execution_range().intersects(ins.execution_range()))
         {
             return Err(format!("overlapping instructions at {pc:#x}").into());
         }
@@ -423,12 +432,19 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
                 };
             }
             conditional |= matches!(op.opcode, Opcode::Cbranch | Opcode::Branch);
-            // ARM SetThumbMode updates the ISA state on BX, including BX LR.
-            let set_mode = matches!(arch, Architecture::Arm32 | Architecture::Thumb)
-                && op
-                    .inputs
-                    .first()
-                    .is_some_and(|v| v.space == CONSTANT && v.offset == 0x3e);
+            // SetThumbMode and setISAMode update ISA state on a return
+            // without changing the ABI return register.
+            let set_mode = op.inputs.first().is_some_and(|v| {
+                v.space == CONSTANT
+                    && match arch {
+                        Architecture::Arm32 | Architecture::Thumb => v.offset == 0x3e,
+                        Architecture::Mips32Be
+                        | Architecture::Mips32Le
+                        | Architecture::Mips64Be
+                        | Architecture::Mips64Le => v.offset == 0,
+                        _ => false,
+                    }
+            });
             if op.opcode == Opcode::Callother && !set_mode {
                 result = None;
             }
@@ -453,7 +469,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
     }
     let mut start = entry;
     for (&address, ins) in &f.instructions {
-        f.body.insert(ins.range);
+        f.body.insert(ins.execution_range());
         if leaders.contains(&address) {
             start = address;
         }
@@ -463,7 +479,8 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
             Flow::Return => None,
             _ => unreachable!(),
         };
-        f.blocks.insert(start, (ins.range.end(), successor));
+        f.blocks
+            .insert(start, (ins.execution_range().end(), successor));
     }
     Ok(f)
 }
@@ -481,6 +498,16 @@ fn operand(v: Varnode) -> String {
 }
 
 impl Instruction {
+    // The slot's p-code is already in the transfer. Account for its bytes
+    // exactly once while keeping the reported instruction length unchanged.
+    fn execution_range(&self) -> AddressRange {
+        AddressRange::new(
+            self.range.start(),
+            self.range.end() + u64::from(self.delay_slots) * 4,
+        )
+        .expect("the entire delay slot was read from the executable block")
+    }
+
     pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
         self.write_ops(out)?;
         if let Flow::Jump(target) = self.flow {

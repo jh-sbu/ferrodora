@@ -13,6 +13,7 @@ CHECKS = {
     'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement)',
     'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement)',
+    'Ghidra/Processors/MIPS': 'LiftFacts.java (MIPS32 and MIPS64, both byte orders)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (little-endian RV32 and RV64)',
     'Ghidra/Processors/PowerPC': 'ppc.o (ELF placement), LiftFacts.java (big-endian 32/64-bit p-code)',
     'Ghidra/Processors/ARM': 'LiftFacts.java (little-endian v8 and v8T)',
@@ -20,6 +21,10 @@ CHECKS = {
     'Ghidra/Processors/x86': 'LiftFacts.java (long mode), FlowFacts.java (analysis)',
 }
 LIFTING = {
+    'MIPS:BE:32:default': 'mips32-be.hex, lifting.py',
+    'MIPS:LE:32:default': 'mips32-le.hex, lifting.py',
+    'MIPS:BE:64:default': 'mips64-be.hex, lifting.py',
+    'MIPS:LE:64:default': 'mips64-le.hex, lifting.py',
     'RISCV:LE:32:default': 'riscv32.hex, lifting.py',
     'RISCV:LE:64:default': 'riscv64.hex, lifting.py',
     'ARM:LE:32:v8': 'arm32.hex, lifting.py',

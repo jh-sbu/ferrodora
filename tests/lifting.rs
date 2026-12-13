@@ -155,6 +155,123 @@ fn riscv_compressed_alignment_and_32_bit_wraparound() {
     );
 }
 
+#[test]
+fn ghidra_mips_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Mips32Be,
+            include_str!("parity/fixtures/mips32-be.hex"),
+            include_str!("parity/fixtures/mips32-be.facts"),
+        ),
+        (
+            Mips32Le,
+            include_str!("parity/fixtures/mips32-le.hex"),
+            include_str!("parity/fixtures/mips32-le.facts"),
+        ),
+        (
+            Mips64Be,
+            include_str!("parity/fixtures/mips64-be.hex"),
+            include_str!("parity/fixtures/mips64-be.facts"),
+        ),
+        (
+            Mips64Le,
+            include_str!("parity/fixtures/mips64-le.hex"),
+            include_str!("parity/fixtures/mips64-le.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn mips_delay_slot_flow() {
+    use Architecture::*;
+    for arch in [Mips32Be, Mips32Le, Mips64Be, Mips64Le] {
+        let encode = |word: u32| match arch {
+            Mips32Be | Mips64Be => word.to_be_bytes(),
+            _ => word.to_le_bytes(),
+        };
+        for (word, expected) in [
+            (
+                0x10850002u32,
+                Flow::Conditional {
+                    target: BASE + 12,
+                    fallthrough: BASE + 8,
+                },
+            ),
+            (
+                0x50850002,
+                Flow::Conditional {
+                    target: BASE + 12,
+                    fallthrough: BASE + 8,
+                },
+            ),
+            (
+                0x0c000408,
+                Flow::Call {
+                    target: Some(0x1020),
+                    fallthrough: BASE + 8,
+                },
+            ),
+            (
+                0x0320f809,
+                Flow::Call {
+                    target: None,
+                    fallthrough: BASE + 8,
+                },
+            ),
+        ] {
+            let bytes = [encode(word), encode(0x24420001)].concat();
+            let p = Program::from_raw(&bytes, BASE).unwrap();
+            let ins = lift_raw(&p, BASE, arch).unwrap();
+            assert_eq!(ins.flow, expected);
+            assert_eq!(ins.delay_slots, 1);
+            assert_eq!(ins.range.end(), BASE + 3);
+        }
+        let nested = [encode(0x03e00008); 3].concat();
+        let p = Program::from_raw(&nested, BASE).unwrap();
+        assert!(lift_raw(&p, BASE, arch).is_err());
+    }
+}
+
+#[test]
+fn mips_elf_analysis_accounts_for_the_slot_once() {
+    use Architecture::*;
+    for (image, arch) in [
+        (
+            include_bytes!("parity/fixtures/mips-delay.o").as_slice(),
+            Mips32Be,
+        ),
+        (
+            include_bytes!("parity/fixtures/mipsel-delay.o").as_slice(),
+            Mips32Le,
+        ),
+        (
+            include_bytes!("parity/fixtures/mips64-delay.o").as_slice(),
+            Mips64Be,
+        ),
+        (
+            include_bytes!("parity/fixtures/mips64el-delay.o").as_slice(),
+            Mips64Le,
+        ),
+    ] {
+        let program = Program::from_bytes(image).unwrap();
+        for (entry, expected) in [(0x10000, 43), (0x1000c, 42)] {
+            let f = analyze(&program, entry).unwrap();
+            assert_eq!(f.return_value, Some(expected));
+            assert_eq!(f.blocks[&entry], (entry + 11, None));
+            assert_eq!(f.instructions.len(), 2);
+            let ret = &f.instructions[&(entry + 4)];
+            assert_eq!(ret.fallthrough_context.architecture(), arch);
+            assert_eq!(ret.range.end(), entry + 7);
+            assert_eq!(ret.flow, Flow::Return);
+            assert_eq!(ret.delay_slots, 1);
+            assert!(f.body.contains(entry + 11));
+        }
+    }
+}
+
 fn examples(arch: Architecture, hexes: &str, facts: &str) {
     let mut bytes = vec![];
     for hex in hexes.split_whitespace() {
@@ -167,7 +284,11 @@ fn examples(arch: Architecture, hexes: &str, facts: &str) {
         // exactly the instruction bytes and reject every truncated prefix.
         let pc = BASE + bytes.len() as u64;
         let ins = lift_raw(&Program::from_raw(&slot[..len], pc).unwrap(), pc, arch).unwrap();
-        assert_eq!(ins.range.end() + 1, pc + len as u64, "{hex}");
+        assert_eq!(
+            ins.range.end() + 1 + 4 * u64::from(ins.delay_slots),
+            pc + len as u64,
+            "{hex}"
+        );
         for n in 1..len {
             assert!(
                 lift_raw(&Program::from_raw(&slot[..n], pc).unwrap(), pc, arch).is_err(),
@@ -192,6 +313,10 @@ fn live_ghidra_comparison() {
         "powerpc64" => Architecture::PowerPC64,
         "riscv32" => Architecture::RiscV32,
         "riscv64" => Architecture::RiscV64,
+        "mips32-be" => Architecture::Mips32Be,
+        "mips32-le" => Architecture::Mips32Le,
+        "mips64-be" => Architecture::Mips64Be,
+        "mips64-le" => Architecture::Mips64Le,
         other => panic!("unknown architecture {other}"),
     };
     compare(

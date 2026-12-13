@@ -203,6 +203,23 @@ fn pinned_powerpc_object_preserves_big_endian_data() {
 }
 
 #[test]
+fn raw_mips_flags_select_byte_order_and_register_width() {
+    let li = 0x2402002au32;
+    for (flag, bytes, register) in [
+        ("--raw-mips32-be", li.to_be_bytes(), "register:8:4"),
+        ("--raw-mips32-le", li.to_le_bytes(), "register:8:4"),
+        ("--raw-mips64-be", li.to_be_bytes(), "register:10:8"),
+        ("--raw-mips64-le", li.to_le_bytes(), "register:10:8"),
+    ] {
+        let fixture = Fixture::new(&bytes);
+        let output = fixture.run(&["lift", flag, "0x401000", "{file}", "0x401000"]);
+        ok(&output);
+        assert!(out(&output).contains("ins:401000=li v0,0x2a"));
+        assert!(out(&output).contains(register));
+    }
+}
+
+#[test]
 fn raw_riscv_flags_select_the_register_width() {
     let fixture = Fixture::new(&[0x05, 0x05]);
     for (flag, register) in [
