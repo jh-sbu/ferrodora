@@ -6,6 +6,7 @@ use std::{error::Error, fmt};
 
 mod bound_imports;
 mod certificates;
+mod clr;
 mod debug;
 mod exceptions;
 mod load_config;
@@ -13,6 +14,7 @@ mod resources;
 mod tls;
 pub use bound_imports::{PeBoundForwarder, PeBoundImport};
 pub use certificates::PeCertificate;
+pub use clr::{ClrDirectory, ClrStream, PeClr};
 pub use debug::PeDebugEntry;
 pub use exceptions::PeExceptionEntry;
 pub use load_config::PeLoadConfig;

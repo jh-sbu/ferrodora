@@ -11,6 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'clr.pe': '557c519d7f2c7cef61dd1c7672eefedf04f7a5d4a85987ac4dafa1304c5e1880',
     'sample.fat64': '6d85665d894ac05848ca407168e38ef21502ee7d41be6dd538282ee4a2eb1cda',
     'ppc.o': 'fa7727908765d33c024b2f21a5bd2ca9e0fc275fa4b9df9b8eddfd9c16284ec0',
     'pic30.o': '5be70f91be3a4bffa52edeb7739d962d0b63d589933b38d2ec5e25f428a8c534',
@@ -41,7 +42,7 @@ OBJECT_SPACES = {
     'avr': ('code', 'mem'),
     'msp430': ('RAM', None),
 }
-PE_CASES = ('short', 'oversized', 'certificates', 'config32', 'config64',
+PE_CASES = ('clr', 'short', 'oversized', 'certificates', 'config32', 'config64',
             'exports', 'imports', 'tls', 'metadata', 'tables')
 CASES = {
     **dict.fromkeys(OBJECT_SPACES, ()),
@@ -192,6 +193,8 @@ def main():
                         raise ValueError('expected two ' + command + ' records')
                     for index, line in enumerate(lines):
                         ferro['%s:%d' % (command, index)] = line
+            if kind == 'clr':
+                ferro = parse_facts(run([args.ferrodora, kind, fixture], stdout=subprocess.PIPE).stdout.splitlines())
             if kind in ('config32', 'config64'):
                 lines = run([args.ferrodora, 'load-config', fixture], stdout=subprocess.PIPE).stdout.splitlines()
                 fields = parse_facts(lines)

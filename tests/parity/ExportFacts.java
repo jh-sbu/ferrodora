@@ -15,6 +15,7 @@ import ghidra.app.util.bin.format.pe.BaseRelocationDataDirectory;
 import ghidra.app.util.bin.format.pe.DebugDataDirectory;
 import ghidra.app.util.bin.format.pe.ResourceDataDirectory;
 import java.util.List;
+import ghidra.app.util.bin.format.pe.COMDescriptorDataDirectory;
 import ghidra.app.util.bin.format.pe.SecurityDataDirectory;
 import ghidra.app.util.bin.format.pe.LoadConfigDataDirectory;
 
@@ -64,6 +65,22 @@ public class ExportFacts extends GhidraScript {
                         out.printf("certificates:%d=offset=0x%x length=%d revision=0x%x type=0x%x%n",
                             index++, offset, record.getLength(), record.getRevision(), record.getType());
                         offset += (record.getLength() + 7L) & ~7L;
+                    }
+                }
+            } else if (args[0].equals("clr")) {
+                try (var provider = new FileByteProvider(
+                        new File(currentProgram.getExecutablePath()), null, AccessMode.READ)) {
+                    var pe = new PortableExecutable(provider, PortableExecutable.SectionLayout.FILE, true, true);
+                    var dirs = pe.getNTHeader().getOptionalHeader().getDataDirectories();
+                    var header = ((COMDescriptorDataDirectory) dirs[14]).getHeader();
+                    var root = header.getMetadata().getMetadataRoot();
+                    out.printf("runtime=%d.%d%n", header.getMajorRuntimeVersion(), header.getMinorRuntimeVersion());
+                    out.printf("flags=0x%x%nentry_point=0x%x%n", header.getFlags(), header.getEntryPointToken());
+                    out.printf("version=%s%n", root.getVersion().trim());
+                    int index = 0;
+                    for (var stream : root.getStreamHeaders()) {
+                        out.printf("stream:%d=%s offset=0x%x size=%d%n", index++, stream.getName(),
+                            stream.getOffset(), stream.getSize());
                     }
                 }
             } else if (args[0].startsWith("config")) {

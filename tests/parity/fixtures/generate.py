@@ -198,3 +198,14 @@ struct.pack_into('>IIQQII', wide_fat, 40, 0x1000007, 3, 0x2000, len(x86), 12, 0)
 wide_fat[0x1000:0x1000 + len(arm)] = arm
 wide_fat[0x2000:] = x86
 (P / 'sample.fat64').write_bytes(wide_fat)
+
+# COR20 header and BSJB metadata with an empty tables stream and a string heap.
+clr = bytearray((P / 'sample.pe').read_bytes())
+put(clr, 0x180, 'I', 0x200)
+struct.pack_into('<II', clr, 0x168, 0x1040, 72)
+struct.pack_into('<IHHIIII', clr, 0x240, 72, 2, 5, 0x1100, 96, 1, 0)
+struct.pack_into('<4sHHII12sHH', clr, 0x300, b'BSJB', 1, 1, 0, 12, b'v4.0.30319', 0, 2)
+struct.pack_into('<II4sII12s', clr, 0x320, 64, 24, b'#~', 88, 8, b'#Strings')
+struct.pack_into('<IBBBBQQ', clr, 0x340, 0, 2, 0, 0, 1, 0, 0)
+clr[0x358:0x360] = b'\0Hello!\0'
+(P / 'clr.pe').write_bytes(clr)

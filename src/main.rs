@@ -25,6 +25,7 @@ const USAGE: &str = "Usage
   ferrodora exceptions FILE
   ferrodora tls FILE
   ferrodora load-config FILE
+  ferrodora clr FILE
   ferrodora certificates FILE
   ferrodora imports [--delay | --bound] FILE
 
@@ -461,7 +462,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     };
     let (path, read) = match (command, args) {
         (
-            "info" | "symbols" | "relocations" | "imports" | "tls" | "debug" | "resources"
+            "info" | "symbols" | "relocations" | "imports" | "tls" | "debug" | "resources" | "clr"
             | "exceptions" | "load-config" | "certificates",
             [path],
         ) => (path, None),
@@ -542,6 +543,29 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                     "offset={:#x} length={} revision={:#x} type={:#x}",
                     entry.file_offset, entry.length, entry.revision, entry.certificate_type
                 )?;
+            }
+            return Ok(());
+        }
+        "clr" => {
+            if let Some(clr) = Pe::parse_recovering(&bytes)?.clr(&bytes)? {
+                writeln!(out, "runtime={}.{}", clr.runtime.0, clr.runtime.1)?;
+                writeln!(out, "flags={:#x}", clr.flags)?;
+                writeln!(out, "entry_point={:#x}", clr.entry_point)?;
+                writeln!(out, "version={}", name(clr.version))?;
+                for (i, stream) in clr.streams.iter().enumerate() {
+                    writeln!(
+                        out,
+                        "stream:{i}={} offset={:#x} size={}",
+                        name(stream.name),
+                        stream.offset,
+                        stream.data.len()
+                    )?;
+                    if let Some(rows) = stream.row_counts()? {
+                        for (id, count) in rows {
+                            writeln!(out, "rows:{i}:{id}={count}")?;
+                        }
+                    }
+                }
             }
             return Ok(());
         }
