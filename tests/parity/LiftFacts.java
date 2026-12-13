@@ -38,7 +38,7 @@ public class LiftFacts extends GhidraScript {
                         if (i == 0 && (op.getOpcode() == PcodeOp.LOAD || op.getOpcode() == PcodeOp.STORE)) {
                             var space = currentProgram.getAddressFactory().getAddressSpace((int)input.getOffset());
                             int id = switch (space.getName()) {
-                                case "ram" -> 0;
+                                case "ram", "RAM" -> 0;
                                 case "register" -> 1;
                                 case "const" -> 2;
                                 case "unique" -> 3;

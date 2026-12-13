@@ -12,7 +12,7 @@ CHECKS = {
     'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns)',
     'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement)',
     'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding)',
-    'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement)',
+    'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
     'Ghidra/Processors/PowerPC': 'ppc.o (ELF placement), LiftFacts.java (all 23 variants)',
@@ -111,6 +111,8 @@ LIFTING = {
     'PowerPC:LE:64:A2ALT-32addr': 'powerpc64-le-a2alt-32addr.hex, lifting.py',
     'PowerPC:BE:64:VLE-32addr': 'powerpc64-be-vle-32addr.hex, lifting.py',
     'PowerPC:BE:64:VLEALT-32addr': 'powerpc64-be-vlealt-32addr.hex, lifting.py',
+    'TI_MSP430:LE:16:default': 'ti-msp430.hex, lifting.py',
+    'TI_MSP430X:LE:32:default': 'ti-msp430x.hex, lifting.py',
 }
 
 

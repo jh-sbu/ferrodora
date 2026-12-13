@@ -282,9 +282,9 @@ fn scalar(v: u64, size: u32) -> String {
 }
 
 impl Decoder<'_> {
-    fn operand(&self, op: &Operand, t: &Tree) -> Option<Export> {
+    fn operand(&self, op: &Operand, t: &Tree, is_mnemonic: bool) -> Option<Export> {
         if let Some(ref child) = op.tree {
-            return self.build(child);
+            return self.build(child, is_mnemonic);
         }
         let (value, text) = if let Some(id) = op.def.find(SUBSYM) {
             let mut sym = op.def.symbol(id);
@@ -421,19 +421,44 @@ impl Decoder<'_> {
         (v, pointer)
     }
 
-    fn build(&self, t: &Tree) -> Option<Export> {
+    fn build(&self, t: &Tree, is_mnemonic: bool) -> Option<Export> {
         const BUILD: u64 = 60;
         const LABEL: u64 = 65;
+        let flowthru = if is_mnemonic {
+            let mut op_idx = None;
+            let mut valid = true;
+            for part in t.ctor.children() {
+                match part.kind {
+                    PRINT => {
+                        valid = false;
+                        break;
+                    }
+                    OPPRINT => {
+                        if op_idx.is_some() {
+                            valid = false;
+                            break;
+                        }
+                        op_idx = Some(part.get(ID) as usize);
+                    }
+                    _ => {}
+                }
+            }
+            if valid { op_idx } else { None }
+        } else {
+            None
+        };
+        let is_body = is_mnemonic && flowthru.is_none();
         let mut args = t
             .operands
             .iter()
-            .map(|o| self.operand(o, t))
+            .enumerate()
+            .map(|(i, o)| self.operand(o, t, flowthru == Some(i)))
             .collect::<Option<Vec<_>>>()?;
         let parts = t.ctor.children();
         let Some(template) = parts.iter().find(|p| p.kind == TEMPLATE) else {
             // A SLEIGH "unimpl" constructor still has valid assembly.
             let value = var(CONSTANT, 0, 0);
-            let (text, scalar_range) = render(self.arch, t.ctor, None, value, &args);
+            let (text, scalar_range) = render(self.arch, t.ctor, is_body, None, value, &args);
             return Some(Export {
                 value,
                 pointer: None,
@@ -444,7 +469,8 @@ impl Decoder<'_> {
         };
         let template = template.children();
         let (value, pointer) = self.export(template[0], &args);
-        let (text, scalar_range) = render(self.arch, t.ctor, Some(template[0]), value, &args);
+        let (text, scalar_range) =
+            render(self.arch, t.ctor, is_body, Some(template[0]), value, &args);
         let mut ops = vec![];
         let mut labels = vec![];
         let mut refs = vec![];
@@ -517,6 +543,7 @@ impl Decoder<'_> {
 fn render(
     arch: Architecture,
     ctor: Node,
+    top: bool,
     result: Option<Node>,
     value: Varnode,
     args: &[Export],
@@ -528,10 +555,10 @@ fn render(
         match part.kind {
             PRINT => {
                 let piece = part.string(PIECE);
-                if ctor.get(PARENT) == 0 && text.ends_with(',') && piece == " " {
+                if top && text.ends_with(',') && piece == " " {
                     continue;
                 }
-                if ctor.get(PARENT) == 0 && piece == ", " {
+                if top && piece == ", " {
                     text.push(',');
                 } else {
                     text.push_str(piece);
@@ -593,6 +620,7 @@ fn render(
             Architecture::X86_16Protected | Architecture::X86_32Smm => {
                 format!("0x{:04x}:{:04x}", value.offset >> 16, value.offset & 0xffff)
             }
+            Architecture::TiMsp430 => format!("{:#06x}", value.offset),
             _ => format!("{:#010x}", value.offset),
         };
         text.replace_range(range, &formatted);
@@ -663,10 +691,14 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         // PAIR_INSTRUCTION_FLAG are noflow fields.
         successor.bits = initial.bits & ((1 << 62) | (1 << 35) | (1 << 34));
     }
+    let mut context = initial.bits;
+    if arch == Architecture::TiMsp430X && pc <= 0xffff {
+        context |= 1 << 63;
+    }
     let mut decoder = Decoder {
         bytes,
         arch,
-        context: initial.bits,
+        context,
         fallthrough: successor,
         target: successor,
         pc,
@@ -689,7 +721,7 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         decoder.delay_ops = Some(slot.ops);
     }
     decoder.next = arch.truncate_address(pc.wrapping_add(consumed as u64));
-    let mut result = decoder.build(&tree)?;
+    let mut result = decoder.build(&tree, true)?;
     // An operand with no export cannot supply a varnode (e.g. indexed
     // USDOT). Ghidra replaces the entire failed expansion with UNIMPLEMENTED.
     if result

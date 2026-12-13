@@ -65,8 +65,11 @@ fn rejects_unknown_overlapping_unmapped_or_wrong_architecture() {
             &Program::from_bytes(include_bytes!("parity/fixtures/msp430.o")).unwrap(),
             0x1000
         )
-        .is_err()
+        .is_ok()
     );
+    let mut unsupported = include_bytes!("parity/fixtures/msp430.o").to_vec();
+    unsupported[18..20].copy_from_slice(&0x00ffu16.to_le_bytes());
+    assert!(lift(&Program::from_bytes(&unsupported).unwrap(), 0x1000).is_err());
     assert!(lift(&Program::from_bytes(FLOW).unwrap(), 0x400000).is_err());
 }
 

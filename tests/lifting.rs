@@ -4,10 +4,12 @@ use std::fmt::Write;
 
 const BASE: u64 = 0x401000;
 const REAL_BASE: u64 = 0x10000;
+const MSP430_BASE: u64 = 0x1000;
 
 fn default_base(arch: Architecture) -> u64 {
     match arch {
         Architecture::X86_16Real => REAL_BASE,
+        Architecture::TiMsp430 => MSP430_BASE,
         _ => BASE,
     }
 }
@@ -1068,6 +1070,8 @@ fn live_ghidra_comparison() {
         "mips64-le-micro-32addr" => Architecture::Mips64LeMicro32Addr,
         "mips64-be-r6-32addr" => Architecture::Mips64BeR632Addr,
         "mips64-le-r6-32addr" => Architecture::Mips64LeR632Addr,
+        "ti-msp430" => Architecture::TiMsp430,
+        "ti-msp430x" => Architecture::TiMsp430X,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1075,6 +1079,25 @@ fn live_ghidra_comparison() {
         &std::fs::read(dir.join("lift.bin")).unwrap(),
         &std::fs::read_to_string(dir.join("lift.facts")).unwrap(),
     );
+}
+
+#[test]
+fn ghidra_msp430_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            TiMsp430,
+            include_str!("parity/fixtures/ti-msp430.hex"),
+            include_str!("parity/fixtures/ti-msp430.facts"),
+        ),
+        (
+            TiMsp430X,
+            include_str!("parity/fixtures/ti-msp430x.hex"),
+            include_str!("parity/fixtures/ti-msp430x.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
 }
 
 #[test]

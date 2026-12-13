@@ -147,6 +147,8 @@ pub enum Architecture {
     Mips64LeMicro32Addr,
     Mips64BeR632Addr,
     Mips64LeR632Addr,
+    TiMsp430,
+    TiMsp430X,
 }
 
 impl Architecture {
@@ -374,8 +376,14 @@ impl Architecture {
         self.is_riscv32() || self.is_riscv64()
     }
 
+    pub(crate) fn is_msp430(self) -> bool {
+        matches!(self, Self::TiMsp430 | Self::TiMsp430X)
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
+            Self::TiMsp430 => 2,
+            Self::TiMsp430X => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -478,6 +486,8 @@ impl LiftContext {
             | Architecture::Mips64LeR6
             | Architecture::Mips64BeR632Addr
             | Architecture::Mips64LeR632Addr => 1 << 34,
+            // TI_MSP430.pspec sets ctx_isHi=1 on 0x0000..=0xFFFF (SLA bit 0 -> 63).
+            Architecture::TiMsp430 => 1 << 63,
             _ => 0,
         };
         Self { arch, bits }
@@ -595,6 +605,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
                 return arm_elf_mode(program, e, pc);
             }
             (62, Class::Elf64, Endian::Little) => Some(X86_64),
+            (105, Class::Elf32, Endian::Little) => Some(TiMsp430),
             (183, Class::Elf64, Endian::Little) => Some(AArch64),
             (183, Class::Elf64, Endian::Big) => Some(AArch64Be),
             (183, Class::Elf32, Endian::Little) => Some(AArch64LeIlp32),
@@ -653,7 +664,7 @@ impl LiftContext {
             a if a.is_x86() => 1,
             a if a.is_arm() && self.bits >> 63 == 1 => 2,
             a if a.is_mips() && (self.bits >> 62) & 1 == 1 => 2,
-            a if a.is_riscv() => 2,
+            a if a.is_riscv() || a.is_msp430() => 2,
             _ => 4,
         };
         if pc > arch.max_address() || !pc.is_multiple_of(alignment) {
@@ -670,7 +681,7 @@ impl LiftContext {
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
             a if a.is_x86() => 15,
-            a if a.is_mips() => 8,
+            a if a.is_mips() || a.is_msp430() => 8,
             _ => 4,
         };
         let available =
@@ -912,9 +923,9 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
     Ok(f)
 }
 
-fn operand(v: Varnode) -> String {
+fn operand(arch: Architecture, v: Varnode) -> String {
     let name = match v.space {
-        RAM => "ram",
+        RAM => arch.default_space_name(),
         REGISTER => "register",
         CONSTANT => "const",
         UNIQUE => "unique",
@@ -956,13 +967,17 @@ impl Instruction {
     }
 
     fn write_ops(&self, out: &mut impl Write) -> io::Result<()> {
+        let arch = self.fallthrough_context.arch;
         let pc = self.range.start();
         writeln!(out, "ins:{pc:x}={}", self.text)?;
         for (index, op) in self.ops.iter().enumerate() {
-            let dst = op.output.map(operand).unwrap_or_else(|| "-".into());
+            let dst = op
+                .output
+                .map(|v| operand(arch, v))
+                .unwrap_or_else(|| "-".into());
             write!(out, "op:{pc:x}:{index}={dst} {}", op.opcode)?;
             for &v in &op.inputs {
-                write!(out, " {}", operand(v))?;
+                write!(out, " {}", operand(arch, v))?;
             }
             writeln!(out)?;
         }

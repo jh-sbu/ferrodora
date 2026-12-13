@@ -108,6 +108,10 @@ ANDESTAR_V5_SLA = 'RISCV/data/languages/andestar_v5.sla'
 ANDESTAR_V5_SHA = '23faf9754555e0af08bdb7dca13618cdd0a399598a957517d1a95b622308264f'
 RISCV64_SLA = 'RISCV/data/languages/riscv.lp64d.sla'
 RISCV64_SHA = 'f9b79778dac6ed67836795cdc783b19be624fd78bbe51b937f54ce3b9f7af207'
+TI_MSP430_SLA = 'TI_MSP430/data/languages/TI_MSP430.sla'
+TI_MSP430_SHA = '77784a481bffb999760838d0b87d8e308927c16de9c4a2d648f5ab59646ed08a'
+TI_MSP430X_SLA = 'TI_MSP430/data/languages/TI_MSP430X.sla'
+TI_MSP430X_SHA = 'f0e7fbe723fa055ad60c8010ba95fcce59eb112d03b6e63dec0722bd7fff6008'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -199,6 +203,8 @@ LANGUAGES = {
     'mips64-le-micro-32addr': ('MIPS:LE:64:micro64-32addr', MIPS64LE_SLA, 'mips64-le-micro-32addr', MIPS64LE_SHA),
     'mips64-be-r6-32addr': ('MIPS:BE:64:64-32R6addr', MIPS64BE_SLA, 'mips64-be-r6-32addr', MIPS64BE_SHA),
     'mips64-le-r6-32addr': ('MIPS:LE:64:64-32R6addr', MIPS64LE_SLA, 'mips64-le-r6-32addr', MIPS64LE_SHA),
+    'ti-msp430': ('TI_MSP430:LE:16:default', TI_MSP430_SLA, 'ti-msp430', TI_MSP430_SHA),
+    'ti-msp430x': ('TI_MSP430X:LE:32:default', TI_MSP430X_SLA, 'ti-msp430x', TI_MSP430X_SHA),
 }
 
 
@@ -404,6 +410,27 @@ def batches(arch, root):
         yield 'csrs', '53ee855e5faabb3c66c4e1ac136948feb2475934a0567e3e519a4f24f4d130c1', (
             (i << 20 | 0x59573).to_bytes(4, 'little') + bytes(12) for i in range(4096))
         return
+    if arch.startswith('ti-msp430'):
+        fixture = LANGUAGES[arch][2]
+        examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+        digest = {
+            'ti-msp430': 'f71faa454fa55104c52bd63194632a3ed402efbb138772f340e20bf43d2d0540',
+            'ti-msp430x': '7b358be3e1ff204872385b2d1ee55b8dbae9c663e2a96366aac9ad86729172b6',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        if arch == 'ti-msp430':
+            rng = random.Random(430)
+            yield 'words', '23c14ccb5b7586811afdadf9178f2dae51ffffd5105782a99e42dd419854d0e4', (
+                ((i * 17) & 0xffff).to_bytes(2, 'little') + rng.randbytes(14) for i in range(3840))
+        else:
+            rng = random.Random(4300)
+            yield 'words', 'b7cc5aa28f1545c312e88d87251ee23d6b9e9be4c964d8b2818092a9e87003e9', (
+                i.to_bytes(2, 'little') + rng.randbytes(14) for i in range(65536))
+            rng = random.Random(4301)
+            yield 'ext', '1a0b4c0369eacbd4f09716ebf719dea7ace6c85e7a8a89dd2810e5aa3ee20cf0', (
+                (0x1800 | rng.randrange(0x800)).to_bytes(2, 'little') + rng.randbytes(14)
+                for _ in range(16384))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -522,6 +549,8 @@ def compare(headless, arch):
         'powerpc64-le-a2alt-32addr': 'powerpc64_isa_altivec_le',
         'powerpc64-be-vle-32addr': 'powerpc64_isa_vle_be',
         'powerpc64-be-vlealt-32addr': 'powerpc64_isa_altivec_vle_be',
+        'ti-msp430': 'ti_msp430',
+        'ti-msp430x': 'ti_msp430x',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
@@ -560,8 +589,14 @@ def compare(headless, arch):
             image = folder / 'lift.bin'
             image.write_bytes(data)
             facts = folder / 'lift.facts'
-            loader_base = '1000:0000' if arch == 'x86-16-real' else '0x401000'
-            script_base = '0x10000' if arch == 'x86-16-real' else '0x401000'
+            loader_base = {
+                'x86-16-real': '1000:0000',
+                'ti-msp430': '0x1000',
+            }.get(arch, '0x401000')
+            script_base = {
+                'x86-16-real': '0x10000',
+                'ti-msp430': '0x1000',
+            }.get(arch, '0x401000')
             command = [headless, folder, 'project', '-import', image, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'LiftFacts.java', facts, script_base, '-deleteProject',
                        '-loader', 'BinaryLoader', '-processor', processor, '-loader-baseAddr', loader_base]

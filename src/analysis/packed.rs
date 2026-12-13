@@ -88,6 +88,8 @@ impl Architecture {
             | Self::Mips64Le32Addr
             | Self::Mips64LeMicro32Addr
             | Self::Mips64LeR632Addr => include_bytes!("mips64le.packed"),
+            Self::TiMsp430 => include_bytes!("ti_msp430.packed"),
+            Self::TiMsp430X => include_bytes!("ti_msp430x.packed"),
         }
     }
 
@@ -156,6 +158,8 @@ impl Architecture {
         static MIPS32R6LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips32LeR6));
         static MIPS64BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Be));
         static MIPS64LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Le));
+        static TI_MSP430: LazyLock<Language> = LazyLock::new(|| parse(Architecture::TiMsp430));
+        static TI_MSP430X: LazyLock<Language> = LazyLock::new(|| parse(Architecture::TiMsp430X));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -224,6 +228,8 @@ impl Architecture {
             Self::PowerPC64LeA2Alt | Self::PowerPC64LeA2Alt32Addr => &PPC64_ISA_ALT_LE,
             Self::PowerPC64BeVle32Addr => &PPC64_ISA_VLE_BE,
             Self::PowerPC64BeVleAlt32Addr => &PPC64_ISA_VLE_ALT_BE,
+            Self::TiMsp430 => &TI_MSP430,
+            Self::TiMsp430X => &TI_MSP430X,
         }
     }
 
@@ -270,6 +276,10 @@ impl Architecture {
     pub(super) fn root(self) -> Node {
         self.language().symbols[0]
     }
+
+    pub(super) fn default_space_name(self) -> &'static str {
+        self.language().default_space_name
+    }
 }
 
 // Element and attribute IDs used by the interpreter.
@@ -290,6 +300,7 @@ pub const TOKEN_FIELD: u8 = 27;
 pub const CONTEXT_FIELD: u8 = 29;
 pub const RELATIVE: u8 = 31;
 pub const CONTEXT_OP: u8 = 32;
+const SPACES: u8 = 34;
 pub const END_SYM: u8 = 43;
 pub const COMMIT: u8 = 79;
 pub const AND: u8 = 47;
@@ -331,7 +342,6 @@ pub const MIN_LEN: u8 = 18;
 pub const BASE: u8 = 19;
 pub const NUMBER: u8 = 20;
 pub const CONTEXT: u8 = 21;
-pub const PARENT: u8 = 22;
 pub const SUBSYM: u8 = 23;
 pub const LENGTH: u8 = 26;
 pub const PLUS: u8 = 28;
@@ -342,6 +352,7 @@ pub const END_BYTE: u8 = 32;
 pub const START_BYTE: u8 = 33;
 pub const BIG_ENDIAN: u8 = 35;
 const UNIQUE_BASE: u8 = 37;
+const DEFAULT_SPACE: u8 = 41;
 pub const DELAY: u8 = 42;
 const SYMBOL_SIZE: u8 = 46;
 pub const WORD: u8 = 52;
@@ -425,6 +436,7 @@ struct Language {
     symbols: Vec<Node>,
     names: Vec<&'static str>,
     unique_base: u64,
+    default_space_name: &'static str,
 }
 
 impl Node {
@@ -488,11 +500,18 @@ fn parse(arch: Architecture) -> Language {
             symbols[i] = node
         }
     }
+    let spaces = *root
+        .slice(&arena)
+        .iter()
+        .find(|n| n.kind == SPACES)
+        .unwrap();
+    let default_space_name = spaces.string(DEFAULT_SPACE);
     Language {
         arena,
         symbols,
         names,
         unique_base: root.get(UNIQUE_BASE),
+        default_space_name,
     }
 }
 

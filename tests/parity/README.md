@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All ninety languages run by default. Use `--arch` to select one.
+as above. All ninety-two languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -179,7 +179,9 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('powerpc64_isa_altivec_be', 'PowerPC', 'ppc_64_isa_altivec_be'),
                               ('powerpc64_isa_altivec_le', 'PowerPC', 'ppc_64_isa_altivec_le'),
                               ('powerpc64_isa_vle_be', 'PowerPC', 'ppc_64_isa_vle_be'),
-                              ('powerpc64_isa_altivec_vle_be', 'PowerPC', 'ppc_64_isa_altivec_vle_be')]:
+                              ('powerpc64_isa_altivec_vle_be', 'PowerPC', 'ppc_64_isa_altivec_vle_be'),
+                              ('ti_msp430', 'TI_MSP430', 'TI_MSP430'),
+                              ('ti_msp430x', 'TI_MSP430', 'TI_MSP430X')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -372,6 +374,22 @@ languages, **1,507,615 inputs** matched Ghidra 12.3 DEV (131,088 for
 other 21 variants). Rebuild the ELF examples in `fixtures/` with
 `clang -target powerpc -c powerpc32.s -o powerpc32.o` and
 `clang -target powerpc64 -c powerpc64.s -o powerpc64.o`.
+
+### TI MSP430
+
+Both TI MSP430 languages in `TI_MSP430.ldefs` are covered across both compiled
+SLA tables (`TI_MSP430.sla` for 16-bit `TI_MSP430:LE:16:default` and
+`TI_MSP430X.sla` for 20-bit/32-bit `TI_MSP430X:LE:32:default`).
+
+`ti-msp430.hex` (49 examples at base `0x1000`) and `ti-msp430x.hex` (54
+examples at base `0x401000`) cover single- and double-operand formats,
+addressing modes, emulated instructions, jumps, MSP430X 20-bit address
+operations (`MOVA`, `ADDA`, `SUBA`, `CMPA`, `CALLA`, `RETA`, `PUSHM`, `POPM`),
+and extension-word prefixed forms. The live comparison sweeps 3,840 16-bit
+words at `0x1000` for `TI_MSP430:LE:16:default`, all 65,536 primary 16-bit
+words for `TI_MSP430X:LE:32:default`, and 16,384 extension-word prefixed inputs
+for `TI_MSP430X:LE:32:default`. Across both languages, **85,863 inputs**
+matched Ghidra 12.3 DEV (3,889 for `TI_MSP430` and 81,974 for `TI_MSP430X`).
 
 ## Analysis comparisons
 
