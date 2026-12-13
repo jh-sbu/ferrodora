@@ -1,0 +1,490 @@
+//! Interpret the subset of the compiled SLEIGH format used by x86:LE:64:default.
+//! Resolve constructors first. Only then is inst_next known for RIP-relative
+//! expressions, operand exports, and the final p-code expansion.
+use super::packed::*;
+use super::{CONSTANT, RAM, REGISTER, UNIQUE};
+use crate::pcode::{Opcode, PcodeOp, Varnode};
+
+struct Decoder<'a> {
+    bytes: &'a [u8],
+    context: u64,
+    pc: u64,
+    next: u64,
+}
+
+struct Tree {
+    ctor: Node,
+    operands: Vec<Operand>,
+    end: usize,
+}
+struct Operand {
+    def: Node,
+    start: usize,
+    end: usize,
+    tree: Option<Tree>,
+}
+
+fn mask(bits: u64) -> u64 {
+    u64::MAX >> (64 - bits.min(64))
+}
+
+impl Decoder<'_> {
+    // Pattern bits are numbered from the MSB, independently of token endianness.
+    fn word(&self, context: bool, start: usize) -> u64 {
+        let ctx = self.context.to_be_bytes();
+        let data = if context { &ctx[..] } else { self.bytes };
+        let mut word = [0; 4];
+        if let Some(tail) = data.get(start..) {
+            let n = tail.len().min(4);
+            word[..n].copy_from_slice(&tail[..n]);
+        }
+        u32::from_be_bytes(word).into()
+    }
+
+    fn matches(&self, pat: Node, start: usize) -> bool {
+        if pat.kind == COMBINE_PAT {
+            return pat.children().iter().all(|&p| self.matches(p, start));
+        }
+        let block = pat.children()[0];
+        let ctx = pat.kind == CONTEXT_PAT;
+        let base = if ctx { 0 } else { start } + block.get(OFF) as usize;
+        block
+            .children()
+            .iter()
+            .enumerate()
+            .all(|(i, w)| self.word(ctx, base + 4 * i) & w.get(MASK) == w.get(VAL))
+    }
+
+    fn select(&self, table: Node, start: usize) -> Option<Node> {
+        let mut d = *table.children().last()?;
+        while d.get(SIZE) != 0 {
+            let bit = d.get(START_BIT);
+            let ctx = d.get(CONTEXT) != 0;
+            let pos = if ctx { 0 } else { start } + (bit / 8) as usize;
+            let index = (self.word(ctx, pos) >> (32 - bit % 8 - d.get(SIZE))) & mask(d.get(SIZE));
+            d = d.children()[index as usize];
+        }
+        let pair = d
+            .children()
+            .iter()
+            .find(|p| self.matches(p.children()[0], start))?;
+        Some(table.children()[pair.get(ID) as usize])
+    }
+
+    fn eval(&self, e: Node, start: usize, t: &Tree) -> u64 {
+        let args = e.children();
+        let arg = |i: usize| self.eval(args[i], start, t);
+        match e.kind {
+            INT => e.get(VAL),
+            END_EXP => self.next,
+            TOKEN_FIELD | CONTEXT_FIELD => {
+                let low = e.get(START_BIT);
+                let high = e.get(END_BIT);
+                let bits = high - low + 1;
+                let raw = if e.kind == CONTEXT_FIELD {
+                    self.context >> (63 - high)
+                } else {
+                    let pos = start + (low / 8) as usize;
+                    let mut bytes = [0; 8];
+                    if let Some(tail) = self.bytes.get(pos..) {
+                        let n = tail.len().min(8);
+                        bytes[..n].copy_from_slice(&tail[..n]);
+                    }
+                    u64::from_le_bytes(bytes) >> (low % 8)
+                };
+                if e.get(SIGN_BIT) != 0 {
+                    (((raw << (64 - bits)) as i64) >> (64 - bits)) as u64
+                } else {
+                    raw & mask(bits)
+                }
+            }
+            OPERAND_EXP => {
+                let op = &t.operands[e.get(INDEX) as usize];
+                self.eval(op.def.children()[1], op.start, t)
+            }
+            NOT => !arg(0),
+            PLUS_EXP => arg(0).wrapping_add(arg(1)),
+            MULT => arg(0).wrapping_mul(arg(1)),
+            AND => arg(0) & arg(1),
+            OR => arg(0) | arg(1),
+            XOR => arg(0) ^ arg(1),
+            LSHIFT => arg(0).wrapping_shl(arg(1) as u32),
+            RSHIFT => (arg(0) as i64).wrapping_shr(arg(1) as u32) as u64,
+            _ => unreachable!("expression {}", e.kind),
+        }
+    }
+
+    fn resolve(&mut self, table: Node, start: usize, depth: usize) -> Option<Tree> {
+        if depth > 40 || start > 15 {
+            return None;
+        }
+        let ctor = self.select(table, start)?;
+        let mut t = Tree {
+            ctor,
+            end: start + ctor.get(LENGTH) as usize,
+            operands: vec![],
+        };
+        for &part in ctor.children() {
+            match part.kind {
+                OPER => {
+                    let def = symbol(part.get(ID));
+                    let pos = start + def.get(OFF) as usize;
+                    t.operands.push(Operand {
+                        def,
+                        start: pos,
+                        end: pos + def.get(MIN_LEN) as usize,
+                        tree: None,
+                    });
+                }
+                CONTEXT_OP => {
+                    let shift = 32 * (1 - part.get(WORD)) + part.get(SHIFT);
+                    let mask = part.get(MASK) << (32 * (1 - part.get(WORD)));
+                    let value = self.eval(part.children()[0], start, &t);
+                    self.context = (self.context & !mask) | ((value << shift) & mask);
+                }
+                _ => {}
+            }
+        }
+        for i in 0..t.operands.len() {
+            let def = t.operands[i].def;
+            let base = def.get(BASE);
+            let origin = if base == u64::MAX {
+                start
+            } else {
+                t.operands[base as usize].end
+            };
+            let op = &mut t.operands[i];
+            op.start = origin + def.get(OFF) as usize;
+            op.end = op.start + def.get(MIN_LEN) as usize;
+            if let Some(sub) = def.find(SUBSYM).map(symbol).filter(|s| s.kind == SUBTABLE) {
+                let child = self.resolve(sub, op.start, depth + 1)?;
+                op.end = child.end;
+                op.tree = Some(child);
+            }
+            t.end = t.end.max(op.end);
+        }
+        (t.end <= self.bytes.len() && t.end <= 15).then_some(t)
+    }
+}
+
+// A dynamic export uses a temporary in the parent template. Read and write
+// accesses to that temporary insert LOAD and STORE around the consuming op.
+#[derive(Clone, Copy)]
+struct Pointer {
+    space: u32,
+    address: Varnode,
+}
+
+struct Export {
+    value: Varnode,
+    pointer: Option<Pointer>,
+    text: String,
+    scalar_range: Option<std::ops::Range<usize>>,
+    ops: Vec<PcodeOp>,
+}
+
+fn var(space: u32, offset: u64, size: u32) -> Varnode {
+    Varnode {
+        space,
+        offset,
+        size,
+    }
+}
+fn space(id: u64) -> u32 {
+    match id {
+        0 => CONSTANT,
+        2 => UNIQUE,
+        3 => RAM,
+        4 => REGISTER,
+        _ => unreachable!(),
+    }
+}
+fn scalar(v: u64) -> String {
+    if (v as i64) < 0 {
+        format!("-{:#x}", v.wrapping_neg())
+    } else {
+        format!("{v:#x}")
+    }
+}
+
+impl Decoder<'_> {
+    fn operand(&self, op: &Operand, t: &Tree) -> Option<Export> {
+        if let Some(ref child) = op.tree {
+            return self.build(child);
+        }
+        let (value, text) = if let Some(id) = op.def.find(SUBSYM) {
+            let mut sym = symbol(id);
+            if matches!(sym.kind, VAR_LIST | VALUE_MAP) {
+                let index = self.eval(sym.children()[0], op.start, t);
+                let item = sym.children().get(index as usize + 1)?;
+                if sym.kind == VALUE_MAP {
+                    let v = item.get(VAL);
+                    return Some(Export {
+                        value: var(CONSTANT, v, 0),
+                        text: scalar(v),
+                        scalar_range: None,
+                        pointer: None,
+                        ops: vec![],
+                    });
+                }
+                sym = symbol(item.find(ID)?);
+            }
+            if sym.kind != VARNODE {
+                return None;
+            }
+            (
+                var(space(sym.get(SPACE)), sym.get(OFF), sym.get(SIZE) as u32),
+                name(sym.get(ID)).to_owned(),
+            )
+        } else {
+            let v = self.eval(op.def.children()[1], op.start, t);
+            (var(CONSTANT, v, 0), scalar(v))
+        };
+        Some(Export {
+            value,
+            scalar_range: (value.space == CONSTANT).then_some(0..text.len()),
+            text,
+            pointer: None,
+            ops: vec![],
+        })
+    }
+
+    fn fix(&self, n: Node, args: &[Export]) -> u64 {
+        match n.kind {
+            REAL | RELATIVE => n.get(VAL),
+            SPACE_ID => space(n.get(SPACE)).into(),
+            START => self.pc,
+            NEXT => self.next,
+            CUR_SPACE => RAM.into(),
+            CUR_SIZE => 8,
+            HANDLE => {
+                let v = args[n.get(VAL) as usize].value;
+                match n.get(SELECT) {
+                    0 => v.space.into(),
+                    1 => v.offset,
+                    2 => v.size.into(),
+                    3 if v.space == CONSTANT => {
+                        (v.offset as i64).wrapping_shr((n.get(PLUS) >> 16) as u32 * 8) as u64
+                    }
+                    3 => v.offset.wrapping_add(n.get(PLUS) & 0xffff),
+                    _ => unreachable!(),
+                }
+            }
+            _ => unreachable!("constant {}", n.kind),
+        }
+    }
+
+    // HandleTpl stores the exported space and size, three pointer fields,
+    // and the temporary space and offset. A REAL pointer space denotes a
+    // plain export, which may forward an already dynamic child.
+    fn export(&self, result: Node, args: &[Export]) -> (Varnode, Option<Pointer>) {
+        if result.kind == NULL {
+            return (var(CONSTANT, 0, 0), None);
+        }
+        let parts = result.children();
+        let field = |i: usize| self.fix(parts[i], args);
+        let size = field(1) as u32;
+        let value = var(field(0) as u32, field(3), size);
+        if parts[2].kind == REAL {
+            let ptr = if parts[3].kind == HANDLE {
+                args[parts[3].get(VAL) as usize].pointer
+            } else {
+                None
+            };
+            return (value, ptr);
+        }
+        let ptr = var(field(2) as u32, field(3), field(4) as u32);
+        if ptr.space == CONSTANT {
+            return (value, None);
+        }
+        (
+            var(field(5) as u32, field(6), size),
+            Some(Pointer {
+                space: value.space,
+                address: ptr,
+            }),
+        )
+    }
+
+    fn location(&self, n: Node, args: &[Export]) -> (Varnode, Option<(Pointer, u64)>) {
+        let parts = n.children();
+        let offset = parts[1];
+        let mut v = var(
+            self.fix(parts[0], args) as u32,
+            self.fix(offset, args),
+            self.fix(parts[2], args) as u32,
+        );
+        if v.space == CONSTANT && v.size != 0 {
+            v.offset &= mask(8 * u64::from(v.size))
+        }
+        let pointer = if offset.kind == HANDLE {
+            args[offset.get(VAL) as usize]
+                .pointer
+                .map(|p| (p, offset.find(PLUS).unwrap_or(0) & 0xffff))
+        } else {
+            None
+        };
+        (v, pointer)
+    }
+
+    fn build(&self, t: &Tree) -> Option<Export> {
+        const BUILD: u64 = 60;
+        const LABEL: u64 = 65;
+        let mut args = t
+            .operands
+            .iter()
+            .map(|o| self.operand(o, t))
+            .collect::<Option<Vec<_>>>()?;
+        let parts = t.ctor.children();
+        let template = parts.iter().find(|p| p.kind == TEMPLATE)?.children();
+        let (value, pointer) = self.export(template[0], &args);
+        let (text, scalar_range) = render(t.ctor, template[0], value, &args);
+        let mut ops = vec![];
+        let mut labels = vec![];
+        let mut refs = vec![];
+        for op in &template[1..] {
+            let fields = op.children();
+            let code = op.get(CODE);
+            // BUILD and LABEL are directives, not executable p-code.
+            if code == BUILD || code == LABEL {
+                let id = fields[1].children()[1].get(VAL) as usize;
+                if code == BUILD {
+                    ops.append(&mut args[id].ops)
+                } else {
+                    labels.resize(labels.len().max(id + 1), 0);
+                    labels[id] = ops.len()
+                }
+                continue;
+            }
+            let opcode = Opcode::try_from(code as u32).ok()?;
+            let mut inputs = vec![];
+            for input in &fields[1..] {
+                let (v, ptr) = self.location(*input, &args);
+                if let Some(ptr) = ptr {
+                    memory(&mut ops, ptr, v, false)
+                }
+                if input.children()[1].kind == RELATIVE {
+                    refs.push((ops.len(), v.offset as usize))
+                }
+                inputs.push(v);
+            }
+            let (output, store) = if fields[0].kind == NULL {
+                (None, None)
+            } else {
+                let (v, ptr) = self.location(fields[0], &args);
+                (Some(v), ptr)
+            };
+            ops.push(PcodeOp {
+                opcode,
+                output,
+                inputs,
+            });
+            if let Some(ptr) = store {
+                memory(&mut ops, ptr, output.unwrap(), true)
+            }
+        }
+        for (index, label) in refs {
+            let dest = &mut ops[index].inputs[0];
+            dest.offset =
+                (labels[label].wrapping_sub(index) as u64) & mask(u64::from(dest.size) * 8);
+        }
+        Some(Export {
+            value,
+            pointer,
+            scalar_range,
+            text,
+            ops,
+        })
+    }
+}
+
+// Constructor.printList promotes a sole printed scalar to an address
+// when the export references that same operand. Preserve delimiters
+// through nested tables, and leave multi-part expressions alone.
+fn render(
+    ctor: Node,
+    result: Node,
+    value: Varnode,
+    args: &[Export],
+) -> (String, Option<std::ops::Range<usize>>) {
+    let mut text = String::new();
+    let mut printed = 0;
+    let mut scalar_range = None;
+    for part in ctor.children() {
+        match part.kind {
+            PRINT => {
+                let piece = part.string(PIECE);
+                if ctor.get(PARENT) == 0 && text.ends_with(',') && piece == " " {
+                    continue;
+                }
+                text.push_str(piece);
+            }
+            OPPRINT => {
+                let index = part.get(ID);
+                let arg = &args[index as usize];
+                if !arg.text.is_empty() {
+                    printed += 1;
+                    if printed == 1
+                        && let Some(range) = &arg.scalar_range
+                        && let Some(offset) = result.children().get(3)
+                        && offset.kind == HANDLE
+                        && offset.get(VAL) == index
+                    {
+                        scalar_range = Some(text.len() + range.start..text.len() + range.end);
+                    }
+                    text.push_str(&arg.text);
+                }
+            }
+            _ => {}
+        }
+    }
+    if printed != 1 || value.space == UNIQUE {
+        scalar_range = None;
+    } else if value.space == RAM
+        && let Some(range) = scalar_range.take()
+    {
+        text.replace_range(range, &format!("{:#010x}", value.offset));
+    }
+    (text, scalar_range)
+}
+
+fn memory(ops: &mut Vec<PcodeOp>, (pointer, plus): (Pointer, u64), data: Varnode, store: bool) {
+    let mut ptr = pointer.address;
+    if plus != 0 {
+        let temp = var(UNIQUE, bitrange_temp(), ptr.size);
+        ops.push(PcodeOp {
+            opcode: Opcode::IntAdd,
+            output: Some(temp),
+            inputs: vec![ptr, var(CONSTANT, plus, ptr.size)],
+        });
+        ptr = temp;
+    }
+    let space_id = var(CONSTANT, pointer.space.into(), 4);
+    ops.push(if store {
+        PcodeOp {
+            opcode: Opcode::Store,
+            output: None,
+            inputs: vec![space_id, ptr, data],
+        }
+    } else {
+        PcodeOp {
+            opcode: Opcode::Load,
+            output: Some(data),
+            inputs: vec![space_id, ptr],
+        }
+    });
+}
+
+pub(super) fn decode(bytes: &[u8], pc: u64) -> Option<(usize, String, Vec<PcodeOp>)> {
+    // x86-64.pspec: longMode=1, addrsize=2, opsize=1, rexprefix=0.
+    let mut decoder = Decoder {
+        bytes,
+        context: 0x8900_0000_0000_0000,
+        pc,
+        next: 0,
+    };
+    let tree = decoder.resolve(symbol(0), 0, 0)?;
+    decoder.next = pc.wrapping_add(tree.end as u64);
+    let result = decoder.build(&tree)?;
+    Some((tree.end, result.text.trim().to_owned(), result.ops))
+}

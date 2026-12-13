@@ -17,6 +17,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
+  ferrodora lift [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
   ferrodora analyze FILE ADDRESS
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -449,18 +450,20 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let (input, args) = match args {
-        [flag, value, rest @ ..] if matches!(command, "info" | "read") => match flag.to_str() {
-            Some("--raw") => (Input::Raw(number(value)?), rest),
-            Some("--pe-base") => (Input::PeBase(number(value)?), rest),
-            Some("--fixup-base") => (Input::Fixups(number(value)?), rest),
-            Some("--reloc-base") => (Input::Relocatable(number(value)?), rest),
-            Some("--slice") => {
-                let index =
-                    usize::try_from(number(value)?).map_err(|_| "slice index is too large")?;
-                (Input::Slice(index), rest)
+        [flag, value, rest @ ..] if matches!(command, "info" | "read" | "lift") => {
+            match flag.to_str() {
+                Some("--raw") => (Input::Raw(number(value)?), rest),
+                Some("--pe-base") => (Input::PeBase(number(value)?), rest),
+                Some("--fixup-base") => (Input::Fixups(number(value)?), rest),
+                Some("--reloc-base") => (Input::Relocatable(number(value)?), rest),
+                Some("--slice") => {
+                    let index =
+                        usize::try_from(number(value)?).map_err(|_| "slice index is too large")?;
+                    (Input::Slice(index), rest)
+                }
+                _ => (Input::Auto, args),
             }
-            _ => (Input::Auto, args),
-        },
+        }
         _ => (Input::Auto, args),
     };
     let (mode, args) = match (command, args) {
@@ -476,7 +479,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
             | "exceptions" | "load-config" | "certificates",
             [path],
         ) => (path, None),
-        ("analyze", [path, _]) => (path, None),
+        ("analyze" | "lift", [path, _]) => (path, None),
         ("read", [path, address, len]) => {
             let address_str = address.to_str().ok_or("address is not valid UTF-8")?;
             let (space, address) = if let Some((space, offset)) = address_str.split_once(':') {
@@ -636,7 +639,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         Input::Slice(index) => {
             let universal = Universal::parse(&bytes)?;
             let program = Program::from_macho_slice(&universal, index)?;
-            if read.is_none() {
+            if read.is_none() && command != "lift" {
                 writeln!(
                     out,
                     "Universal Mach-O slice [{index}] at container offset {:#x} (mapped file offsets are slice-relative)",
@@ -647,14 +650,18 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         }
         Input::Auto if is_universal(&bytes) => {
             let universal = Universal::parse(&bytes)?;
-            if read.is_some() {
-                return Err("read requires --slice INDEX for universal Mach-O".into());
+            if read.is_some() || command == "lift" {
+                return Err(
+                    format!("{command} requires --slice INDEX for universal Mach-O").into(),
+                );
             }
             return Ok(universal_info(out, &universal)?);
         }
         Input::Auto => Program::from_bytes(&bytes)?,
     };
-    if command == "analyze" {
+    if command == "lift" {
+        ferrodora::analysis::lift(&program, number(&args[1])?)?.write_lift(out)?;
+    } else if command == "analyze" {
         ferrodora::analysis::analyze(&program, number(&args[1])?)?.write(out)?;
     } else if let Some((space, address, len)) = read {
         for (row, chunk) in program

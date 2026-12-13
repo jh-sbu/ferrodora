@@ -1,5 +1,6 @@
-//! Native x86-64 long-mode subset based on ia.sinc. Only direct, single-successor
-//! flows are supported. Stop on an unknown encoding instead of guessing its length.
+//! Native long-mode lifting and single-successor function analysis.
+mod packed;
+mod sleigh;
 use crate::address::{AddressRange, AddressSet};
 use crate::binary::Endian;
 use crate::elf::Class;
@@ -9,26 +10,28 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::{self, Write};
 
-// Local space IDs. LOAD takes the RAM space ID as its first constant operand.
+// LOAD and STORE use these local space IDs as their first constant operand.
 pub const RAM: u32 = 0;
 pub const REGISTER: u32 = 1;
 pub const CONSTANT: u32 = 2;
-const fn node(space: u32, offset: u64) -> Varnode {
-    Varnode {
-        space,
-        offset,
-        size: 8,
-    }
-}
-const RAX: Varnode = node(REGISTER, 0);
-const RSP: Varnode = node(REGISTER, 0x20);
-const RIP: Varnode = node(REGISTER, 0x288);
+pub const UNIQUE: u32 = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
     Next(u64),
     Jump(u64),
     Return,
+    Conditional {
+        target: u64,
+        fallthrough: u64,
+    },
+    Call {
+        target: Option<u64>,
+        fallthrough: u64,
+    },
+    Indirect,
+    /// Multiple transfers, e.g. a repeat prefix with an early exit.
+    Complex,
 }
 
 #[derive(Debug)]
@@ -39,6 +42,8 @@ pub struct Instruction {
     pub flow: Flow,
 }
 
+/// Lift one instruction in the default x86-64 context. Raw programs are
+/// assumed to contain long-mode code. Reads stay within one executable block.
 pub fn lift(program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error>> {
     let supported = match &program.format {
         Format::Elf(e) => {
@@ -53,87 +58,63 @@ pub fn lift(program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error
     if !supported {
         return Err("lifting requires x86-64".into());
     }
-    let read = |len| program.memory.read(pc, len);
-    let mut opcode = read(1)?[0];
-    let wide = opcode == 0x48;
-    if wide {
-        opcode = read(2)?[1];
-    }
-    let len = match opcode {
-        0xb8..=0xbf => {
-            if wide {
-                10
-            } else {
-                5
-            }
-        }
-        0x90 | 0xc3 if !wide => 1,
-        0xeb if !wide => 2,
-        0xe9 if !wide => 5,
-        _ => return Err(format!("unsupported instruction at {pc:#x}").into()),
-    };
-    let range = AddressRange::from_start_len(pc, len).ok_or("instruction address overflow")?;
-    if !program.memory.blocks().iter().any(|b| {
-        (b.permissions.execute || matches!(program.format, Format::Raw))
-            && b.range.contains(pc)
-            && b.range.contains(range.end())
-    }) {
-        return Err(format!("instruction outside executable block at {pc:#x}").into());
-    }
-    let bytes = read(len as usize)?;
-    let next = pc.wrapping_add(len);
-    let mut ops = vec![];
-    let mut emit = |opcode, output, inputs| {
-        ops.push(PcodeOp {
-            opcode,
-            output,
-            inputs,
+    let block = program
+        .memory
+        .blocks()
+        .iter()
+        .find(|b| {
+            b.range.contains(pc) && (b.permissions.execute || matches!(program.format, Format::Raw))
         })
-    };
-    let (text, flow) = match opcode {
-        0x90 => ("NOP".into(), Flow::Next(next)),
-        0xc3 => {
-            emit(
-                Opcode::Load,
-                Some(RIP),
-                vec![node(CONSTANT, RAM.into()), RSP],
-            );
-            emit(Opcode::IntAdd, Some(RSP), vec![RSP, node(CONSTANT, 8)]);
-            emit(Opcode::Return, None, vec![RIP]);
-            ("RET".into(), Flow::Return)
-        }
-        0xeb | 0xe9 => {
-            let delta = if opcode == 0xeb {
-                bytes[1] as i8 as i64
-            } else {
-                i32::from_le_bytes(bytes[1..].try_into()?) as i64
-            };
-            let target = next.wrapping_add_signed(delta);
-            emit(Opcode::Branch, None, vec![node(RAM, target)]);
-            (format!("JMP {target:#010x}"), Flow::Jump(target))
-        }
-        _ => {
-            let reg = usize::from(opcode - 0xb8);
-            let name = ["AX", "CX", "DX", "BX", "SP", "BP", "SI", "DI"][reg];
-            let (prefix, value) = if wide {
-                ('R', u64::from_le_bytes(bytes[2..].try_into()?))
-            } else {
-                ('E', u64::from(u32::from_le_bytes(bytes[1..].try_into()?)))
-            };
-            emit(
-                Opcode::Copy,
-                Some(node(REGISTER, reg as u64 * 8)),
-                vec![node(CONSTANT, value)],
-            );
-            (format!("MOV {prefix}{name},{value:#x}"), Flow::Next(next))
-        }
-    };
+        .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
+    let available = 1 + (block.range.end() - pc).min(14) as usize;
+    let bytes = program.memory.read(pc, available)?;
+    let (len, text, ops) = sleigh::decode(&bytes, pc)
+        .ok_or_else(|| format!("invalid or truncated instruction at {pc:#x}"))?;
+    let range =
+        AddressRange::from_start_len(pc, len as u64).ok_or("instruction address overflow")?;
+    let next = pc.wrapping_add(len as u64);
+    let flow = instruction_flow(&ops, next);
     Ok(Instruction {
         range,
         text,
         ops,
         flow,
     })
+}
+
+// Relative p-code labels are local to one instruction. A conditional skip
+// to inst_next (e.g. CMOV) can also be local, unless followed by a transfer.
+fn instruction_flow(ops: &[PcodeOp], next: u64) -> Flow {
+    let mut flow = Flow::Next(next);
+    let mut skip = false;
+    for (index, op) in ops.iter().enumerate() {
+        let transfer = match op.opcode {
+            Opcode::Branch if op.inputs[0].space == RAM => Flow::Jump(op.inputs[0].offset),
+            Opcode::Cbranch if op.inputs[0].space == RAM => {
+                if op.inputs[0].offset == next && index + 1 < ops.len() {
+                    skip = true;
+                    continue;
+                }
+                Flow::Conditional {
+                    target: op.inputs[0].offset,
+                    fallthrough: next,
+                }
+            }
+            Opcode::Call | Opcode::Callind => Flow::Call {
+                target: (op.opcode == Opcode::Call).then_some(op.inputs[0].offset),
+                fallthrough: next,
+            },
+            Opcode::Branchind => Flow::Indirect,
+            Opcode::Return => Flow::Return,
+            _ => continue,
+        };
+        flow = if !skip && matches!(flow, Flow::Next(_)) {
+            transfer
+        } else {
+            Flow::Complex
+        };
+    }
+    flow
 }
 
 #[derive(Debug)]
@@ -169,9 +150,26 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         {
             return Err(format!("overlapping instructions at {pc:#x}").into());
         }
+        let mut conditional = false;
         for op in &ins.ops {
-            if op.opcode == Opcode::Copy && op.output == Some(RAX) {
-                rax = Some(op.inputs[0].offset);
+            if let Some(v) = op.output
+                && v.space == REGISTER
+                && v.offset < 8
+            {
+                rax = if !conditional
+                    && v.offset == 0
+                    && v.size == 8
+                    && op.opcode == Opcode::Copy
+                    && op.inputs[0].space == CONSTANT
+                {
+                    Some(op.inputs[0].offset)
+                } else {
+                    None
+                };
+            }
+            conditional |= matches!(op.opcode, Opcode::Cbranch | Opcode::Branch);
+            if op.opcode == Opcode::Callother {
+                rax = None;
             }
         }
         let flow = ins.flow;
@@ -181,6 +179,9 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
             Flow::Jump(target) => {
                 leaders.insert(target);
                 pc = target;
+            }
+            Flow::Conditional { .. } | Flow::Call { .. } | Flow::Indirect | Flow::Complex => {
+                return Err(format!("unsupported function control flow at {pc:#x}").into());
             }
             Flow::Return => {
                 f.return_value = rax;
@@ -198,6 +199,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
             Flow::Next(n) if !leaders.contains(&n) => continue,
             Flow::Next(n) | Flow::Jump(n) => Some(n),
             Flow::Return => None,
+            _ => unreachable!(),
         };
         f.blocks.insert(start, (ins.range.end(), successor));
     }
@@ -209,6 +211,7 @@ fn operand(v: Varnode) -> String {
         RAM => "ram",
         REGISTER => "register",
         CONSTANT => "const",
+        UNIQUE => "unique",
         _ => "unknown",
     };
     format!("{name}:{:x}:{}", v.offset, v.size)
@@ -216,6 +219,25 @@ fn operand(v: Varnode) -> String {
 
 impl Instruction {
     pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
+        self.write_ops(out)?;
+        if let Flow::Jump(target) = self.flow {
+            writeln!(out, "jump:{:x}={target:x}", self.range.start())?;
+        }
+        Ok(())
+    }
+
+    /// Write instruction length, assembly and raw p-code without analysis facts.
+    pub fn write_lift(&self, out: &mut impl Write) -> io::Result<()> {
+        writeln!(
+            out,
+            "len:{:x}={}",
+            self.range.start(),
+            self.range.end() - self.range.start() + 1
+        )?;
+        self.write_ops(out)
+    }
+
+    fn write_ops(&self, out: &mut impl Write) -> io::Result<()> {
         let pc = self.range.start();
         writeln!(out, "ins:{pc:x}={}", self.text)?;
         for (index, op) in self.ops.iter().enumerate() {
@@ -225,9 +247,6 @@ impl Instruction {
                 write!(out, " {}", operand(v))?;
             }
             writeln!(out)?;
-        }
-        if let Flow::Jump(target) = self.flow {
-            writeln!(out, "jump:{pc:x}={target:x}")?;
         }
         Ok(())
     }

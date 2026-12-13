@@ -102,7 +102,7 @@ impl Project {
                 "home" => self.go(self.function.entry),
                 "next" => match self.current().flow {
                     Flow::Jump(n) | Flow::Next(n) => self.go(n),
-                    Flow::Return => Err("end of function".into()),
+                    _ => Err("end of function".into()),
                 },
                 _ if command.starts_with("go ") => {
                     let n = command[3..].trim();
