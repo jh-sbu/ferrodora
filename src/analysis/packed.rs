@@ -2,6 +2,7 @@
 //! follow Ghidra's marshal.hh (PackedFormat) and slaformat.cc. Only the
 //! embedded languages are parsed here, never bytes from an imported program.
 use super::Architecture;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 impl Architecture {
@@ -10,6 +11,8 @@ impl Architecture {
             Self::X86_64 => include_bytes!("x86-64.packed"),
             Self::Arm32 | Self::Thumb => include_bytes!("arm32.packed"),
             Self::AArch64 => include_bytes!("aarch64.packed"),
+            Self::PowerPC32 => include_bytes!("powerpc32.packed"),
+            Self::PowerPC64 => include_bytes!("powerpc64.packed"),
         }
     }
 
@@ -17,10 +20,31 @@ impl Architecture {
         static X86: LazyLock<Language> = LazyLock::new(|| parse(Architecture::X86_64));
         static ARM32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Arm32));
         static ARM64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::AArch64));
+        static PPC32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC32));
+        static PPC64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PowerPC64));
         match self {
             Self::X86_64 => &X86,
             Self::AArch64 => &ARM64,
             Self::Arm32 | Self::Thumb => &ARM32,
+            Self::PowerPC32 => &PPC32,
+            Self::PowerPC64 => &PPC64,
+        }
+    }
+
+    fn register_alias(self, name: &'static str) -> &'static str {
+        fn parse(text: &'static str) -> HashMap<&'static str, &'static str> {
+            text.lines()
+                .map(|line| line.split_once('=').expect("invalid register alias"))
+                .collect()
+        }
+        static PPC32: LazyLock<HashMap<&'static str, &'static str>> =
+            LazyLock::new(|| parse(include_str!("powerpc32.aliases")));
+        static PPC64: LazyLock<HashMap<&'static str, &'static str>> =
+            LazyLock::new(|| parse(include_str!("powerpc64.aliases")));
+        match self {
+            Self::PowerPC32 => PPC32.get(name).copied().unwrap_or(name),
+            Self::PowerPC64 => PPC64.get(name).copied().unwrap_or(name),
+            _ => name,
         }
     }
 
@@ -258,7 +282,8 @@ impl Node {
     }
 
     pub fn name(self, id: u64) -> &'static str {
-        self.arch.language().names[id as usize]
+        self.arch
+            .register_alias(self.arch.language().names[id as usize])
     }
 
     pub fn bitrange_temp(self) -> u64 {

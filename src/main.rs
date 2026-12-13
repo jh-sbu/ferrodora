@@ -18,7 +18,7 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
-  ferrodora lift [--raw BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
+  ferrodora lift [--raw BASE | --raw-aarch64 BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-powerpc32 BASE | --raw-powerpc64 BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
   ferrodora analyze FILE ADDRESS
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -461,6 +461,12 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 }
                 Some("--raw-thumb") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Thumb), rest)
+                }
+                Some("--raw-powerpc32") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::PowerPC32), rest)
+                }
+                Some("--raw-powerpc64") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::PowerPC64), rest)
                 }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),

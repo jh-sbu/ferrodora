@@ -119,10 +119,11 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All four languages run by default. Use `--arch` with `arm32`,
-`thumb`, `aarch64` or `x86-64` to select one. The runner uses Python 3.9+ and verifies the SHA-256
+as above. All six languages run by default. Use `--arch` with `arm32`,
+`thumb`, `aarch64`, `x86-64`, `powerpc32` or `powerpc64` to select one. The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
-the embedded tables against the installed file. The resource is the zlib
+the embedded tables against the installed file. PowerPC runs validate the
+processor-spec hash and embedded rename maps. The resource is the zlib
 payload of Ghidra's SLA v4 file after decompression. To regenerate it from
 the pinned distribution, run from the repository root
 
@@ -132,10 +133,31 @@ from pathlib import Path
 import os, zlib
 root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
 for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('aarch64', 'AARCH64', 'AARCH64'),
-                              ('arm32', 'ARM', 'ARM8_le')]:
+                              ('arm32', 'ARM', 'ARM8_le'),
+                              ('powerpc32', 'PowerPC', 'ppc_32_be'),
+                              ('powerpc64', 'PowerPC', 'ppc_64_be')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
+PY
+```
+
+The PowerPC text aliases come from the processor specs. Regenerate the
+included rename maps with this script.
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import os
+import xml.etree.ElementTree as ET
+root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
+src = root / 'Ghidra/Processors/PowerPC/data/languages'
+for bits in (32, 64):
+    spec = ET.parse(src / f'ppc_{bits}.pspec')
+    aliases = sorted((r.attrib['name'], r.attrib['rename']) for r in spec.iter('register')
+                     if 'rename' in r.attrib)
+    Path(f'src/analysis/powerpc{bits}.aliases').write_text(
+        ''.join(f'{name}={alias}\n' for name, alias in aliases))
 PY
 ```
 
@@ -204,6 +226,20 @@ Separate Rust tests exercise IT blocks, LRset, BLX target and fallthrough
 modes, address wraparound and mixed ARM/data/Thumb ELF mapping symbols.
 Rebuild the mixed object in `fixtures/` with
 `clang -target armv8-none-eabi -c interwork.s -o interwork.o`.
+
+### Big-endian PowerPC
+
+The targets are `PowerPC:BE:32:default` and `PowerPC:BE:64:default`. The
+eight examples per width cover immediate arithmetic, loads and stores,
+comparison, conditional branch, no-op and return instructions. The offline
+tests compare exact text and ordered p-code and reject truncated prefixes.
+PowerPC processor-spec register renames are applied to instruction text.
+The live runner also checks 65,536 words per width, cycling through every
+primary opcode with seeded values in the remaining fields. The batch samples
+the default G2/Altivec language and does not establish exhaustive encoding or
+processor-state coverage. Rebuild the ELF examples in `fixtures/` with
+`clang -target powerpc -c powerpc32.s -o powerpc32.o` and
+`clang -target powerpc64 -c powerpc64.s -o powerpc64.o`.
 
 ## Analysis comparisons
 

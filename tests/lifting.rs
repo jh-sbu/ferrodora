@@ -67,6 +67,45 @@ fn ghidra_aarch64_examples() {
     );
 }
 
+#[test]
+fn ghidra_powerpc_examples() {
+    examples(
+        Architecture::PowerPC32,
+        include_str!("parity/fixtures/powerpc32.hex"),
+        include_str!("parity/fixtures/powerpc32.facts"),
+    );
+    examples(
+        Architecture::PowerPC64,
+        include_str!("parity/fixtures/powerpc64.hex"),
+        include_str!("parity/fixtures/powerpc64.facts"),
+    );
+}
+
+#[test]
+fn powerpc_register_aliases_follow_the_processor_spec() {
+    let bytes = 0x7c333386u32.to_be_bytes();
+    let program = Program::from_raw(&bytes, BASE).unwrap();
+    for arch in [Architecture::PowerPC32, Architecture::PowerPC64] {
+        assert_eq!(
+            lift_raw(&program, BASE, arch).unwrap().text,
+            "mtdcr DMASA2,r1"
+        );
+    }
+}
+
+#[test]
+fn powerpc_elf_class_and_endian_select_the_matching_language() {
+    for bytes in [
+        include_bytes!("parity/fixtures/powerpc32.o").as_slice(),
+        include_bytes!("parity/fixtures/powerpc64.o").as_slice(),
+    ] {
+        let program = Program::from_elf(bytes).unwrap();
+        let instruction = lift(&program, 0x10000).unwrap();
+        assert_eq!(instruction.range.end() + 1, 0x10004);
+        assert_eq!(instruction.text, "li r3,0x2a");
+    }
+}
+
 fn examples(arch: Architecture, hexes: &str, facts: &str) {
     let mut bytes = vec![];
     for hex in hexes.split_whitespace() {
@@ -100,6 +139,8 @@ fn live_ghidra_comparison() {
         "aarch64" => Architecture::AArch64,
         "arm32" => Architecture::Arm32,
         "thumb" => Architecture::Thumb,
+        "powerpc32" => Architecture::PowerPC32,
+        "powerpc64" => Architecture::PowerPC64,
         other => panic!("unknown architecture {other}"),
     };
     compare(

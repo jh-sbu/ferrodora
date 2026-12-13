@@ -203,6 +203,21 @@ fn pinned_powerpc_object_preserves_big_endian_data() {
 }
 
 #[test]
+fn raw_powerpc_lift_flags_select_32_and_64_bit_be_languages() {
+    let fixture = Fixture::new(&[0x38, 0x60, 0x00, 0x2a]);
+    for (flag, register) in [
+        ("--raw-powerpc32", "register:c:4"),
+        ("--raw-powerpc64", "register:18:8"),
+    ] {
+        let output = fixture.run(&["lift", flag, "0x401000", "{file}", "0x401000"]);
+        ok(&output);
+        assert!(out(&output).contains("len:401000=4"));
+        assert!(out(&output).contains("ins:401000=li r3,0x2a"));
+        assert!(out(&output).contains(register));
+    }
+}
+
+#[test]
 fn pe_metadata_commands_distinguish_absent_and_malformed_directories() {
     let absent = Fixture::new(include_bytes!("parity/fixtures/sample.pe"));
     for command in ["load-config", "certificates"] {

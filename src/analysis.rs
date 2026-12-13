@@ -53,12 +53,14 @@ pub enum Architecture {
     AArch64,
     Arm32,
     Thumb,
+    PowerPC32,
+    PowerPC64,
 }
 
 impl Architecture {
     fn pointer_size(self) -> u32 {
         match self {
-            Self::Arm32 | Self::Thumb => 4,
+            Self::Arm32 | Self::Thumb | Self::PowerPC32 => 4,
             _ => 8,
         }
     }
@@ -186,6 +188,20 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
         {
             return arm_elf_mode(program, e, pc);
         }
+        Format::Elf(e)
+            if e.header.class == Class::Elf32
+                && e.header.endian == Endian::Big
+                && e.header.machine == 20 =>
+        {
+            Some(PowerPC32)
+        }
+        Format::Elf(e)
+            if e.header.class == Class::Elf64
+                && e.header.endian == Endian::Big
+                && e.header.machine == 21 =>
+        {
+            Some(PowerPC64)
+        }
         Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32 => match p.machine {
             0x1c0 => Some(Arm32),
             0x1c2 | 0x1c4 => Some(Thumb),
@@ -212,7 +228,9 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
         Format::Raw => Some(X86_64),
         _ => None,
     };
-    arch.ok_or_else(|| "lifting requires little-endian x86-64, AArch64, ARM32 or Thumb".into())
+    arch.ok_or_else(|| {
+        "lifting requires x86-64, AArch64, ARM32, Thumb or big-endian PowerPC".into()
+    })
 }
 
 /// Lift one instruction in default context. Raw programs default to x86-64.
@@ -354,6 +372,8 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         Architecture::X86_64 => 0,
         Architecture::AArch64 => 0x4000,
         Architecture::Arm32 | Architecture::Thumb => 0x20,
+        Architecture::PowerPC32 => 0xc,
+        Architecture::PowerPC64 => 0x18,
     };
     let return_size = arch.pointer_size();
     let mut result = None;

@@ -7,6 +7,7 @@ from pathlib import Path
 import random
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 import zlib
 
 HERE = Path(__file__).resolve().parent
@@ -20,6 +21,10 @@ LANGUAGES = {
                '302318e581190f1d5d01c0d10a68e790cbfc2c8429b3127bd3804a19438233cc'),
     'aarch64': ('AARCH64:LE:64:v8A', 'AARCH64/data/languages/AARCH64.sla', 'aarch64',
                 '7cb361638886770685619f74488782a8afbdeb7fc8c8e89e974f13782c1e3c7f'),
+    'powerpc32': ('PowerPC:BE:32:default', 'PowerPC/data/languages/ppc_32_be.sla', 'powerpc32',
+                  '5f31cc8db07e98fb3b10eec98842d7e5b2e266573729bcea1d2e171273757e39'),
+    'powerpc64': ('PowerPC:BE:64:default', 'PowerPC/data/languages/ppc_64_be.sla', 'powerpc64',
+                  '7a09a0b24dac467550551caf432a7c5bef2bb355d2055a647747fc3c67d9b248'),
 }
 
 
@@ -35,6 +40,20 @@ def generated(seed, prefixes, modrm, count, random_prefixes):
 
 
 def batches(arch, root):
+    if arch in ('powerpc32', 'powerpc64'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = ('adfc69076b85625f74909fcc2610e41c0a5c0327923a79cf48702fed973352d4'
+                  if arch == 'powerpc32' else
+                  '51fd63f4d648c6572e5234c1ae6646c5690f329326eb76bb836736bb36f2ca1a')
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(3232 if arch == 'powerpc32' else 6464)
+        digest = ('218dfdd2301d785b0af67b903dce8eea3c939b3272714f04db91a48b50417644'
+                  if arch == 'powerpc32' else
+                  '9839d80562b30c6eee9da0e5e8915aaab28502251c965bbeceb8f4bcd2bb7f3a')
+        yield 'encodings', digest, (
+            (((i & 0x3f) << 26) | rng.getrandbits(26)).to_bytes(4, 'big') + bytes(12)
+            for i in range(65536))
+        return
     if arch in ('arm32', 'thumb'):
         examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
         arm = arch == 'arm32'
@@ -96,6 +115,20 @@ def compare(headless, arch):
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
         raise ValueError(f'expected the pinned Ghidra 12.3 DEV {arch} language')
+    if arch in ('powerpc32', 'powerpc64'):
+        bits = '32' if arch == 'powerpc32' else '64'
+        spec_path = headless.parent.parent / 'Ghidra/Processors/PowerPC/data/languages' / f'ppc_{bits}.pspec'
+        spec = spec_path.read_bytes()
+        digest = ('53d7f488dcb6788b9ccc4090b51547c0fc3cd45c33e6c16e7703254e67ce69cd'
+                  if bits == '32' else
+                  '3b29e2aa98abf1de15417575ab985b6f737dcde66a0b0d21962a908bb51669fa')
+        if hashlib.sha256(spec).hexdigest() != digest:
+            raise ValueError(f'expected the pinned Ghidra 12.3 DEV PowerPC {bits}-bit processor spec')
+        aliases = sorted((r.attrib['name'], r.attrib['rename'])
+                         for r in ET.fromstring(spec).iter('register') if 'rename' in r.attrib)
+        embedded = ROOT / f'src/analysis/powerpc{bits}.aliases'
+        if embedded.read_text() != ''.join(f'{name}={alias}\n' for name, alias in aliases):
+            raise ValueError(f'embedded PowerPC {bits}-bit register aliases differ from Ghidra')
     with tempfile.TemporaryDirectory(prefix='ferrodora-lift-') as tmp:
         root = Path(tmp)
         env = dict(os.environ, XDG_CONFIG_HOME=str(root / 'config'), XDG_CACHE_HOME=str(root / 'cache'))
