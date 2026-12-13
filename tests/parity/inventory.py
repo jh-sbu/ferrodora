@@ -10,7 +10,7 @@ CHECKS = {
     'Ghidra/Features/Base': 'ExportFacts.java (loaders), FlowFacts.java (function analysis)',
     'Ghidra/Framework/SoftwareModeling': 'ExportFacts.java (memory), LiftFacts.java (p-code)',
     'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns)',
-    'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement)',
+    'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement), LiftFacts.java (all 5 variants)',
     'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
@@ -113,6 +113,11 @@ LIFTING = {
     'PowerPC:BE:64:VLEALT-32addr': 'powerpc64-be-vlealt-32addr.hex, lifting.py',
     'TI_MSP430:LE:16:default': 'ti-msp430.hex, lifting.py',
     'TI_MSP430X:LE:32:default': 'ti-msp430x.hex, lifting.py',
+    'avr32:BE:32:default': 'avr32.hex, lifting.py',
+    'avr8:LE:16:default': 'avr8.hex, lifting.py',
+    'avr8:LE:16:extended': 'avr8-extended.hex, lifting.py',
+    'avr8:LE:16:atmega256': 'avr8-atmega256.hex, lifting.py',
+    'avr8:LE:24:xmega': 'avr8-xmega.hex, lifting.py',
 }
 
 

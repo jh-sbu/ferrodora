@@ -18,6 +18,10 @@ pub const CONSTANT: u32 = 2;
 pub const UNIQUE: u32 = 3;
 pub const CSREG: u32 = 4;
 pub const EXEC_TABLE: u32 = 5;
+pub const MEM: u32 = 6;
+pub const CODEBYTE: u32 = 7;
+pub const DATA: u32 = 8;
+pub const HWSTACK: u32 = 9;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -149,6 +153,11 @@ pub enum Architecture {
     Mips64LeR632Addr,
     TiMsp430,
     TiMsp430X,
+    Avr32,
+    Avr8,
+    Avr8Extended,
+    Avr8Atmega256,
+    Avr8Xmega,
 }
 
 impl Architecture {
@@ -380,10 +389,18 @@ impl Architecture {
         matches!(self, Self::TiMsp430 | Self::TiMsp430X)
     }
 
+    pub(crate) fn is_avr8(self) -> bool {
+        matches!(
+            self,
+            Self::Avr8 | Self::Avr8Extended | Self::Avr8Atmega256 | Self::Avr8Xmega
+        )
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
-            Self::TiMsp430 => 2,
-            Self::TiMsp430X => 4,
+            Self::TiMsp430 | Self::Avr8 => 2,
+            Self::Avr8Extended | Self::Avr8Atmega256 | Self::Avr8Xmega => 3,
+            Self::TiMsp430X | Self::Avr32 => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -431,7 +448,11 @@ impl Architecture {
     fn max_address(self) -> u64 {
         match self {
             Self::X86_16Real => 0x10_ffef,
-            _ => u64::MAX >> (64 - 8 * self.pointer_size()),
+            _ => {
+                let space = self.space_info(RAM);
+                let limit = (1u128 << (8 * self.pointer_size())) * u128::from(space.wordsize) - 1;
+                limit.min(u128::from(u64::MAX)) as u64
+            }
         }
     }
 
@@ -441,6 +462,18 @@ impl Architecture {
             Self::X86_16Real => (offset as i64).rem_euclid(0x10_fff0) as u64,
             _ => offset & self.max_address(),
         }
+    }
+
+    fn truncate_space(self, local_space: u32, offset: u64) -> u64 {
+        if local_space == RAM {
+            return self.truncate_address(offset);
+        }
+        let space = self.space_info(local_space);
+        if space.size == 0 || space.size >= 8 {
+            return offset;
+        }
+        let limit = (1u128 << (8 * space.size)) * u128::from(space.wordsize) - 1;
+        offset & (limit.min(u128::from(u64::MAX)) as u64)
     }
 }
 
@@ -605,8 +638,10 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
                 return arm_elf_mode(program, e, pc);
             }
             (62, Class::Elf64, Endian::Little) => Some(X86_64),
+            (83, Class::Elf32, Endian::Little) => Some(Avr8),
             (105, Class::Elf32, Endian::Little) => Some(TiMsp430),
             (183, Class::Elf64, Endian::Little) => Some(AArch64),
+            (185, Class::Elf32, Endian::Big) => Some(Avr32),
             (183, Class::Elf64, Endian::Big) => Some(AArch64Be),
             (183, Class::Elf32, Endian::Little) => Some(AArch64LeIlp32),
             (183, Class::Elf32, Endian::Big) => Some(AArch64BeIlp32),
@@ -664,7 +699,7 @@ impl LiftContext {
             a if a.is_x86() => 1,
             a if a.is_arm() && self.bits >> 63 == 1 => 2,
             a if a.is_mips() && (self.bits >> 62) & 1 == 1 => 2,
-            a if a.is_riscv() || a.is_msp430() => 2,
+            a if a.is_riscv() || a.is_msp430() || a.is_avr8() || a == Architecture::Avr32 => 2,
             _ => 4,
         };
         if pc > arch.max_address() || !pc.is_multiple_of(alignment) {
@@ -924,15 +959,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
 }
 
 fn operand(arch: Architecture, v: Varnode) -> String {
-    let name = match v.space {
-        RAM => arch.default_space_name(),
-        REGISTER => "register",
-        CONSTANT => "const",
-        UNIQUE => "unique",
-        CSREG => "csreg",
-        EXEC_TABLE => "ExecTable",
-        _ => "unknown",
-    };
+    let name = arch.space_info(v.space).name;
     format!("{name}:{:x}:{}", v.offset, v.size)
 }
 

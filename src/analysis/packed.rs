@@ -2,7 +2,7 @@
 //! Ferrodora adapted a subset of the element and attribute IDs from Ghidra's
 //! `slaformat.cc` into Rust constants. The record layout follows `PackedFormat`
 //! in `marshal.hh`. Never parse bytes from an imported program here.
-use super::Architecture;
+use super::{Architecture, CODEBYTE, CONSTANT, CSREG, DATA, EXEC_TABLE, HWSTACK, MEM, RAM, REGISTER, UNIQUE};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -90,6 +90,10 @@ impl Architecture {
             | Self::Mips64LeR632Addr => include_bytes!("mips64le.packed"),
             Self::TiMsp430 => include_bytes!("ti_msp430.packed"),
             Self::TiMsp430X => include_bytes!("ti_msp430x.packed"),
+            Self::Avr32 => include_bytes!("avr32a.packed"),
+            Self::Avr8 => include_bytes!("avr8.packed"),
+            Self::Avr8Extended | Self::Avr8Atmega256 => include_bytes!("avr8eind.packed"),
+            Self::Avr8Xmega => include_bytes!("avr8xmega.packed"),
         }
     }
 
@@ -160,6 +164,10 @@ impl Architecture {
         static MIPS64LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mips64Le));
         static TI_MSP430: LazyLock<Language> = LazyLock::new(|| parse(Architecture::TiMsp430));
         static TI_MSP430X: LazyLock<Language> = LazyLock::new(|| parse(Architecture::TiMsp430X));
+        static AVR32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Avr32));
+        static AVR8: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Avr8));
+        static AVR8EIND: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Avr8Extended));
+        static AVR8XMEGA: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Avr8Xmega));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -230,6 +238,10 @@ impl Architecture {
             Self::PowerPC64BeVleAlt32Addr => &PPC64_ISA_VLE_ALT_BE,
             Self::TiMsp430 => &TI_MSP430,
             Self::TiMsp430X => &TI_MSP430X,
+            Self::Avr32 => &AVR32,
+            Self::Avr8 => &AVR8,
+            Self::Avr8Extended | Self::Avr8Atmega256 => &AVR8EIND,
+            Self::Avr8Xmega => &AVR8XMEGA,
         }
     }
 
@@ -277,9 +289,28 @@ impl Architecture {
         self.language().symbols[0]
     }
 
-    pub(super) fn default_space_name(self) -> &'static str {
-        self.language().default_space_name
+    pub(super) fn space_from_sla(self, sla_id: u64) -> SpaceInfo {
+        self.language().sla_spaces[sla_id as usize]
     }
+
+    pub(super) fn space_info(self, local_id: u32) -> SpaceInfo {
+        self.language().local_spaces[local_id as usize]
+    }
+
+    pub(super) fn mapped_register(self, space: u32, offset: u64, size: u32) -> Option<&'static str> {
+        self.language()
+            .mapped_registers
+            .get(&(space, offset, size))
+            .copied()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct SpaceInfo {
+    pub local_id: u32,
+    pub name: &'static str,
+    pub size: u32,
+    pub wordsize: u32,
 }
 
 // Element and attribute IDs used by the interpreter.
@@ -354,6 +385,7 @@ pub const BIG_ENDIAN: u8 = 35;
 const UNIQUE_BASE: u8 = 37;
 const DEFAULT_SPACE: u8 = 41;
 pub const DELAY: u8 = 42;
+const WORDSIZE: u8 = 43;
 const SYMBOL_SIZE: u8 = 46;
 pub const WORD: u8 = 52;
 
@@ -436,7 +468,9 @@ struct Language {
     symbols: Vec<Node>,
     names: Vec<&'static str>,
     unique_base: u64,
-    default_space_name: &'static str,
+    sla_spaces: Vec<SpaceInfo>,
+    local_spaces: [SpaceInfo; 10],
+    mapped_registers: HashMap<(u32, u64, u32), &'static str>,
 }
 
 impl Node {
@@ -506,12 +540,76 @@ fn parse(arch: Architecture) -> Language {
         .find(|n| n.kind == SPACES)
         .unwrap();
     let default_space_name = spaces.string(DEFAULT_SPACE);
+    let unknown = SpaceInfo {
+        local_id: u32::MAX,
+        name: "unknown",
+        size: 0,
+        wordsize: 1,
+    };
+    let const_info = SpaceInfo {
+        local_id: CONSTANT,
+        name: "const",
+        size: 0,
+        wordsize: 1,
+    };
+    let mut sla_spaces = vec![unknown; 12];
+    sla_spaces[0] = const_info;
+    let mut local_spaces = [unknown; 10];
+    local_spaces[CONSTANT as usize] = const_info;
+    for &s in spaces.slice(&arena) {
+        let idx = s.get(INDEX) as usize;
+        let name = s.string(NAME);
+        let size = s.get(SIZE) as u32;
+        let wordsize = s.find(WORDSIZE).unwrap_or(1) as u32;
+        let local_id = if name == default_space_name {
+            RAM
+        } else {
+            match name {
+                "register" => REGISTER,
+                "const" => CONSTANT,
+                "unique" => UNIQUE,
+                "csreg" => CSREG,
+                "ExecTable" => EXEC_TABLE,
+                "mem" => MEM,
+                "codebyte" => CODEBYTE,
+                "ram" | "DATA" => DATA,
+                "HWSTACK" => HWSTACK,
+                _ => u32::MAX,
+            }
+        };
+        let info = SpaceInfo {
+            local_id,
+            name,
+            size,
+            wordsize,
+        };
+        if idx >= sla_spaces.len() {
+            sla_spaces.resize(idx + 1, unknown);
+        }
+        sla_spaces[idx] = info;
+        if (local_id as usize) < local_spaces.len() {
+            local_spaces[local_id as usize] = info;
+        }
+    }
+    let mut mapped_registers = HashMap::new();
+    for (i, &sym) in symbols.iter().enumerate() {
+        if sym.kind == VARNODE {
+            let space = sla_spaces[sym.get(SPACE) as usize].local_id;
+            if space != REGISTER && space != UNIQUE && space != CONSTANT && space != u32::MAX {
+                mapped_registers
+                    .entry((space, sym.get(OFF), sym.get(SIZE) as u32))
+                    .or_insert(names[i]);
+            }
+        }
+    }
     Language {
         arena,
         symbols,
         names,
         unique_base: root.get(UNIQUE_BASE),
-        default_space_name,
+        sla_spaces,
+        local_spaces,
+        mapped_registers,
     }
 }
 

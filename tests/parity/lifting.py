@@ -112,6 +112,14 @@ TI_MSP430_SLA = 'TI_MSP430/data/languages/TI_MSP430.sla'
 TI_MSP430_SHA = '77784a481bffb999760838d0b87d8e308927c16de9c4a2d648f5ab59646ed08a'
 TI_MSP430X_SLA = 'TI_MSP430/data/languages/TI_MSP430X.sla'
 TI_MSP430X_SHA = 'f0e7fbe723fa055ad60c8010ba95fcce59eb112d03b6e63dec0722bd7fff6008'
+AVR32_SLA = 'Atmel/data/languages/avr32a.sla'
+AVR32_SHA = '9633b6cbeee12b20b65723505bf2dbb70282fe8ab0acfaa25e9600e980334acb'
+AVR8_SLA = 'Atmel/data/languages/avr8.sla'
+AVR8_SHA = '1d40b91a0a7dda1b64d79f7789fd6a1b46104b3c11f39ad8674f5c7091d65096'
+AVR8EIND_SLA = 'Atmel/data/languages/avr8eind.sla'
+AVR8EIND_SHA = '029bcee102ac96a0e8d900dff30e350e3f61a06001e7d3a10f7c96af7c2fbca1'
+AVR8XMEGA_SLA = 'Atmel/data/languages/avr8xmega.sla'
+AVR8XMEGA_SHA = '6b601650cba585aa5aa55cfb14114ef3dc103343a9b4e685a77c59d1104de0aa'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -205,6 +213,11 @@ LANGUAGES = {
     'mips64-le-r6-32addr': ('MIPS:LE:64:64-32R6addr', MIPS64LE_SLA, 'mips64-le-r6-32addr', MIPS64LE_SHA),
     'ti-msp430': ('TI_MSP430:LE:16:default', TI_MSP430_SLA, 'ti-msp430', TI_MSP430_SHA),
     'ti-msp430x': ('TI_MSP430X:LE:32:default', TI_MSP430X_SLA, 'ti-msp430x', TI_MSP430X_SHA),
+    'avr32': ('avr32:BE:32:default', AVR32_SLA, 'avr32', AVR32_SHA),
+    'avr8': ('avr8:LE:16:default', AVR8_SLA, 'avr8', AVR8_SHA),
+    'avr8-extended': ('avr8:LE:16:extended', AVR8EIND_SLA, 'avr8-extended', AVR8EIND_SHA),
+    'avr8-atmega256': ('avr8:LE:16:atmega256', AVR8EIND_SLA, 'avr8-atmega256', AVR8EIND_SHA),
+    'avr8-xmega': ('avr8:LE:24:xmega', AVR8XMEGA_SLA, 'avr8-xmega', AVR8XMEGA_SHA),
 }
 
 
@@ -431,6 +444,30 @@ def batches(arch, root):
                 (0x1800 | rng.randrange(0x800)).to_bytes(2, 'little') + rng.randbytes(14)
                 for _ in range(16384))
         return
+    if arch.startswith('avr'):
+        fixture = LANGUAGES[arch][2]
+        examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+        digest = {
+            'avr32': 'e6992e407109b54bc75d1a420f7b58b3ce6728ca081c8f5c45fc0a7627befb65',
+            'avr8': '5fd97a3d72ead094cfbbebebaa988a7f6c868465f5b9d56b606f74913d5bf8a2',
+            'avr8-extended': '69297b49cb96e5254664a128fc0c637e1c12582bc6784d21b633d3fceb602878',
+            'avr8-atmega256': '69297b49cb96e5254664a128fc0c637e1c12582bc6784d21b633d3fceb602878',
+            'avr8-xmega': '53b8aeec1fb0c51fcc03dadf240cc0d374905a81b642e5a2a71ea85d43ffab00',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        if arch == 'avr32':
+            rng = random.Random(3200)
+            yield 'words', 'ef328c75292ec1b5aa5f199cd8a50d01c1bfc0f49524f2b33411c2e2709945e6', (
+                i.to_bytes(2, 'big') + rng.randbytes(14) for i in range(65536))
+        elif arch == 'avr8':
+            rng = random.Random(800)
+            yield 'words', '6905afcb4ede30861e49fe6e6a74f8e4a83cf98b6ab8a282ed071cf04f33f92f', (
+                ((i * 17) & 0xffff).to_bytes(2, 'little') + rng.randbytes(14) for i in range(7680))
+        else:
+            rng = random.Random(8000)
+            yield 'words', '9735783147e7b9e2d16792d7d378e3534878e205125b8c69a391c67e3a99f4ab', (
+                i.to_bytes(2, 'little') + rng.randbytes(14) for i in range(65536))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -551,6 +588,10 @@ def compare(headless, arch):
         'powerpc64-be-vlealt-32addr': 'powerpc64_isa_altivec_vle_be',
         'ti-msp430': 'ti_msp430',
         'ti-msp430x': 'ti_msp430x',
+        'avr32': 'avr32a',
+        'avr8-extended': 'avr8eind',
+        'avr8-atmega256': 'avr8eind',
+        'avr8-xmega': 'avr8xmega',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
@@ -592,10 +633,18 @@ def compare(headless, arch):
             loader_base = {
                 'x86-16-real': '1000:0000',
                 'ti-msp430': '0x1000',
+                'avr8': '0x1000',
+                'avr8-extended': '0x1000',
+                'avr8-atmega256': '0x1000',
+                'avr8-xmega': '0x1000',
             }.get(arch, '0x401000')
             script_base = {
                 'x86-16-real': '0x10000',
                 'ti-msp430': '0x1000',
+                'avr8': '0x2000',
+                'avr8-extended': '0x2000',
+                'avr8-atmega256': '0x2000',
+                'avr8-xmega': '0x2000',
             }.get(arch, '0x401000')
             command = [headless, folder, 'project', '-import', image, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'LiftFacts.java', facts, script_base, '-deleteProject',

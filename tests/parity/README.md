@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All ninety-two languages run by default. Use `--arch` to select one.
+as above. All ninety-seven languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -181,7 +181,11 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('powerpc64_isa_vle_be', 'PowerPC', 'ppc_64_isa_vle_be'),
                               ('powerpc64_isa_altivec_vle_be', 'PowerPC', 'ppc_64_isa_altivec_vle_be'),
                               ('ti_msp430', 'TI_MSP430', 'TI_MSP430'),
-                              ('ti_msp430x', 'TI_MSP430', 'TI_MSP430X')]:
+                              ('ti_msp430x', 'TI_MSP430', 'TI_MSP430X'),
+                              ('avr32a', 'Atmel', 'avr32a'),
+                              ('avr8', 'Atmel', 'avr8'),
+                              ('avr8eind', 'Atmel', 'avr8eind'),
+                              ('avr8xmega', 'Atmel', 'avr8xmega')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -390,6 +394,23 @@ words at `0x1000` for `TI_MSP430:LE:16:default`, all 65,536 primary 16-bit
 words for `TI_MSP430X:LE:32:default`, and 16,384 extension-word prefixed inputs
 for `TI_MSP430X:LE:32:default`. Across both languages, **85,863 inputs**
 matched Ghidra 12.3 DEV (3,889 for `TI_MSP430` and 81,974 for `TI_MSP430X`).
+
+### Atmel (AVR32 and AVR8)
+
+All five Atmel languages in `avr32a.ldefs` and `avr8.ldefs` are covered across
+all four compiled SLA tables (`avr32a.sla` for big-endian `avr32:BE:32:default`,
+`avr8.sla` for `avr8:LE:16:default`, `avr8eind.sla` for `avr8:LE:16:extended`
+and `avr8:LE:16:atmega256`, and `avr8xmega.sla` for `avr8:LE:24:xmega`).
+
+Each variant has checked-in `.hex` and `.facts` fixtures (42 to 60 examples per
+variant covering arithmetic, logic, shifts, word-addressed `code` transfers,
+`mem` and `codebyte` accesses, memory-mapped I/O registers such as `SREG` and
+`RAMPD`, extended `eijmp`/`eicall`/`elpm`, XMEGA `des`/`xch`/`las`/`lac`/`lat`,
+and 16/32-bit big-endian AVR32 instructions). The live comparison sweeps all
+65,536 initial halfwords for `avr32`, `avr8-extended`, `avr8-atmega256`, and
+`avr8-xmega`, plus 7,680 16-bit words at byte base `0x2000` (word base `0x1000`)
+for 16-bit `avr8`. Across all five Atmel languages, **270,065 inputs** matched
+Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

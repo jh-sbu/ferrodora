@@ -2,7 +2,7 @@
 //! Resolve constructors first. Only then is inst_next known for RIP-relative
 //! expressions, operand exports, and the final p-code expansion.
 use super::packed::*;
-use super::{Architecture, CONSTANT, CSREG, EXEC_TABLE, LiftContext, RAM, REGISTER, UNIQUE};
+use super::{Architecture, CONSTANT, CSREG, LiftContext, RAM, REGISTER, UNIQUE};
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 
 struct Decoder<'a> {
@@ -100,8 +100,8 @@ impl Decoder<'_> {
         let arg = |i: usize| self.eval(args[i], start, t);
         match e.kind {
             INT => e.get(VAL),
-            END_EXP => self.next,
-            START_EXP => self.pc,
+            END_EXP => self.next / u64::from(self.arch.space_info(RAM).wordsize),
+            START_EXP => self.pc / u64::from(self.arch.space_info(RAM).wordsize),
             SUB => arg(0).wrapping_sub(arg(1)),
             MINUS => arg(0).wrapping_neg(),
             TOKEN_FIELD | CONTEXT_FIELD => {
@@ -255,17 +255,6 @@ fn var(space: u32, offset: u64, size: u32) -> Varnode {
         size,
     }
 }
-fn space(id: u64) -> u32 {
-    match id {
-        0 => CONSTANT,
-        2 => UNIQUE,
-        3 => RAM,
-        4 => REGISTER,
-        5 => CSREG,
-        6 => EXEC_TABLE,
-        _ => unreachable!(),
-    }
-}
 fn scalar(v: u64, size: u32) -> String {
     let bits = (size * 8).clamp(1, 64);
     let masked = v & mask(u64::from(bits));
@@ -313,7 +302,11 @@ impl Decoder<'_> {
                 return None;
             }
             (
-                var(space(sym.get(SPACE)), sym.get(OFF), sym.get(SIZE) as u32),
+                var(
+                    self.arch.space_from_sla(sym.get(SPACE)).local_id,
+                    sym.get(OFF),
+                    sym.get(SIZE) as u32,
+                ),
                 sym.name(self.arch, sym.get(ID)).to_owned(),
             )
         } else {
@@ -332,7 +325,7 @@ impl Decoder<'_> {
     fn fix(&self, n: Node, args: &[Export]) -> u64 {
         match n.kind {
             REAL | RELATIVE => n.get(VAL),
-            SPACE_ID => space(n.get(SPACE)).into(),
+            SPACE_ID => self.arch.space_from_sla(n.get(SPACE)).local_id.into(),
             START => self.pc,
             NEXT => self.next,
             CUR_SPACE => RAM.into(),
@@ -365,12 +358,8 @@ impl Decoder<'_> {
         let field = |i: usize| self.fix(parts[i], args);
         let size = field(1) as u32;
         let mut value = var(field(0) as u32, field(3), size);
-        if value.space == RAM {
-            value.offset = self.arch.truncate_address(value.offset);
-        } else if value.space == EXEC_TABLE {
-            value.offset &= 0xffff;
-        }
         if parts[2].kind == REAL {
+            value.offset = self.arch.truncate_space(value.space, value.offset);
             let ptr = if parts[3].kind == HANDLE {
                 args[parts[3].get(VAL) as usize].pointer
             } else {
@@ -380,8 +369,14 @@ impl Decoder<'_> {
         }
         let ptr = var(field(2) as u32, field(3), field(4) as u32);
         if ptr.space == CONSTANT {
+            let wordsize = u64::from(self.arch.space_info(value.space).wordsize);
+            if value.space != CSREG && wordsize > 1 {
+                value.offset = value.offset.wrapping_mul(wordsize);
+            }
+            value.offset = self.arch.truncate_space(value.space, value.offset);
             return (value, None);
         }
+        value.offset = self.arch.truncate_space(value.space, value.offset);
         (
             var(field(5) as u32, field(6), size),
             Some(Pointer {
@@ -399,14 +394,12 @@ impl Decoder<'_> {
             self.fix(offset, args),
             self.fix(parts[2], args) as u32,
         );
-        if v.space == RAM {
-            v.offset = self.arch.truncate_address(v.offset);
-        } else if v.space == EXEC_TABLE {
-            v.offset &= 0xffff;
-        } else if v.space == CSREG && offset.kind == HANDLE {
+        if v.space == CSREG && offset.kind == HANDLE {
             // A CSR handle contains a word index. Fixed varnodes already
             // carry byte offsets, including floating-point control registers.
             v.offset = v.offset.wrapping_mul(u64::from(self.arch.pointer_size()));
+        } else if v.space != CONSTANT && v.space != REGISTER && v.space != UNIQUE {
+            v.offset = self.arch.truncate_space(v.space, v.offset);
         }
         if v.space == CONSTANT && v.size != 0 {
             v.offset &= mask(8 * u64::from(v.size))
@@ -554,12 +547,20 @@ fn render(
     for part in ctor.children() {
         match part.kind {
             PRINT => {
-                let piece = part.string(PIECE);
-                if top && text.ends_with(',') && piece == " " {
-                    continue;
-                }
-                if top && piece == ", " {
-                    text.push(',');
+                let mut piece = part.string(PIECE);
+                if top {
+                    if text.ends_with(',') {
+                        piece = piece.trim_start_matches([' ', '\t']);
+                    }
+                    let mut chars = piece.chars().peekable();
+                    while let Some(c) = chars.next() {
+                        text.push(c);
+                        if c == ',' {
+                            while chars.peek().is_some_and(|&n| n == ' ' || n == '\t') {
+                                chars.next();
+                            }
+                        }
+                    }
                 } else {
                     text.push_str(piece);
                 }
@@ -600,30 +601,35 @@ fn render(
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{:#06x}", value.offset));
         text.replace_range(range, &name);
-    } else if value.space == EXEC_TABLE
+    } else if value.space != CONSTANT
+        && value.space != REGISTER
+        && value.space != UNIQUE
         && let Some(range) = scalar_range.take()
     {
-        let formatted = format!("{:#06x}", value.offset);
-        text.replace_range(range, &formatted);
-    } else if value.space == RAM
-        && let Some(range) = scalar_range.take()
-    {
-        let formatted = match arch {
-            Architecture::X86_16Real => {
-                let (seg, off) = if value.offset > 0xfffff {
-                    (0xffff, value.offset - 0xffff0)
-                } else {
-                    ((value.offset >> 4) & 0xf000, value.offset & 0xffff)
-                };
-                format!("0x{seg:04x}:{off:04x}")
-            }
-            Architecture::X86_16Protected | Architecture::X86_32Smm => {
-                format!("0x{:04x}:{:04x}", value.offset >> 16, value.offset & 0xffff)
-            }
-            Architecture::TiMsp430 => format!("{:#06x}", value.offset),
-            _ => format!("{:#010x}", value.offset),
-        };
-        text.replace_range(range, &formatted);
+        if let Some(reg) = arch.mapped_register(value.space, value.offset, value.size) {
+            text.replace_range(range, reg);
+        } else {
+            let formatted = match arch {
+                Architecture::X86_16Real => {
+                    let (seg, off) = if value.offset > 0xfffff {
+                        (0xffff, value.offset - 0xffff0)
+                    } else {
+                        ((value.offset >> 4) & 0xf000, value.offset & 0xffff)
+                    };
+                    format!("0x{seg:04x}:{off:04x}")
+                }
+                Architecture::X86_16Protected | Architecture::X86_32Smm => {
+                    format!("0x{:04x}:{:04x}", value.offset >> 16, value.offset & 0xffff)
+                }
+                _ => match arch.space_info(value.space).size {
+                    1 => format!("{:#04x}", value.offset),
+                    2 => format!("{:#06x}", value.offset),
+                    3 => format!("{:#08x}", value.offset),
+                    _ => format!("{:#010x}", value.offset),
+                },
+            };
+            text.replace_range(range, &formatted);
+        }
     }
     (text, scalar_range)
 }

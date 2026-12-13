@@ -5,11 +5,16 @@ use std::fmt::Write;
 const BASE: u64 = 0x401000;
 const REAL_BASE: u64 = 0x10000;
 const MSP430_BASE: u64 = 0x1000;
+const AVR8_BASE: u64 = 0x2000;
 
 fn default_base(arch: Architecture) -> u64 {
     match arch {
         Architecture::X86_16Real => REAL_BASE,
         Architecture::TiMsp430 => MSP430_BASE,
+        Architecture::Avr8
+        | Architecture::Avr8Extended
+        | Architecture::Avr8Atmega256
+        | Architecture::Avr8Xmega => AVR8_BASE,
         _ => BASE,
     }
 }
@@ -1072,6 +1077,11 @@ fn live_ghidra_comparison() {
         "mips64-le-r6-32addr" => Architecture::Mips64LeR632Addr,
         "ti-msp430" => Architecture::TiMsp430,
         "ti-msp430x" => Architecture::TiMsp430X,
+        "avr32" => Architecture::Avr32,
+        "avr8" => Architecture::Avr8,
+        "avr8-extended" => Architecture::Avr8Extended,
+        "avr8-atmega256" => Architecture::Avr8Atmega256,
+        "avr8-xmega" => Architecture::Avr8Xmega,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1094,6 +1104,40 @@ fn ghidra_msp430_examples() {
             TiMsp430X,
             include_str!("parity/fixtures/ti-msp430x.hex"),
             include_str!("parity/fixtures/ti-msp430x.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_atmel_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Avr32,
+            include_str!("parity/fixtures/avr32.hex"),
+            include_str!("parity/fixtures/avr32.facts"),
+        ),
+        (
+            Avr8,
+            include_str!("parity/fixtures/avr8.hex"),
+            include_str!("parity/fixtures/avr8.facts"),
+        ),
+        (
+            Avr8Extended,
+            include_str!("parity/fixtures/avr8-extended.hex"),
+            include_str!("parity/fixtures/avr8-extended.facts"),
+        ),
+        (
+            Avr8Atmega256,
+            include_str!("parity/fixtures/avr8-atmega256.hex"),
+            include_str!("parity/fixtures/avr8-atmega256.facts"),
+        ),
+        (
+            Avr8Xmega,
+            include_str!("parity/fixtures/avr8-xmega.hex"),
+            include_str!("parity/fixtures/avr8-xmega.facts"),
         ),
     ] {
         examples(arch, hex, facts);
