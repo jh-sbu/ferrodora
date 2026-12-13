@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 125 languages run by default. Use `--arch` to select one.
+as above. All 126 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -212,7 +212,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('mx51', '8051', 'mx51'),
                               ('cip51', '8051', 'cip-51'),
                               ('8085', '8085', '8085'),
-                              ('bpf', 'BPF', 'BPF_le')]:
+                              ('bpf', 'BPF', 'BPF_le'),
+                              ('cp1600', 'CP1600', 'CP1600')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -526,6 +527,17 @@ covered across its `ram`, `packet`, and `mem` spaces.
 loads/stores, ALU, jumps, and returns. The live comparison sweeps 3,840 64-bit
 instructions visiting every 1-byte opcode 15 times with seeded operands,
 matching **3,876 inputs** against Ghidra 12.3 DEV.
+
+### General Instrument CP1600
+
+The CP1600 language in `CP1600.ldefs` (`CP1600:BE:16:default`, `CP1600.sla`) is
+covered on its word-addressed (`wordsize=2`) 16-bit big-endian `ram` space.
+
+`cp1600.hex` (45 distinct mnemonics at word base `0x1000` / byte base `0x2000`)
+covers register, direct, indirect, immediate, shift/rotate, branch, and jump
+instructions. The live comparison sweeps 4,096 inputs covering all 1,024 10-bit
+opwords four times with seeded extension words, matching **4,141 inputs**
+against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

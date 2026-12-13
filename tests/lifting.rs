@@ -21,7 +21,8 @@ fn default_base(arch: Architecture) -> u64 {
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
         | Architecture::Avr8Xmega
-        | Architecture::Pic17C7xx => AVR8_BASE,
+        | Architecture::Pic17C7xx
+        | Architecture::Cp1600 => AVR8_BASE,
         Architecture::Pic12C5xx
         | Architecture::Pic16
         | Architecture::Pic16C5x
@@ -1122,6 +1123,7 @@ fn live_ghidra_comparison() {
         "cip51" => Architecture::Cip51,
         "8085" => Architecture::I8085,
         "bpf" => Architecture::Bpf,
+        "cp1600" => Architecture::Cp1600,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1369,6 +1371,15 @@ fn ghidra_bpf_examples() {
         Architecture::Bpf,
         include_str!("parity/fixtures/bpf.hex"),
         include_str!("parity/fixtures/bpf.facts"),
+    );
+}
+
+#[test]
+fn ghidra_cp1600_examples() {
+    examples(
+        Architecture::Cp1600,
+        include_str!("parity/fixtures/cp1600.hex"),
+        include_str!("parity/fixtures/cp1600.facts"),
     );
 }
 

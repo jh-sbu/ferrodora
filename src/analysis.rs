@@ -197,6 +197,7 @@ pub enum Architecture {
     Cip51,
     I8085,
     Bpf,
+    Cp1600,
 }
 
 impl Architecture {
@@ -488,7 +489,8 @@ impl Architecture {
             | Self::I8048
             | Self::I8051
             | Self::Cip51
-            | Self::I8085 => 2,
+            | Self::I8085
+            | Self::Cp1600 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -832,7 +834,8 @@ impl LiftContext {
                 || a.is_avr8()
                 || a == Architecture::Avr32
                 || a.is_pic()
-                || a.is_m68k() =>
+                || a.is_m68k()
+                || a == Architecture::Cp1600 =>
             {
                 2
             }
@@ -862,6 +865,7 @@ impl LiftContext {
                         | Architecture::I80390
                         | Architecture::Mx51
                         | Architecture::Bpf
+                        | Architecture::Cp1600
                 ) =>
             {
                 8

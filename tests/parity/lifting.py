@@ -176,6 +176,8 @@ I8085_SLA = '8085/data/languages/8085.sla'
 I8085_SHA = '4fb6e2bacb905f0cd4077bf3b061817c93e88fd0e8151d847073ce28d04f74a7'
 BPF_SLA = 'BPF/data/languages/BPF_le.sla'
 BPF_SHA = '39b279b51f1060c75a7dc9e044112218e27bf0d59d6289eae52c1624cff5bf5c'
+CP1600_SLA = 'CP1600/data/languages/CP1600.sla'
+CP1600_SHA = '74a74f6bbedfd1bc9b02e37ef36ade68f31d118203568e77db5480b27a89cc1f'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -302,6 +304,7 @@ LANGUAGES = {
     'cip51': ('8051:BE:24:cip-51', CIP51_SLA, 'cip51', CIP51_SHA),
     '8085': ('8085:LE:16:default', I8085_SLA, '8085', I8085_SHA),
     'bpf': ('BPF:LE:32:default', BPF_SLA, 'bpf', BPF_SHA),
+    'cp1600': ('CP1600:BE:16:default', CP1600_SLA, 'cp1600', CP1600_SHA),
 }
 
 
@@ -667,6 +670,14 @@ def batches(arch, root):
         yield 'opcodes', 'f4e9d6aa214d4fa168fa0832c2ba29ca0e8510f4e193183f30a702b3222cc8e8', (
             bytes([i & 0xff]) + rng.randbytes(15) for i in range(3840))
         return
+    if arch == 'cp1600':
+        examples = (HERE / 'fixtures/cp1600.hex').read_text().split()
+        yield 'examples', 'ca6d00029ae5e41fc1e271259c6b401f527cfa1857845bbd655d1301dc128a69', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(1600)
+        yield 'words', '8371005416efde239c4d9196e7a9879a238b6aa8bfa2aa8a25d54dea29500e02', (
+            (i & 0x03ff).to_bytes(2, 'big') + rng.randbytes(14) for i in range(4096))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -851,6 +862,7 @@ def compare(headless, arch):
                 'pic16f': '0x0200',
                 '8048': '0x0400',
                 'pic17c7xx': '0x1000',
+                'cp1600': '0x1000',
                 'pic24e': '0x200800',
                 'pic24f': '0x200800',
                 'pic24h': '0x200800',
@@ -877,6 +889,7 @@ def compare(headless, arch):
                 'pic16f': '0x0400',
                 '8048': '0x0400',
                 'pic17c7xx': '0x2000',
+                'cp1600': '0x2000',
             }.get(arch, '0x401000')
             command = [headless, folder, 'project', '-import', image, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'LiftFacts.java', facts, script_base, '-deleteProject',
