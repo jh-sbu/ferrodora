@@ -875,9 +875,10 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-dalvik") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Dalvik), rest)
                 }
-                Some("--raw-dalvik-dex-base") if command == "lift" => {
-                    (Input::Raw(number(value)?, Architecture::DalvikDexBase), rest)
-                }
+                Some("--raw-dalvik-dex-base") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexBase),
+                    rest,
+                ),
                 Some("--raw-dalvik-dex-kitkat") if command == "lift" => (
                     Input::Raw(number(value)?, Architecture::DalvikDexKitKat),
                     rest,
@@ -898,9 +899,10 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                     Input::Raw(number(value)?, Architecture::DalvikDexNougat),
                     rest,
                 ),
-                Some("--raw-dalvik-dex-oreo") if command == "lift" => {
-                    (Input::Raw(number(value)?, Architecture::DalvikDexOreo), rest)
-                }
+                Some("--raw-dalvik-dex-oreo") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexOreo),
+                    rest,
+                ),
                 Some("--raw-dalvik-dex-pie") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::DalvikDexPie), rest)
                 }
@@ -923,9 +925,10 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-hc05") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Hc05), rest)
                 }
-                Some("--raw-hc05-m68hc05tb") if command == "lift" => {
-                    (Input::Raw(number(value)?, Architecture::Hc05M68Hc05Tb), rest)
-                }
+                Some("--raw-hc05-m68hc05tb") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::Hc05M68Hc05Tb),
+                    rest,
+                ),
                 Some("--raw-hc08") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Hc08), rest)
                 }

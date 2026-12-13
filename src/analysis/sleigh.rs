@@ -826,9 +826,9 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         successor.bits = initial.bits & ((1 << 62) | (1 << 35) | (1 << 34));
     }
     let mut context = initial.bits;
-    if arch == Architecture::TiMsp430X && pc <= 0xffff {
-        context |= 1 << 63;
-    } else if arch == Architecture::I8048 && (0x800..=0xfff).contains(&pc) {
+    if (arch == Architecture::TiMsp430X && pc <= 0xffff)
+        || (arch == Architecture::I8048 && (0x800..=0xfff).contains(&pc))
+    {
         context |= 1 << 63;
     }
     let mut decoder = Decoder {

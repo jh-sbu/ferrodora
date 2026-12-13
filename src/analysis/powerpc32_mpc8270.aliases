@@ -1,3 +1,4 @@
+# Ferrodora extracted and sorted register renames from Ghidra's ppc_32_mpc8270.pspec. See NOTICE.
 dcr040=EXISR
 dcr042=EXIER
 dcr080=BR0

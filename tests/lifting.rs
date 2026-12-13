@@ -890,10 +890,14 @@ fn mips_variants_16e_r6_and_truncated_addresses() {
         ins.fallthrough_context,
         LiftContext::new(Architecture::Mips32Be16e)
     );
-    assert_eq!(ins.target_context, Some(LiftContext::new(Architecture::Mips32Be)));
+    assert_eq!(
+        ins.target_context,
+        Some(LiftContext::new(Architecture::Mips32Be))
+    );
 
     // Standard MIPS32 JALX switches target context to MIPS16e.
-    let m32_jalx = Program::from_raw(&[0x74, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00], BASE).unwrap();
+    let m32_jalx =
+        Program::from_raw(&[0x74, 0x00, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00], BASE).unwrap();
     let ins = lift_raw(&m32_jalx, BASE, Architecture::Mips32Be).unwrap();
     assert_eq!(
         ins.target_context,
@@ -915,7 +919,9 @@ fn mips_variants_16e_r6_and_truncated_addresses() {
     let seleqz_bytes = 0x0085_1035u32.to_be_bytes();
     let seleqz = Program::from_raw(&seleqz_bytes, BASE).unwrap();
     assert_eq!(
-        lift_raw(&seleqz, BASE, Architecture::Mips32BeR6).unwrap().text,
+        lift_raw(&seleqz, BASE, Architecture::Mips32BeR6)
+            .unwrap()
+            .text,
         "seleqz v0,a0,a1"
     );
     assert!(lift_raw(&seleqz, BASE, Architecture::Mips32Be).is_err());

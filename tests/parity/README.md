@@ -124,8 +124,8 @@ Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
 the embedded tables against the installed file. PowerPC runs validate the
-processor-spec hash and embedded rename maps. The resource is the zlib
-payload of Ghidra's SLA v4 file after decompression. To regenerate it from
+processor-spec hash and embedded rename maps. Each `.packed` file begins with a
+one-line modification notice followed by the decompressed SLA v4 payload. To regenerate it from
 the pinned distribution, run from the repository root
 
 ```sh
@@ -233,7 +233,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('hcs12x', 'HCS12', 'HCS12X')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
-    Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
+    notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
+    Path(f'src/analysis/{name}.packed').write_bytes(notice + zlib.decompress(sla[4:]))
 PY
 ```
 
@@ -254,7 +255,8 @@ for out, pspec in [('powerpc32.aliases', 'ppc_32.pspec'),
     aliases = sorted((r.attrib['name'], r.attrib['rename']) for r in spec.iter('register')
                      if 'rename' in r.attrib)
     Path(f'src/analysis/{out}').write_text(
-        ''.join(f'{name}={alias}\n' for name, alias in aliases))
+        f"# Ferrodora extracted and sorted register renames from Ghidra's {pspec}. See NOTICE.\n"
+        + ''.join(f'{name}={alias}\n' for name, alias in aliases))
 PY
 ```
 

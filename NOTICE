@@ -7,7 +7,8 @@ U.S. Government.
 
 Ferrodora uses Ghidra processor definitions from commit
 89a3e1f6f0cf3749f0e894f9dd4cce771955dde7. In src/analysis/, the .packed
-files contain the decompressed payloads of Ghidra's compiled SLEIGH
+files begin with a one-line modification notice followed by the
+decompressed payloads of Ghidra's compiled SLEIGH
 languages. The .aliases files contain register renames extracted from
 Ghidra's PowerPC processor specifications and sorted by register name.
 

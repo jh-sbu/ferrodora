@@ -401,6 +401,7 @@ impl Architecture {
     fn register_alias(self, name: &'static str) -> &'static str {
         fn parse(text: &'static str) -> HashMap<&'static str, &'static str> {
             text.lines()
+                .filter(|line| !line.starts_with('#'))
                 .map(|line| line.split_once('=').expect("invalid register alias"))
                 .collect()
         }
@@ -450,7 +451,12 @@ impl Architecture {
         self.language().local_spaces[local_id as usize]
     }
 
-    pub(super) fn mapped_register(self, space: u32, offset: u64, size: u32) -> Option<&'static str> {
+    pub(super) fn mapped_register(
+        self,
+        space: u32,
+        offset: u64,
+        size: u32,
+    ) -> Option<&'static str> {
         self.language()
             .mapped_registers
             .get(&(space, offset, size))
@@ -671,7 +677,16 @@ impl Node {
 
 fn parse(arch: Architecture) -> Language {
     let mut arena = Vec::new();
-    let root = Reader { pos: 0, arch }.element(&mut arena, &mut Vec::new());
+    const NOTICE: &[u8] = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n";
+    assert!(
+        arch.data().starts_with(NOTICE),
+        "missing SLA modification notice"
+    );
+    let root = Reader {
+        pos: NOTICE.len(),
+        arch,
+    }
+    .element(&mut arena, &mut Vec::new());
     let table = *root.slice(&arena).last().unwrap();
     let n = table.get(SYMBOL_SIZE) as usize;
     let mut symbols = vec![Node::default(); n];
@@ -768,7 +783,7 @@ fn parse(arch: Architecture) -> Language {
             }
         }
     }
-    regs.sort_by(|a, b| b.2.cmp(&a.2));
+    regs.sort_by_key(|reg| std::cmp::Reverse(reg.2));
     let mut mapped_registers = HashMap::new();
     for (space, offset, size, name) in regs {
         mapped_registers.entry((space, offset, 0)).or_insert(name);

@@ -958,7 +958,8 @@ def compare(headless, arch):
         'hcs12-legacy': 'hcs12x',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
-    if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
+    notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
+    if hashlib.sha256(sla).hexdigest() != digest or notice + zlib.decompress(sla[4:]) != language.read_bytes():
         raise ValueError(f'expected the pinned Ghidra 12.3 DEV {arch} language')
     if arch.startswith('powerpc'):
         if arch == 'powerpc32-be-mpc8270':
@@ -980,7 +981,8 @@ def compare(headless, arch):
         aliases = sorted((r.attrib['name'], r.attrib['rename'])
                          for r in ET.fromstring(spec).iter('register') if 'rename' in r.attrib)
         embedded = ROOT / f'src/analysis/{alias_name}'
-        if embedded.read_text() != ''.join(f'{name}={alias}\n' for name, alias in aliases):
+        alias_notice = f"# Ferrodora extracted and sorted register renames from Ghidra's {spec_name}. See NOTICE.\n"
+        if embedded.read_text() != alias_notice + ''.join(f'{name}={alias}\n' for name, alias in aliases):
             raise ValueError(f'embedded PowerPC register aliases {alias_name} differ from Ghidra')
     with tempfile.TemporaryDirectory(prefix='ferrodora-lift-') as tmp:
         root = Path(tmp)
