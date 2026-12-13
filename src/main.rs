@@ -872,6 +872,54 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-data-be") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::DataBe), rest)
                 }
+                Some("--raw-dalvik") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Dalvik), rest)
+                }
+                Some("--raw-dalvik-dex-base") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::DalvikDexBase), rest)
+                }
+                Some("--raw-dalvik-dex-kitkat") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexKitKat),
+                    rest,
+                ),
+                Some("--raw-dalvik-odex-kitkat") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikOdexKitKat),
+                    rest,
+                ),
+                Some("--raw-dalvik-dex-lollipop") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexLollipop),
+                    rest,
+                ),
+                Some("--raw-dalvik-marshmallow") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikMarshmallow),
+                    rest,
+                ),
+                Some("--raw-dalvik-dex-nougat") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexNougat),
+                    rest,
+                ),
+                Some("--raw-dalvik-dex-oreo") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::DalvikDexOreo), rest)
+                }
+                Some("--raw-dalvik-dex-pie") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::DalvikDexPie), rest)
+                }
+                Some("--raw-dalvik-dex-android10") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexAndroid10),
+                    rest,
+                ),
+                Some("--raw-dalvik-dex-android11") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexAndroid11),
+                    rest,
+                ),
+                Some("--raw-dalvik-dex-android12") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexAndroid12),
+                    rest,
+                ),
+                Some("--raw-dalvik-dex-android13") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::DalvikDexAndroid13),
+                    rest,
+                ),
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

@@ -1127,6 +1127,19 @@ fn live_ghidra_comparison() {
         "cr16c" => Architecture::Cr16C,
         "data-le" => Architecture::DataLe,
         "data-be" => Architecture::DataBe,
+        "dalvik" => Architecture::Dalvik,
+        "dalvik-dex-base" => Architecture::DalvikDexBase,
+        "dalvik-dex-kitkat" => Architecture::DalvikDexKitKat,
+        "dalvik-odex-kitkat" => Architecture::DalvikOdexKitKat,
+        "dalvik-dex-lollipop" => Architecture::DalvikDexLollipop,
+        "dalvik-marshmallow" => Architecture::DalvikMarshmallow,
+        "dalvik-dex-nougat" => Architecture::DalvikDexNougat,
+        "dalvik-dex-oreo" => Architecture::DalvikDexOreo,
+        "dalvik-dex-pie" => Architecture::DalvikDexPie,
+        "dalvik-dex-android10" => Architecture::DalvikDexAndroid10,
+        "dalvik-dex-android11" => Architecture::DalvikDexAndroid11,
+        "dalvik-dex-android12" => Architecture::DalvikDexAndroid12,
+        "dalvik-dex-android13" => Architecture::DalvikDexAndroid13,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1409,6 +1422,80 @@ fn ghidra_data_rejects_every_input() {
             bytes.extend(slot);
         }
         compare(arch, &bytes, include_str!("parity/fixtures/data.facts"));
+    }
+}
+
+#[test]
+fn ghidra_dalvik_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Dalvik,
+            include_str!("parity/fixtures/dalvik.hex"),
+            include_str!("parity/fixtures/dalvik.facts"),
+        ),
+        (
+            DalvikDexBase,
+            include_str!("parity/fixtures/dalvik.hex"),
+            include_str!("parity/fixtures/dalvik.facts"),
+        ),
+        (
+            DalvikDexKitKat,
+            include_str!("parity/fixtures/dalvik-dex-kitkat.hex"),
+            include_str!("parity/fixtures/dalvik-dex-kitkat.facts"),
+        ),
+        (
+            DalvikOdexKitKat,
+            include_str!("parity/fixtures/dalvik-odex-kitkat.hex"),
+            include_str!("parity/fixtures/dalvik-odex-kitkat.facts"),
+        ),
+        (
+            DalvikDexLollipop,
+            include_str!("parity/fixtures/dalvik-dex-kitkat.hex"),
+            include_str!("parity/fixtures/dalvik-dex-kitkat.facts"),
+        ),
+        (
+            DalvikMarshmallow,
+            include_str!("parity/fixtures/dalvik-marshmallow.hex"),
+            include_str!("parity/fixtures/dalvik-marshmallow.facts"),
+        ),
+        (
+            DalvikDexNougat,
+            include_str!("parity/fixtures/dalvik-dex-nougat.hex"),
+            include_str!("parity/fixtures/dalvik-dex-nougat.facts"),
+        ),
+        (
+            DalvikDexOreo,
+            include_str!("parity/fixtures/dalvik-dex-oreo.hex"),
+            include_str!("parity/fixtures/dalvik-dex-oreo.facts"),
+        ),
+        (
+            DalvikDexPie,
+            include_str!("parity/fixtures/dalvik-dex-pie.hex"),
+            include_str!("parity/fixtures/dalvik-dex-pie.facts"),
+        ),
+        (
+            DalvikDexAndroid10,
+            include_str!("parity/fixtures/dalvik-dex-pie.hex"),
+            include_str!("parity/fixtures/dalvik-dex-pie.facts"),
+        ),
+        (
+            DalvikDexAndroid11,
+            include_str!("parity/fixtures/dalvik-dex-pie.hex"),
+            include_str!("parity/fixtures/dalvik-dex-pie.facts"),
+        ),
+        (
+            DalvikDexAndroid12,
+            include_str!("parity/fixtures/dalvik-dex-android12.hex"),
+            include_str!("parity/fixtures/dalvik-dex-android12.facts"),
+        ),
+        (
+            DalvikDexAndroid13,
+            include_str!("parity/fixtures/dalvik-dex-android12.hex"),
+            include_str!("parity/fixtures/dalvik-dex-android12.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
     }
 }
 

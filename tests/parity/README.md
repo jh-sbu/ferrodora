@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 129 languages run by default. Use `--arch` to select one.
+as above. All 142 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -216,7 +216,15 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('cp1600', 'CP1600', 'CP1600'),
                               ('cr16c', 'CR16', 'CR16C'),
                               ('data_le', 'DATA', 'data-le-64'),
-                              ('data_be', 'DATA', 'data-be-64')]:
+                              ('data_be', 'DATA', 'data-be-64'),
+                              ('dalvik_base', 'Dalvik', 'Dalvik_Base'),
+                              ('dalvik_dex_kitkat', 'Dalvik', 'Dalvik_DEX_KitKat'),
+                              ('dalvik_odex_kitkat', 'Dalvik', 'Dalvik_ODEX_KitKat'),
+                              ('dalvik_dex_marshmallow', 'Dalvik', 'Dalvik_DEX_Marshmallow'),
+                              ('dalvik_dex_nougat', 'Dalvik', 'Dalvik_DEX_Nougat'),
+                              ('dalvik_dex_oreo', 'Dalvik', 'Dalvik_DEX_Oreo'),
+                              ('dalvik_dex_pie', 'Dalvik', 'Dalvik_DEX_Pie'),
+                              ('dalvik_dex_android12', 'Dalvik', 'Dalvik_DEX_Android12')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -563,6 +571,21 @@ Ghidra and Ferrodora reject every input.
 `data.hex` (10 sample inputs at base `0x401000`) and a live sweep of 4,096
 seeded inputs per byte order match **8,212 inputs** against Ghidra 12.3 DEV
 (4,106 each).
+
+### Dalvik (DEX and ODEX across Android releases)
+
+All 13 Dalvik languages in `Dalvik.ldefs` (`default`, `DEX_Base`, `DEX_KitKat`,
+`ODEX_KitKat`, `DEX_Lollipop`, `Marshmallow`, `DEX_Nougat`, `DEX_Oreo`,
+`DEX_Pie`, `DEX_Android10`, `DEX_Android11`, `DEX_Android12`, and
+`DEX_Android13`) are covered across all eight distinct compiled SLA tables.
+
+Eight checked-in `.hex`/`.facts` fixture pairs (45 to 51 instructions per
+table at base `0x401000`) exercise base bytecode (moves, 4–64-bit constants,
+cpool/newobject operations, switches, branches, field/array accesses, invokes,
+and arithmetic) plus release-specific opcodes (`0x73`, `0xe3`–`0xff`). The
+live comparison sweeps 3,840 inputs per variant visiting every 1-byte opcode
+15 times with seeded operands, matching **50,562 inputs** against Ghidra 12.3
+DEV.
 
 ## Analysis comparisons
 

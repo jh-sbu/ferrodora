@@ -184,6 +184,25 @@ DATA_LE_SLA = 'DATA/data/languages/data-le-64.sla'
 DATA_LE_SHA = 'c43616598c68768ab4340d778b450304e4f8a3f04948061310d1de0de9b305d3'
 DATA_BE_SLA = 'DATA/data/languages/data-be-64.sla'
 DATA_BE_SHA = '328866e29f27b12d30bea4c7f46adb129e96e37d4e3b9a493d8102e45b174e79'
+DALVIK_BASE_SLA = 'Dalvik/data/languages/Dalvik_Base.sla'
+DALVIK_BASE_SHA = '88f751321f26279e7467a46f8d7e7d5e1e764f080a1464bd4648cc9a7ff720da'
+DALVIK_DEX_KITKAT_SLA = 'Dalvik/data/languages/Dalvik_DEX_KitKat.sla'
+DALVIK_DEX_KITKAT_SHA = '9de5c5c99ed1bdae7f0a21bf3c2f1b8c40a4f31954f542d2c40a9be3311c16b8'
+DALVIK_ODEX_KITKAT_SLA = 'Dalvik/data/languages/Dalvik_ODEX_KitKat.sla'
+DALVIK_ODEX_KITKAT_SHA = 'd11aa256c92a6c517bb7a2e50cbf4ba5e230cacc7ba40d30569640e9b2035b62'
+DALVIK_DEX_LOLLIPOP_SLA = 'Dalvik/data/languages/Dalvik_DEX_Lollipop.sla'
+DALVIK_DEX_MARSHMALLOW_SLA = 'Dalvik/data/languages/Dalvik_DEX_Marshmallow.sla'
+DALVIK_DEX_MARSHMALLOW_SHA = 'b8cd34f24194ff115da38189af0d162954a778cc79680b85f4460fdb74805e3e'
+DALVIK_DEX_NOUGAT_SLA = 'Dalvik/data/languages/Dalvik_DEX_Nougat.sla'
+DALVIK_DEX_NOUGAT_SHA = '2cccbf07ff6a001feb8d1d9b0e2ea7bcd0c8c73eaf2824c9abe767a2d01c48f3'
+DALVIK_DEX_OREO_SLA = 'Dalvik/data/languages/Dalvik_DEX_Oreo.sla'
+DALVIK_DEX_OREO_SHA = '1e0a18b2c4cf50816522a4cb189081b5bdfa88af3020dcc23dbd1385190d4f19'
+DALVIK_DEX_PIE_SLA = 'Dalvik/data/languages/Dalvik_DEX_Pie.sla'
+DALVIK_DEX_PIE_SHA = 'fb25f0c3d16033561e623a0494ee4ce7852d75da0121209291e38a6d265630ba'
+DALVIK_DEX_ANDROID10_SLA = 'Dalvik/data/languages/Dalvik_DEX_Android10.sla'
+DALVIK_DEX_ANDROID11_SLA = 'Dalvik/data/languages/Dalvik_DEX_Android11.sla'
+DALVIK_DEX_ANDROID12_SLA = 'Dalvik/data/languages/Dalvik_DEX_Android12.sla'
+DALVIK_DEX_ANDROID12_SHA = '5fe0fe31a4214204f4eb0cfe1ff2a5e312ec9f5682654e66eac1658277175f86'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -314,6 +333,19 @@ LANGUAGES = {
     'cr16c': ('CR16C:LE:16:default', CR16C_SLA, 'cr16c', CR16C_SHA),
     'data-le': ('DATA:LE:64:default', DATA_LE_SLA, 'data', DATA_LE_SHA),
     'data-be': ('DATA:BE:64:default', DATA_BE_SLA, 'data', DATA_BE_SHA),
+    'dalvik': ('Dalvik:LE:32:default', DALVIK_BASE_SLA, 'dalvik', DALVIK_BASE_SHA),
+    'dalvik-dex-base': ('Dalvik:LE:32:DEX_Base', DALVIK_BASE_SLA, 'dalvik', DALVIK_BASE_SHA),
+    'dalvik-dex-kitkat': ('Dalvik:LE:32:DEX_KitKat', DALVIK_DEX_KITKAT_SLA, 'dalvik-dex-kitkat', DALVIK_DEX_KITKAT_SHA),
+    'dalvik-odex-kitkat': ('Dalvik:LE:32:ODEX_KitKat', DALVIK_ODEX_KITKAT_SLA, 'dalvik-odex-kitkat', DALVIK_ODEX_KITKAT_SHA),
+    'dalvik-dex-lollipop': ('Dalvik:LE:32:DEX_Lollipop', DALVIK_DEX_LOLLIPOP_SLA, 'dalvik-dex-kitkat', DALVIK_DEX_KITKAT_SHA),
+    'dalvik-marshmallow': ('Dalvik:LE:32:Marshmallow', DALVIK_DEX_MARSHMALLOW_SLA, 'dalvik-marshmallow', DALVIK_DEX_MARSHMALLOW_SHA),
+    'dalvik-dex-nougat': ('Dalvik:LE:32:DEX_Nougat', DALVIK_DEX_NOUGAT_SLA, 'dalvik-dex-nougat', DALVIK_DEX_NOUGAT_SHA),
+    'dalvik-dex-oreo': ('Dalvik:LE:32:DEX_Oreo', DALVIK_DEX_OREO_SLA, 'dalvik-dex-oreo', DALVIK_DEX_OREO_SHA),
+    'dalvik-dex-pie': ('Dalvik:LE:32:DEX_Pie', DALVIK_DEX_PIE_SLA, 'dalvik-dex-pie', DALVIK_DEX_PIE_SHA),
+    'dalvik-dex-android10': ('Dalvik:LE:32:DEX_Android10', DALVIK_DEX_ANDROID10_SLA, 'dalvik-dex-pie', DALVIK_DEX_PIE_SHA),
+    'dalvik-dex-android11': ('Dalvik:LE:32:DEX_Android11', DALVIK_DEX_ANDROID11_SLA, 'dalvik-dex-pie', DALVIK_DEX_PIE_SHA),
+    'dalvik-dex-android12': ('Dalvik:LE:32:DEX_Android12', DALVIK_DEX_ANDROID12_SLA, 'dalvik-dex-android12', DALVIK_DEX_ANDROID12_SHA),
+    'dalvik-dex-android13': ('Dalvik:LE:32:DEX_Android13', DALVIK_DEX_ANDROID12_SLA, 'dalvik-dex-android12', DALVIK_DEX_ANDROID12_SHA),
 }
 
 
@@ -704,6 +736,24 @@ def batches(arch, root):
         yield 'bytes', '31c58985d5cfd80cc3dd3319f08b30c0d082d83038fce58273b45cc8007882cf', (
             bytes([i & 0xff]) + rng.randbytes(15) for i in range(4096))
         return
+    if arch.startswith('dalvik'):
+        fixture = LANGUAGES[arch][2]
+        examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+        digest = {
+            'dalvik': 'c87493a28df58bc522fd17e68788fbfab627ad0bcd0308ed1190e5c66205368e',
+            'dalvik-dex-kitkat': '79f2bc3a38576a720e718ba492a0c0d6d617df5d9049a410efaed2220d623345',
+            'dalvik-odex-kitkat': 'a521513725cb213a7035c942e7adeba8861a059626035a02cb46f353ddf1da96',
+            'dalvik-marshmallow': '9e204d46ddcb23eafc90e78ec1820a9c1d181a9ffd523f591c7da76e0746154a',
+            'dalvik-dex-nougat': '6e9c0dafce1d7751e2fe5fd558c83088f9ff8b22ee6b55b599c91c93df7f3871',
+            'dalvik-dex-oreo': '75145ad5da775c1599bb63133ab4a3849fa75e53c053240e1fbe930412870727',
+            'dalvik-dex-pie': 'c3d37a19ae459ba709576b64c338bb3d871e9c308d7f6eacb33e3affb2b6644f',
+            'dalvik-dex-android12': 'a15af7a1384616eab78b1517cccf1e386d19a35812419e55c3b39d2ca6ba7240',
+        }[fixture]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(2026)
+        yield 'opcodes', 'a777d951f3158400bf65a798b25cb10d989b858716d3924951bbca2be8c97647', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(3840))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -834,6 +884,19 @@ def compare(headless, arch):
         '68020': 'm68020',
         'data-le': 'data_le',
         'data-be': 'data_be',
+        'dalvik': 'dalvik_base',
+        'dalvik-dex-base': 'dalvik_base',
+        'dalvik-dex-kitkat': 'dalvik_dex_kitkat',
+        'dalvik-odex-kitkat': 'dalvik_odex_kitkat',
+        'dalvik-dex-lollipop': 'dalvik_dex_kitkat',
+        'dalvik-marshmallow': 'dalvik_dex_marshmallow',
+        'dalvik-dex-nougat': 'dalvik_dex_nougat',
+        'dalvik-dex-oreo': 'dalvik_dex_oreo',
+        'dalvik-dex-pie': 'dalvik_dex_pie',
+        'dalvik-dex-android10': 'dalvik_dex_pie',
+        'dalvik-dex-android11': 'dalvik_dex_pie',
+        'dalvik-dex-android12': 'dalvik_dex_android12',
+        'dalvik-dex-android13': 'dalvik_dex_android12',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():

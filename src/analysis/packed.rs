@@ -128,6 +128,20 @@ impl Architecture {
             Self::Cr16C => include_bytes!("cr16c.packed"),
             Self::DataLe => include_bytes!("data_le.packed"),
             Self::DataBe => include_bytes!("data_be.packed"),
+            Self::Dalvik | Self::DalvikDexBase => include_bytes!("dalvik_base.packed"),
+            Self::DalvikDexKitKat | Self::DalvikDexLollipop => {
+                include_bytes!("dalvik_dex_kitkat.packed")
+            }
+            Self::DalvikOdexKitKat => include_bytes!("dalvik_odex_kitkat.packed"),
+            Self::DalvikMarshmallow => include_bytes!("dalvik_dex_marshmallow.packed"),
+            Self::DalvikDexNougat => include_bytes!("dalvik_dex_nougat.packed"),
+            Self::DalvikDexOreo => include_bytes!("dalvik_dex_oreo.packed"),
+            Self::DalvikDexPie | Self::DalvikDexAndroid10 | Self::DalvikDexAndroid11 => {
+                include_bytes!("dalvik_dex_pie.packed")
+            }
+            Self::DalvikDexAndroid12 | Self::DalvikDexAndroid13 => {
+                include_bytes!("dalvik_dex_android12.packed")
+            }
         }
     }
 
@@ -233,6 +247,21 @@ impl Architecture {
         static CR16C: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Cr16C));
         static DATA_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DataLe));
         static DATA_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DataBe));
+        static DALVIK_BASE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Dalvik));
+        static DALVIK_DEX_KITKAT: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::DalvikDexKitKat));
+        static DALVIK_ODEX_KITKAT: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::DalvikOdexKitKat));
+        static DALVIK_DEX_MARSHMALLOW: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::DalvikMarshmallow));
+        static DALVIK_DEX_NOUGAT: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::DalvikDexNougat));
+        static DALVIK_DEX_OREO: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::DalvikDexOreo));
+        static DALVIK_DEX_PIE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::DalvikDexPie));
+        static DALVIK_DEX_ANDROID12: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::DalvikDexAndroid12));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -338,6 +367,16 @@ impl Architecture {
             Self::Cr16C => &CR16C,
             Self::DataLe => &DATA_LE,
             Self::DataBe => &DATA_BE,
+            Self::Dalvik | Self::DalvikDexBase => &DALVIK_BASE,
+            Self::DalvikDexKitKat | Self::DalvikDexLollipop => &DALVIK_DEX_KITKAT,
+            Self::DalvikOdexKitKat => &DALVIK_ODEX_KITKAT,
+            Self::DalvikMarshmallow => &DALVIK_DEX_MARSHMALLOW,
+            Self::DalvikDexNougat => &DALVIK_DEX_NOUGAT,
+            Self::DalvikDexOreo => &DALVIK_DEX_OREO,
+            Self::DalvikDexPie | Self::DalvikDexAndroid10 | Self::DalvikDexAndroid11 => {
+                &DALVIK_DEX_PIE
+            }
+            Self::DalvikDexAndroid12 | Self::DalvikDexAndroid13 => &DALVIK_DEX_ANDROID12,
         }
     }
 
@@ -706,7 +745,7 @@ fn parse(arch: Architecture) -> Language {
     for (i, &sym) in symbols.iter().enumerate() {
         if sym.kind == VARNODE {
             let space = sla_spaces[sym.get(SPACE) as usize].local_id;
-            if space != REGISTER && space != UNIQUE && space != CONSTANT && space != u32::MAX {
+            if space != UNIQUE && space != CONSTANT && space != u32::MAX {
                 regs.push((space, sym.get(OFF), sym.get(SIZE) as u32, names[i]));
             }
         }

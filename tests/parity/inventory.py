@@ -21,6 +21,7 @@ CHECKS = {
     'Ghidra/Processors/CP1600': 'LiftFacts.java (default)',
     'Ghidra/Processors/CR16': 'LiftFacts.java (CR16C)',
     'Ghidra/Processors/DATA': 'LiftFacts.java (both variants)',
+    'Ghidra/Processors/Dalvik': 'LiftFacts.java (all 13 variants)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -159,6 +160,19 @@ LIFTING = {
     'CR16C:LE:16:default': 'cr16c.hex, lifting.py',
     'DATA:LE:64:default': 'data.hex, lifting.py',
     'DATA:BE:64:default': 'data.hex, lifting.py',
+    'Dalvik:LE:32:default': 'dalvik.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Base': 'dalvik.hex, lifting.py',
+    'Dalvik:LE:32:DEX_KitKat': 'dalvik-dex-kitkat.hex, lifting.py',
+    'Dalvik:LE:32:ODEX_KitKat': 'dalvik-odex-kitkat.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Lollipop': 'dalvik-dex-kitkat.hex, lifting.py',
+    'Dalvik:LE:32:Marshmallow': 'dalvik-marshmallow.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Nougat': 'dalvik-dex-nougat.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Oreo': 'dalvik-dex-oreo.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Pie': 'dalvik-dex-pie.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Android10': 'dalvik-dex-pie.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Android11': 'dalvik-dex-pie.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Android12': 'dalvik-dex-android12.hex, lifting.py',
+    'Dalvik:LE:32:DEX_Android13': 'dalvik-dex-android12.hex, lifting.py',
 }
 
 

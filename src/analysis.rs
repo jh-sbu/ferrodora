@@ -201,6 +201,19 @@ pub enum Architecture {
     Cr16C,
     DataLe,
     DataBe,
+    Dalvik,
+    DalvikDexBase,
+    DalvikDexKitKat,
+    DalvikOdexKitKat,
+    DalvikDexLollipop,
+    DalvikMarshmallow,
+    DalvikDexNougat,
+    DalvikDexOreo,
+    DalvikDexPie,
+    DalvikDexAndroid10,
+    DalvikDexAndroid11,
+    DalvikDexAndroid12,
+    DalvikDexAndroid13,
 }
 
 impl Architecture {
@@ -478,6 +491,25 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_dalvik(self) -> bool {
+        matches!(
+            self,
+            Self::Dalvik
+                | Self::DalvikDexBase
+                | Self::DalvikDexKitKat
+                | Self::DalvikOdexKitKat
+                | Self::DalvikDexLollipop
+                | Self::DalvikMarshmallow
+                | Self::DalvikDexNougat
+                | Self::DalvikDexOreo
+                | Self::DalvikDexPie
+                | Self::DalvikDexAndroid10
+                | Self::DalvikDexAndroid11
+                | Self::DalvikDexAndroid12
+                | Self::DalvikDexAndroid13
+        )
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
             Self::TiMsp430
@@ -556,7 +588,7 @@ impl Architecture {
             | Self::Mips64LeMicro32Addr
             | Self::Mips64BeR632Addr
             | Self::Mips64LeR632Addr => 4,
-            a if a.is_arm() || a.is_riscv32() => 4,
+            a if a.is_arm() || a.is_riscv32() || a.is_dalvik() => 4,
             _ => 8,
         }
     }
@@ -815,6 +847,7 @@ impl LiftContext {
         let arch = self.arch;
         let alignment = match arch {
             a if a.is_x86()
+                || a.is_dalvik()
                 || matches!(
                     a,
                     Architecture::M6502
@@ -861,7 +894,7 @@ impl LiftContext {
             })
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
-            a if a.is_m68k() => 24,
+            a if a.is_m68k() || a.is_dalvik() => 24,
             a if a.is_x86() => 15,
             a if a.is_mips()
                 || a.is_msp430()

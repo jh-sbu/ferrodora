@@ -62,6 +62,7 @@ impl Operand {
 
 struct HandleState {
     value: Varnode,
+    offset_size: u32,
     fixable: bool,
     name: Option<String>,
 }
@@ -322,6 +323,7 @@ impl Decoder<'_> {
                         let hid = handles.len();
                         handles.push(HandleState {
                             value: v,
+                            offset_size: 0,
                             fixable: true,
                             name: None,
                         });
@@ -342,16 +344,19 @@ impl Decoder<'_> {
                 let hid = handles.len();
                 handles.push(HandleState {
                     value: v,
+                    offset_size: 0,
                     fixable: false,
                     name: Some(sym.name(self.arch, sym.get(ID)).to_owned()),
                 });
                 t.operands[i].value = v;
                 t.operands[i].handle = Some(hid);
             } else {
+                let offset_size = (t.operands[i].end - start) as u32;
                 let v = var(CONSTANT, self.eval(def.children()[1], start, t), 0);
                 let hid = handles.len();
                 handles.push(HandleState {
                     value: v,
+                    offset_size,
                     fixable: true,
                     name: None,
                 });
@@ -617,6 +622,8 @@ impl Decoder<'_> {
                     } else if h.value.space == CONSTANT {
                         let width = if h.value.size != 0 {
                             h.value.size
+                        } else if h.offset_size != 0 {
+                            h.offset_size
                         } else {
                             self.arch.pointer_size()
                         };
@@ -635,6 +642,13 @@ impl Decoder<'_> {
                             .mapped_register(h.value.space, h.value.offset, h.value.size)
                     {
                         text.push_str(reg);
+                    } else if h.value.space == REGISTER {
+                        use std::fmt::Write;
+                        let _ = write!(
+                            text,
+                            "<BAD_register_{}:{}>",
+                            h.value.offset as i64, h.value.size
+                        );
                     } else {
                         let formatted = match self.arch {
                             Architecture::X86_16Real => {
