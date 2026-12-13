@@ -90,13 +90,23 @@ impl Decoder<'_> {
                 let raw = if e.kind == CONTEXT_FIELD {
                     self.context >> (63 - high)
                 } else {
-                    let pos = start + (low / 8) as usize;
+                    // SLEIGH records the byte span in stream order, even for
+                    // fields numbered from the low bit of a big-endian token.
+                    let first = e.get(START_BYTE) as usize;
+                    let width = e.get(END_BYTE) as usize + 1 - first;
+                    let big = e.get(BIG_ENDIAN) != 0;
                     let mut bytes = [0; 8];
-                    if let Some(tail) = self.bytes.get(pos..) {
-                        let n = tail.len().min(8);
-                        bytes[..n].copy_from_slice(&tail[..n]);
+                    if let Some(tail) = self.bytes.get(start + first..) {
+                        let n = tail.len().min(width);
+                        let offset = if big { 8 - width } else { 0 };
+                        bytes[offset..offset + n].copy_from_slice(&tail[..n]);
                     }
-                    u64::from_le_bytes(bytes) >> (low % 8)
+                    let value = if big {
+                        u64::from_be_bytes(bytes)
+                    } else {
+                        u64::from_le_bytes(bytes)
+                    };
+                    value >> e.get(SHIFT)
                 };
                 if e.get(SIGN_BIT) != 0 {
                     (((raw << (64 - bits)) as i64) >> (64 - bits)) as u64
