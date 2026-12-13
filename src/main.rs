@@ -24,7 +24,7 @@ const USAGE: &str = "Usage
   ferrodora resources FILE
   ferrodora exceptions FILE
   ferrodora tls FILE
-  ferrodora load-config FILE
+  ferrodora load-config [--tables] FILE
   ferrodora clr FILE
   ferrodora certificates FILE
   ferrodora imports [--delay | --bound] FILE
@@ -454,7 +454,8 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         },
         _ => (Input::Auto, args),
     };
-    let (import_mode, args) = match (command, args) {
+    let (mode, args) = match (command, args) {
+        ("load-config", [flag, rest @ ..]) if flag == "--tables" => (flag.to_str(), rest),
         ("imports", [flag, rest @ ..]) if flag == "--delay" || flag == "--bound" => {
             (flag.to_str(), rest)
         }
@@ -569,6 +570,31 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
             }
             return Ok(());
         }
+        "load-config" if mode == Some("--tables") => {
+            if let Some(config) = Pe::parse_recovering(&bytes)?.load_config_tables(&bytes)? {
+                for table in config.tables {
+                    for (i, (rva, extra)) in table.entries().enumerate() {
+                        write!(out, "{}:{i}={rva:#x}", table.name)?;
+                        for byte in extra {
+                            write!(out, " {byte:02x}")?;
+                        }
+                        writeln!(out)?;
+                    }
+                }
+                for (i, va) in config.lock_prefixes.iter().enumerate() {
+                    writeln!(out, "lock_prefix:{i}={va:#x}")?;
+                }
+                for (i, record) in config.dynamic_relocations.iter().enumerate() {
+                    writeln!(
+                        out,
+                        "dynamic:{i}=symbol={:#x} size={}",
+                        record.symbol,
+                        record.fixups.len()
+                    )?;
+                }
+            }
+            return Ok(());
+        }
         "load-config" => {
             if let Some(config) = Pe::parse_recovering(&bytes)?.load_config(&bytes)? {
                 for (name, value) in config.fields {
@@ -580,7 +606,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         "tls" if bytes.starts_with(b"MZ") => return print_pe_tls(out, &bytes),
         "tls" => return Err("tls requires a PE file".into()),
         "imports" if bytes.starts_with(b"MZ") => {
-            return match import_mode {
+            return match mode {
                 Some("--delay") => print_pe_delay_imports(out, &bytes),
                 Some("--bound") => print_pe_bound_imports(out, &bytes),
                 _ => print_pe_imports(out, &bytes),

@@ -83,6 +83,27 @@ public class ExportFacts extends GhidraScript {
                             stream.getOffset(), stream.getSize());
                     }
                 }
+            } else if (args[0].equals("nested")) {
+                var memory = currentProgram.getMemory();
+                var config = currentProgram.getImageBase().add(0x1040);
+                String[] names = { "se_handler_table", "guard_cf_function_table",
+                    "guard_address_taken_iat_entry_table", "guard_long_jump_target_table",
+                    "guard_eh_continuation_table" };
+                int[] offsets = { 64, 80, 104, 112, 164 };
+                for (int t = 0; t < names.length; t++) {
+                    var field = config.add(offsets[t]);
+                    var table = toAddr(memory.getInt(field));
+                    int count = memory.getInt(field.add(4));
+                    int extra = t == 1 ? memory.getInt(config.add(88)) >>> 28 : 0;
+                    for (int i = 0; i < count; i++) {
+                        var row = table.add(i * (4 + extra));
+                        out.printf("%s:%d=0x%x", names[t], i, memory.getInt(row));
+                        for (int j = 0; j < extra; j++) out.printf(" %02x", memory.getByte(row.add(4+j)));
+                        out.println();
+                    }
+                }
+                var locks = toAddr(memory.getInt(config.add(32)));
+                out.printf("lock_prefix:0=0x%x%n", memory.getInt(locks));
             } else if (args[0].startsWith("config")) {
                 try (var provider = new FileByteProvider(
                         new File(currentProgram.getExecutablePath()), null, AccessMode.READ)) {

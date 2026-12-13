@@ -106,3 +106,210 @@ impl Pe {
         }))
     }
 }
+
+/// Counted load configuration tables contain 32-bit RVAs even in PE32+.
+/// Guard CF entries can append flag bytes to each RVA.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PeLoadTable<'a> {
+    pub name: &'static str,
+    pub rva: u32,
+    stride: usize,
+    data: &'a [u8],
+}
+
+impl<'a> PeLoadTable<'a> {
+    pub fn entries(&self) -> impl ExactSizeIterator<Item = (u32, &'a [u8])> {
+        self.data
+            .chunks_exact(self.stride)
+            .map(|row| (u32::from_le_bytes(row[..4].try_into().unwrap()), &row[4..]))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PeLoadTables<'a> {
+    pub tables: Vec<PeLoadTable<'a>>,
+    pub lock_prefixes: Vec<u64>,
+    pub dynamic_relocations: Vec<PeDynamicRelocation<'a>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PeDynamicRelocation<'a> {
+    pub symbol: u64,
+    /// V2 header fields after Symbol, empty for V1.
+    pub header_tail: &'a [u8],
+    /// Symbol-specific fixup data.
+    pub fixups: &'a [u8],
+}
+
+fn read_pointer(data: &[u8], ptr: usize) -> u64 {
+    let mut buf = [0; 8];
+    buf[..ptr].copy_from_slice(&data[..ptr]);
+    u64::from_le_bytes(buf)
+}
+
+impl Pe {
+    fn config_rva(&self, va: u64) -> Result<u32, DirectoryError> {
+        va.checked_sub(self.image_base)
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or(DirectoryError::Malformed("invalid load configuration VA"))
+    }
+
+    /// Resolve nested tables separately so a bad pointer cannot hide the flat fields.
+    pub fn load_config_tables<'a>(
+        &self,
+        bytes: &'a [u8],
+    ) -> Result<Option<PeLoadTables<'a>>, DirectoryError> {
+        let Some(config) = self.load_config(bytes)? else {
+            return Ok(None);
+        };
+        let field = |key: &str| {
+            config
+                .fields
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map_or(0, |f| f.1)
+        };
+        let invalid = DirectoryError::Malformed("invalid load configuration table");
+        let mut tables = Vec::new();
+        let extra = (field("guard_flags") >> 28) as u32;
+        for (name, count_key, padding) in [
+            ("se_handler_table", "se_handler_count", 0),
+            ("guard_cf_function_table", "guard_cf_function_count", extra),
+            (
+                "guard_address_taken_iat_entry_table",
+                "guard_address_taken_iat_entry_count",
+                0,
+            ),
+            (
+                "guard_long_jump_target_table",
+                "guard_long_jump_target_count",
+                0,
+            ),
+            (
+                "guard_eh_continuation_table",
+                "guard_eh_continuation_count",
+                0,
+            ),
+        ] {
+            let va = field(name);
+            let count = field(count_key);
+            if count == 0 {
+                continue;
+            }
+            if va == 0 {
+                return Err(invalid);
+            }
+            let rva = self.config_rva(va)?;
+            let stride = 4 + padding;
+            let len = u32::try_from(count)
+                .ok()
+                .and_then(|n| n.checked_mul(stride))
+                .ok_or_else(|| invalid.clone())?;
+            tables.push(PeLoadTable {
+                name,
+                rva,
+                stride: stride as usize,
+                data: self.rva_bytes(bytes, rva, len)?,
+            });
+        }
+        let ptr = if self.width == PeWidth::Pe32 { 4 } else { 8 };
+        let mut lock_prefixes = Vec::new();
+        let lock = field("lock_prefix_table");
+        if lock != 0 {
+            let start = self.config_rva(lock)?;
+            let mut len = 0u32;
+            loop {
+                len = len.checked_add(ptr as u32).ok_or_else(|| invalid.clone())?;
+                let data = self.rva_bytes(bytes, start, len)?;
+                let value = read_pointer(&data[data.len() - ptr..], ptr);
+                if value == 0 {
+                    break;
+                }
+                lock_prefixes.push(value);
+            }
+        }
+        let dynamic_relocations = self.dynamic_relocations(bytes, field)?;
+        Ok(Some(PeLoadTables {
+            tables,
+            lock_prefixes,
+            dynamic_relocations,
+        }))
+    }
+
+    fn dynamic_relocations<'a>(
+        &self,
+        bytes: &'a [u8],
+        field: impl Fn(&str) -> u64,
+    ) -> Result<Vec<PeDynamicRelocation<'a>>, DirectoryError> {
+        let invalid = DirectoryError::Malformed("invalid dynamic relocation table");
+        let ptr = if self.width == PeWidth::Pe32 { 4 } else { 8 };
+        let mut dynamic_relocations = Vec::new();
+        let section = field("dynamic_value_reloc_table_section") as usize;
+        let offset = field("dynamic_value_reloc_table_offset") as u32;
+        let va = field("dynamic_value_reloc_table");
+        let dynamic = if section != 0 {
+            let layout = self
+                .sections
+                .get(section - 1)
+                .and_then(|s| self.effective_section_layout(s))
+                .ok_or_else(|| invalid.clone())?;
+            Some((
+                layout
+                    .virtual_address
+                    .checked_add(offset)
+                    .ok_or_else(|| invalid.clone())?,
+                layout.virtual_size.saturating_sub(offset),
+            ))
+        } else if va != 0 {
+            Some((self.config_rva(va)?, u32::MAX))
+        } else {
+            None
+        };
+        if let Some((rva, limit)) = dynamic {
+            let word = |data: &[u8]| u32::from_le_bytes(data[..4].try_into().unwrap());
+            let h = self.rva_bytes(bytes, rva, 8)?;
+            let version = word(h);
+            let len = word(&h[4..])
+                .checked_add(8)
+                .filter(|&n| n <= limit)
+                .ok_or_else(|| invalid.clone())?;
+            let mut data = &self.rva_bytes(bytes, rva, len)?[8..];
+            let symbol_offset = match version {
+                1 => 0,
+                2 => 8,
+                _ => {
+                    return Err(DirectoryError::Malformed(
+                        "unsupported dynamic relocation version",
+                    ));
+                }
+            };
+            while !data.is_empty() {
+                let min = if version == 1 { ptr + 4 } else { ptr + 16 };
+                if data.len() < min {
+                    return Err(invalid);
+                }
+                let (header, size) = if version == 1 {
+                    (min, word(&data[ptr..]))
+                } else {
+                    (word(data) as usize, word(&data[4..]))
+                };
+                if header < min {
+                    return Err(invalid);
+                }
+                let (head, tail) = data
+                    .split_at_checked(header)
+                    .ok_or_else(|| invalid.clone())?;
+                let (fixups, rest) = tail
+                    .split_at_checked(size as usize)
+                    .ok_or_else(|| invalid.clone())?;
+                dynamic_relocations.push(PeDynamicRelocation {
+                    symbol: read_pointer(&head[symbol_offset..], ptr),
+                    header_tail: if version == 1 { &[] } else { &head[8 + ptr..] },
+                    fixups,
+                });
+                data = rest;
+            }
+        }
+        Ok(dynamic_relocations)
+    }
+}

@@ -17,7 +17,7 @@ pub use certificates::PeCertificate;
 pub use clr::{ClrDirectory, ClrStream, PeClr};
 pub use debug::PeDebugEntry;
 pub use exceptions::PeExceptionEntry;
-pub use load_config::PeLoadConfig;
+pub use load_config::{PeDynamicRelocation, PeLoadConfig, PeLoadTable, PeLoadTables};
 pub use resources::{PeResource, PeResourceData, PeResourceDirectory, PeResourceName};
 pub use tls::PeTls;
 

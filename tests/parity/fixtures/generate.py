@@ -209,3 +209,17 @@ struct.pack_into('<II4sII12s', clr, 0x320, 64, 24, b'#~', 88, 8, b'#Strings')
 struct.pack_into('<IBBBBQQ', clr, 0x340, 0, 2, 0, 0, 1, 0, 0)
 clr[0x358:0x360] = b'\0Hello!\0'
 (P / 'clr.pe').write_bytes(clr)
+
+# PE32 counted tables, two Guard CF entries with a flag byte each.
+nested = bytearray((P / 'config32.pe').read_bytes())
+for pos in (0x14c, 0x240):
+    put(nested, pos, 'I', 172)
+put(nested, 0x260, 'I', 0x401150)
+struct.pack_into('<III', nested, 0x290, 0x401130, 2, 0x10000500)
+struct.pack_into('<IIII', nested, 0x2a8, 0x401140, 1, 0x401144, 1)
+struct.pack_into('<II', nested, 0x2e4, 0x401148, 1)
+put(nested, 0x320, 'I', 0x1001)
+struct.pack_into('<IBIB', nested, 0x330, 0x1000, 1, 0x1002, 2)
+struct.pack_into('<III', nested, 0x340, 0x1100, 0x1003, 0x1004)
+struct.pack_into('<II', nested, 0x350, 0x401003, 0)
+(P / 'nested.pe').write_bytes(nested)
