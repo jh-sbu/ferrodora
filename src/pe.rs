@@ -709,7 +709,8 @@ impl Pe {
             r.bytes(section_table, count * 40)?;
         }
         let mut table_limit = bytes.len() as u64;
-        let mut sections = Vec::with_capacity(count as usize);
+        let available_headers = (table_limit - section_table) / 40;
+        let mut sections = Vec::with_capacity(count.min(available_headers) as usize);
         for i in 0..count {
             let pos = section_table + i * 40;
             if recover && pos + 40 > table_limit {
@@ -729,12 +730,6 @@ impl Pe {
                 raw_offset: r.u32(pos + 20)?,
                 characteristics: r.u32(pos + 36)?,
             };
-            if recover
-                && section.raw_size != 0
-                && u64::from(section.raw_offset) > bytes.len() as u64
-            {
-                return Err(PeError::Invalid("section starts beyond end of file"));
-            }
             if !recover && section.raw_size != 0 {
                 if section.raw_offset == 0 {
                     return Err(PeError::Invalid("nonempty section has no raw data offset"));
@@ -744,6 +739,15 @@ impl Pe {
             if recover && section.raw_size != 0 {
                 if section.raw_offset == 0 {
                     warnings.push(format!("section {i} has no raw pointer, using zeroes"));
+                } else if u64::from(section.raw_offset) > bytes.len() as u64 {
+                    // When EOF interrupts the table, even a normal raw pointer
+                    // points beyond EOF. Keep the layout with no file backing.
+                    if available_headers >= count {
+                        return Err(PeError::Invalid("section starts beyond end of file"));
+                    }
+                    warnings.push(format!(
+                        "section {i} data missing after truncated table, using zeroes"
+                    ));
                 } else if section.raw_size > i32::MAX as u32 {
                     warnings.push(format!(
                         "section {i} has negative raw size, using virtual size"

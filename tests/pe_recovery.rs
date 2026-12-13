@@ -82,3 +82,19 @@ fn only_complete_headers_before_eof_or_payload_survive() {
     assert_eq!(pe.effective_header_size(), 0x200);
     assert_eq!(pe.rva_to_file_offset(0x1000, 4), Some(0x200));
 }
+
+#[test]
+fn eof_inside_table_keeps_layout_without_claiming_raw_bytes() {
+    let mut b = include_bytes!("parity/fixtures/sample.pe")[..0x1af].to_vec();
+    b[0x86..0x88].copy_from_slice(&2u16.to_le_bytes());
+    assert!(Pe::parse(&b).is_err());
+    let pe = Pe::parse_recovering(&b).unwrap();
+    assert_eq!(pe.sections.len(), 1);
+    assert_eq!(pe.sections[0].raw_offset, 0x200);
+    assert_eq!(pe.rva_to_file_offset(0x1000, 1), None);
+    let program = Program::from_pe(&b).unwrap();
+    assert_eq!(program.memory.blocks()[1].file_size(), 0);
+    assert_eq!(program.memory.read(0x401000, 4).unwrap(), [0; 4]);
+    b.resize(0x1c8, 0);
+    assert!(Pe::parse_recovering(&b).is_err());
+}
