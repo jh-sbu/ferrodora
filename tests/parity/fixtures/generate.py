@@ -72,6 +72,19 @@ tls[0x280:0x284] = b'data'
 struct.pack_into('<III', tls, 0x290, 0x401000, 0x401001, 0)
 (P/'tls.pe').write_bytes(tls)
 
+# Two HIGHLOW relocations and two debug records with distinct payloads.
+metadata = bytearray(b)
+put(metadata, s + 8, 'I', 0x200)
+struct.pack_into('<II', metadata, 0x210, 0x401000, 0x401001)
+struct.pack_into('<II', metadata, 0xf8 + 5 * 8, 0x1040, 12)
+struct.pack_into('<IIHH', metadata, 0x240, 0x1000, 12, 0x3010, 0x3014)
+struct.pack_into('<II', metadata, 0xf8 + 6 * 8, 0x1060, 56)
+struct.pack_into('<IIHHIIII', metadata, 0x260, 0, 0x12345678, 1, 2, 2, 36, 0x10a0, 0x2a0)
+struct.pack_into('<IIHHIIII', metadata, 0x27c, 0, 0x23456789, 3, 4, 11, 16, 0x10d0, 0x2d0)
+struct.pack_into('<4s16sI12s', metadata, 0x2a0, b'RSDS', bytes(range(16)), 1, b'fixture.pdb')
+metadata[0x2d0:0x2e0] = bytes(range(16))
+(P/'metadata.pe').write_bytes(metadata)
+
 b = bytearray(0x104)
 b[:4] = b'\xcf\xfa\xed\xfe'
 for offset, fmt, value in [(4,'I',0x1000007),(8,'I',3),(12,'I',2),(16,'I',1),(20,'I',152),(32,'I',0x19),(36,'I',152),(56,'Q',0x2000),(64,'Q',4),(72,'Q',0x100),(80,'Q',4),(88,'I',7),(92,'I',5),(96,'I',1),(136,'Q',0x2000),(144,'Q',4),(152,'I',0x100),(168,'I',0x80000400)]:

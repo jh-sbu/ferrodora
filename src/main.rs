@@ -3,10 +3,11 @@ use ferrodora::elf_relocation::{elf_relocations, elf_relr_offsets};
 use ferrodora::macho_universal::{Universal, is_universal};
 use ferrodora::pe::{Pe, PeImportTarget};
 use ferrodora::program::{Format, Program};
+use ferrodora::project::Project;
 use ferrodora::symbol::elf_symbols;
 use std::error::Error;
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage
@@ -14,6 +15,10 @@ const USAGE: &str = "Usage
   ferrodora read [--raw BASE | --reloc-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
+  ferrodora analyze FILE ADDRESS
+  ferrodora project FILE ADDRESS OUTPUT
+  ferrodora open PROJECT [OUTPUT]
+  ferrodora debug FILE
   ferrodora tls FILE
   ferrodora imports [--delay | --bound] FILE
 
@@ -371,6 +376,34 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         writeln!(out, "{USAGE}")?;
         return Ok(());
     }
+    if command == "project" {
+        let [path, entry, output] = args else {
+            return Err(USAGE.into());
+        };
+        let project = Project::new(std::fs::read(path)?, number(entry)?)?;
+        return project.save(std::fs::File::create_new(output)?);
+    }
+    if command == "open" {
+        let [path, output @ ..] = args else {
+            return Err(USAGE.into());
+        };
+        if output.len() > 1 {
+            return Err(USAGE.into());
+        }
+        let mut project = Project::open(&std::fs::read(path)?)?;
+        let input = io::stdin().lock();
+        let interactive = input.is_terminal();
+        project.navigate(input, out, interactive, |_, cmd, _| {
+            Err(format!(
+                "unknown command {cmd}, expected show, list, go ADDRESS, next, home or quit"
+            )
+            .into())
+        })?;
+        if let [path] = output {
+            project.save(std::fs::File::create_new(path)?)?;
+        }
+        return Ok(());
+    }
     let (input, args) = match args {
         [flag, value, rest @ ..] if matches!(command, "info" | "read") => match flag.to_str() {
             Some("--raw") => (Input::Raw(number(value)?), rest),
@@ -391,7 +424,8 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         _ => (None, args),
     };
     let (path, read) = match (command, args) {
-        ("info" | "symbols" | "relocations" | "imports" | "tls", [path]) => (path, None),
+        ("info" | "symbols" | "relocations" | "imports" | "tls" | "debug", [path]) => (path, None),
+        ("analyze", [path, _]) => (path, None),
         ("read", [path, address, len]) => {
             let address_str = address.to_str().ok_or("address is not valid UTF-8")?;
             let (space, address) = if let Some((space, offset)) = address_str.split_once(':') {
@@ -413,6 +447,26 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(path)
         .map_err(|err| format!("{}: {err}", std::path::Path::new(path).display()))?;
     match command {
+        "debug" => {
+            for entry in Pe::parse(&bytes)?
+                .debug_entries(&bytes)?
+                .unwrap_or_default()
+            {
+                writeln!(
+                    out,
+                    "type={} timestamp={:#x} version={}.{} characteristics={:#x} size={} rva={:#x} offset={:#x}",
+                    entry.debug_type,
+                    entry.timestamp,
+                    entry.major_version,
+                    entry.minor_version,
+                    entry.characteristics,
+                    entry.size,
+                    entry.rva,
+                    entry.file_offset
+                )?;
+            }
+            return Ok(());
+        }
         "tls" if bytes.starts_with(b"MZ") => return print_pe_tls(out, &bytes),
         "tls" => return Err("tls requires a PE file".into()),
         "imports" if bytes.starts_with(b"MZ") => {
@@ -453,7 +507,9 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         }
         Input::Auto => Program::from_bytes(&bytes)?,
     };
-    if let Some((space, address, len)) = read {
+    if command == "analyze" {
+        ferrodora::analysis::analyze(&program, number(&args[1])?)?.write(out)?;
+    } else if let Some((space, address, len)) = read {
         for (row, chunk) in program
             .memory
             .read_in_space(space, address, len)?

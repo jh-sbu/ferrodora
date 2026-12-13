@@ -11,6 +11,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'width.elf': 'dd81617557d2de6ad33cddb9fe29d15b0f8df8253e6c6acaa7f561f9581f3452',
+    'flow.elf': '86177916d650d99b6c3fb2a732176bb4060b9ad415f8354a66f0b4181fda3aa5',
+    'metadata.pe': 'e33379df4791af25e76c1ef9ffc0bb3ea5442466f932fbe53065b94884ab8440',
     'tls.pe': 'e7f1f07c67ae5309bff4a83092c2dbd33f98089e67fc468ea2b6c3bcd33d75de',
     'avr.o': '4157a7d5e6c254432ee76f08b54bd66d3ccbc8902905ba06ed4745eb7c1d0a2e',
     'msp430.o': 'fd06f52647d137d6c414d5793edb2041d5473aace4d54c8587da6044cb8d9569',
@@ -22,7 +25,8 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-CASES = {'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
+ANALYSIS = ('flow', 'width')
+CASES = {**dict.fromkeys(ANALYSIS, ()), 'metadata': [], 'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
@@ -48,8 +52,10 @@ def main():
         env.update(XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'))
         for kind, addresses in CASES.items():
             fixture_name = kind + '.o' if kind in ('avr', 'msp430') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind
-            if kind in ('exports', 'imports', 'tls'):
+            if kind in ('exports', 'imports', 'tls', 'metadata'):
                 fixture_name = kind + '.pe'
+            if kind in ANALYSIS:
+                fixture_name = kind + '.elf'
             fixture = HERE / 'fixtures' / fixture_name
             imported = fixture
             if kind.startswith('fat'):
@@ -68,6 +74,9 @@ def main():
             output = tmp / (kind + '.facts')
             command = [headless, tmp, 'project-' + kind, '-import', imported, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'ExportFacts.java', kind, output, '-deleteProject']
+            if kind in ANALYSIS:
+                command = [headless, tmp, 'project-' + kind, '-import', imported, '-scriptPath', HERE,
+                           '-postScript', 'FlowFacts.java', output, '-deleteProject']
             if kind == 'raw':
                 command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
             if kind == 'avr':
@@ -77,6 +86,14 @@ def main():
                 raise RuntimeError('Ghidra did not export facts:\n' + log)
             ghidra = dict(line.split('=', 1) for line in output.read_text().splitlines())
             ferro = {}
+            if kind in ANALYSIS:
+                command = [args.ferrodora, 'analyze', fixture, '0x401000']
+                facts = run(command, stdout=subprocess.PIPE).stdout
+                if facts != run(command, stdout=subprocess.PIPE).stdout:
+                    raise ValueError('analysis changed between runs')
+                ferro = dict(line.split('=', 1) for line in facts.splitlines())
+                if len(ferro) != len(facts.splitlines()) or len(ghidra) != len(output.read_text().splitlines()):
+                    raise ValueError('duplicate analysis facts')
             for address, length in addresses:
                 opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
                 result = run([args.ferrodora, 'read', *opts, fixture, hex(address), str(length)], stdout=subprocess.PIPE).stdout
@@ -108,6 +125,13 @@ def main():
                         continue
                     result = run([args.ferrodora, 'read', fixture, start, '2'], stdout=subprocess.PIPE).stdout
                     ferro['content:' + name] = ''.join(result.split()[1:])
+            if kind == 'metadata':
+                for command in ('debug', 'relocations'):
+                    lines = run([args.ferrodora, command, fixture], stdout=subprocess.PIPE).stdout.splitlines()
+                    if len(lines) != 2:
+                        raise ValueError('expected two ' + command + ' records')
+                    for index, line in enumerate(lines):
+                        ferro['%s:%d' % (command, index)] = line
             if kind == 'tls':
                 lines = run([args.ferrodora, 'tls', fixture], stdout=subprocess.PIPE).stdout.splitlines()
                 for index, line in enumerate(lines):

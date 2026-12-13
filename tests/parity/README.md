@@ -1,6 +1,6 @@
-# Headless loader comparison corpus
+# Headless comparison corpus
 
-This is an opt-in integration comparison, separate from `cargo test`. It imports the same pinned fixtures into Ghidra without analysis and Ferrodora, then compares independently exported facts. A mismatch or failed import/export makes the runner exit nonzero; no Ferrodora output is treated as a Ghidra golden file.
+This is an opt-in integration comparison, separate from `cargo test`. It imports the same pinned fixtures into Ghidra and Ferrodora, then compares independently exported facts. A mismatch or failed import/export makes the runner exit nonzero; no Ferrodora output is treated as a Ghidra golden file.
 
 Requirements: Python 3, Java and a Ghidra installation with `support/analyzeHeadless`, and Rust/Cargo. Run from the repository root:
 
@@ -21,6 +21,9 @@ The repository's upstream source reference is Ghidra 12.3 DEV commit `89a3e1f6f0
 | `msp430.o` | MSP430 ELF relocatable `.text`, aligned `.text.second`, `.data`, and `.bss` address spaces, byte offsets and sizes; first two bytes of initialized sections |
 | `sample.raw` | Six mapped bytes at base `0x1000`, using Ghidra's raw binary loader and x86-64 language |
 | `sample.elf` | Bytes at `.text` and `.data` addresses; addresses of `_start` and `payload` global symbols |
+| `flow.elf` | x86-64 direct jump over unreachable padding, two basic blocks, constant return |
+| `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
+| `metadata.pe` | All eight fields of two PE debug records and the target RVAs and types of two HIGHLOW relocations |
 | `sample.pe` | Four bytes in an aligned PE32 `.text` section |
 | `tls.pe` | All six PE32 TLS directory fields and two callback virtual addresses in table order |
 | `imports.pe` | Bound module and forwarder names and timestamps; delay module name, timestamp, named and ordinal imports and IAT slot RVAs |
@@ -40,6 +43,34 @@ For the universal case the runner independently parses the big-endian fat32 tabl
 
 For `imports.pe`, Ghidra’s PE directory parsers independently read metadata from the original file, and the runner compares it with Ferrodora’s import commands. The bound directory resides in headers where its RVA equals its file offset, accommodating Ghidra’s raw-offset interpretation. The delay directory uses a section-backed RVA and compares lookup metadata, not runtime binding effects.
 
-Only the listed facts are compared. Other section and segment boundaries and permissions, zero-fill, relocation records and effects, other ET_REL architectures and placement, other PE directories and alignment edge cases, and other universal Mach-O formats are not yet covered. In particular, matching these few bytes and symbols does not establish general loader parity.
+Only the listed facts are compared. Other section and segment boundaries and permissions, zero-fill, other relocation records and relocation effects, other ET_REL architectures and placement, other PE directories and alignment edge cases, and other universal Mach-O formats are not yet covered. In particular, matching these few bytes and symbols does not establish general loader parity.
 
 For `tls.pe`, Ghidra reads the directory fields from the file and the null-terminated array of 32-bit callback addresses from imported memory. The comparison covers the preferred image base. PE32+ TLS is covered separately by Rust tests.
+
+## Analysis comparisons
+
+Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use
+the known entry 0x401000. The runner requires repeated Ferrodora analysis
+to be byte-identical. It compares facts by key, ignoring line order and
+rejecting duplicate keys. Function body ranges and basic block endpoints
+are inclusive. Jump references, block successors, instruction text and
+ordered p-code operations must match exactly. Operand offsets are hexadecimal
+and sizes are bytes. The LOAD space identifier is normalized to zero only
+after checking that Ghidra selected default RAM. For decompilation, compare
+the complete body inside the outer braces after trimming and collapsing
+whitespace. Function signatures, calling conventions and names are excluded.
+
+To rebuild the fixtures with GNU binutils, run these commands in `fixtures/`
+and review hashes before changing the pins.
+
+```sh
+as --64 -o /tmp/ferroflow.o flow.s
+ld --build-id=none -e answer -o flow.elf /tmp/ferroflow.o
+as --64 -o /tmp/ferrowidth.o width.s
+ld --build-id=none -e narrow -o width.elf /tmp/ferrowidth.o
+```
+
+`python3 tests/parity/inventory.py` enumerates every `Module.manifest` and
+language ID under the mirror, including build templates. It lists the scoped
+tests associated with each item. A listed comparison establishes only the
+specific facts described above.

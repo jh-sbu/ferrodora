@@ -9,6 +9,7 @@ cargo run -- read /path/to/program 0x401000 64
 cargo run -- symbols /path/to/elf
 cargo run -- symbols /path/to/library.dll
 cargo run -- tls /path/to/program.exe
+cargo run -- debug /path/to/program.exe
 cargo run -- imports /path/to/program.exe
 cargo run -- imports --delay /path/to/program.exe
 cargo run -- imports --bound /path/to/program.exe
@@ -67,7 +68,43 @@ It prints each callback in table order. All addresses are preferred virtual
 addresses. The callback table must be file-backed through its null terminator.
 An absent TLS directory produces no output.
 
+`debug` lists PE32 and PE32+ debug directory records in file order, including
+type, timestamp, version, characteristics, data size, RVA and raw file offset.
+The Rust API reads payloads separately with `PeDebugEntry::payload` so that a
+file-only payload can live beyond the mapped sections.
+
 Thin Mach-O maps segments and skips the page-zero guard.
+
+## Analyze and navigate a function
+
+```sh
+cargo run -- analyze tests/parity/fixtures/flow.elf 0x401000
+cargo run -- project tests/parity/fixtures/flow.elf 0x401000 flow.frd
+printf 'next\nnext\nshow\n' | cargo run -- open flow.frd at-return.frd
+cargo run -- open at-return.frd
+```
+
+`analyze` accepts a known function entry in an x86-64 ELF, PE or thin Mach-O.
+It reports reachable ranges, basic blocks, direct edges, instruction text and
+p-code. The native long-mode decoder handles one-byte NOP, near RET, short
+and near direct JMP, and immediate MOV to the first eight 32-bit or 64-bit
+registers (B8–BF with optional REX.W byte 48). A constant reaching RAX at
+RET produces a C return statement. Analysis stops on revisiting an instruction
+and rejects unsupported encodings, overlapping instructions, code outside
+executable blocks and functions exceeding 65,536 instructions. The Rust
+lifting API assumes x86-64 for explicitly imported raw bytes.
+
+`project` saves a self-contained image and entry. `open` recomputes the analysis
+and restores the cursor. Use `show` for the current instruction, `list` for the
+function, `next` to follow control flow, `go ADDRESS` for a reachable instruction,
+`home` to return to the entry and `quit` to exit. Piped scripts stop on errors.
+Rust callers can extend the commands through `Project::navigate`.
+Supply a new output path to `open` to save the cursor. Both commands refuse
+to overwrite files. The FRD2 format stores the entry, cursor and image length
+as little-endian u64 values after the magic, then the image. The reader also
+accepts FRD1 (entry and image) and starts at the entry.
+
+## Reference and comparisons
 
 The source baseline is Ghidra 12.3 DEV, commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7`, mirrored under `ref/ghidra/`.
@@ -78,7 +115,8 @@ bytes and metadata for raw, ELF, PE, and Mach-O fixtures. Its ELF objects
 exercise AVR code and data spaces and MSP430 placement. Its universal Mach-O
 fixture exercises x86-64 and ARM64 slices, and its pinned PE fixtures compare
 named export RVAs, bound and delay import metadata, TLS directory fields,
-and callback addresses.
+callback addresses, debug records and HIGHLOW relocations. Two additional
+x86-64 programs compare lifting, control flow and constant returns.
 Run `cargo build --offline && python3 tests/parity/run.py --headless /path/to/analyzeHeadless`.
 The local comparison uses Ghidra 12.1.2 DEV. The 12.3 DEV source baseline
 remains unverified by this corpus.
@@ -97,5 +135,9 @@ The headless import foundation is implemented. Loader parity is in progress.
 Remaining work includes other PE directory payloads, PE recovery behavior,
 more architecture-specific ELF object placement, and expanding the comparison
 corpus to additional metadata and formats.
-SLEIGH, disassembly, analysis, decompilation, persistence, and the desktop
-interface are open.
+The x86-64 subset, constant propagation, single-function snapshots and terminal
+navigation are initial implementations. A SLEIGH engine, broader language
+coverage, automatic function discovery, general decompilation, multi-program
+projects, desktop UI and plugin compatibility remain open. Run
+`python3 tests/parity/inventory.py` with the mirror present to list scoped
+comparisons and outstanding modules and language IDs.

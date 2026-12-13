@@ -1,0 +1,60 @@
+// Compare x86-64 instructions and data flow after automatic analysis.
+// @category Ferrodora
+import ghidra.app.script.GhidraScript;
+import ghidra.app.decompiler.DecompInterface;
+import ghidra.program.model.block.BasicBlockModel;
+import java.io.PrintWriter;
+
+public class FlowFacts extends GhidraScript {
+    private String operand(ghidra.program.model.pcode.Varnode v) {
+        if (v == null) return "-";
+        return String.format("%s:%x:%d", v.getAddress().getAddressSpace().getName(), v.getOffset(), v.getSize());
+    }
+
+    public void run() throws Exception {
+        try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
+            var function = getFunctionAt(toAddr(0x401000));
+            var body = function.getBody();
+            out.printf("entry=%x%n", function.getEntryPoint().getOffset());
+            for (var range : body)
+                out.printf("range:%x=%x%n", range.getMinAddress().getOffset(), range.getMaxAddress().getOffset());
+            for (var ins : currentProgram.getListing().getInstructions(body, true)) {
+                long pc = ins.getAddress().getOffset();
+                out.printf("ins:%x=%s%n", pc, ins);
+                int index = 0;
+                for (var op : ins.getPcode()) {
+                    out.printf("op:%x:%d=%s %s", pc, index++, operand(op.getOutput()), op.getMnemonic());
+                    for (int i = 0; i < op.getNumInputs(); i++) {
+                        var input = op.getInput(i);
+                        if (i == 0 && op.getOpcode() == ghidra.program.model.pcode.PcodeOp.LOAD) {
+                            if (input.getOffset() != currentProgram.getAddressFactory().getDefaultAddressSpace().getSpaceID())
+                                throw new Exception("Expected a load from default RAM");
+                            out.printf(" const:0:%d", input.getSize());
+                        } else out.print(" " + operand(input));
+                    }
+                    out.println();
+                }
+                for (var ref : ins.getReferencesFrom())
+                    if (ref.getReferenceType().isJump())
+                        out.printf("jump:%x=%x%n", pc, ref.getToAddress().getOffset());
+            }
+            var blocks = new BasicBlockModel(currentProgram).getCodeBlocksContaining(body, monitor);
+            while (blocks.hasNext()) {
+                var block = blocks.next();
+                long start = block.getMinAddress().getOffset();
+                out.printf("block:%x=%x%n", start, block.getMaxAddress().getOffset());
+                var edges = block.getDestinations(monitor);
+                while (edges.hasNext()) out.printf("edge:%x=%x%n", start, edges.next().getDestinationAddress().getOffset());
+            }
+            var decompiler = new DecompInterface();
+            try {
+                decompiler.openProgram(currentProgram);
+                String code = decompiler.decompileFunction(function, 30, monitor).getDecompiledFunction().getC();
+                String statement = code.substring(code.indexOf('{') + 1, code.lastIndexOf('}')).trim();
+                out.println("statement=" + statement.replaceAll("\\s+", " "));
+            } finally {
+                decompiler.dispose();
+            }
+        }
+    }
+}

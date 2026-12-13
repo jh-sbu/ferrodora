@@ -11,6 +11,8 @@ import ghidra.app.util.bin.format.pe.DelayImportDataDirectory;
 import ghidra.app.util.bin.format.pe.OptionalHeader;
 import ghidra.app.util.bin.format.pe.PortableExecutable;
 import ghidra.app.util.bin.format.pe.TLSDataDirectory;
+import ghidra.app.util.bin.format.pe.BaseRelocationDataDirectory;
+import ghidra.app.util.bin.format.pe.DebugDataDirectory;
 import java.util.List;
 
 public class ExportFacts extends GhidraScript {
@@ -45,6 +47,8 @@ public class ExportFacts extends GhidraScript {
                     if (symbols.size() != 1) throw new Exception("Expected one global symbol " + name);
                     out.printf("symbol:%s=%x%n", name, symbols.get(0).getAddress().getOffset() - currentProgram.getImageBase().getOffset());
                 }
+            } else if (args[0].equals("metadata")) {
+                peMetadata(out);
             } else if (args[0].equals("tls")) {
                 peTls(out);
             } else if (args[0].equals("imports")) {
@@ -62,6 +66,28 @@ public class ExportFacts extends GhidraScript {
                 out.printf("block=%x:%x:%s%n", block.getStart().getOffset(), block.getEnd().getOffset(), permissions);
             } else throw new Exception("Unknown fixture " + args[0]);
             if (out.checkError()) throw new Exception("Failed writing facts");
+        }
+    }
+    private void peMetadata(PrintWriter out) throws Exception {
+        try (var provider = new FileByteProvider(
+                new File(currentProgram.getExecutablePath()), null, AccessMode.READ)) {
+            var pe = new PortableExecutable(provider, PortableExecutable.SectionLayout.FILE);
+            var dirs = pe.getNTHeader().getOptionalHeader().getDataDirectories();
+            var debug = (DebugDataDirectory) dirs[OptionalHeader.IMAGE_DIRECTORY_ENTRY_DEBUG];
+            int index = 0;
+            for (var d : debug.getParser().getDebugDirectories()) {
+                out.printf("debug:%d=type=%d timestamp=0x%x version=%d.%d characteristics=0x%x size=%d rva=0x%x offset=0x%x%n",
+                    index++, d.getType(), d.getTimeDateStamp(), d.getMajorVersion(), d.getMinorVersion(),
+                    d.getCharacteristics(), d.getSizeOfData(), d.getAddressOfRawData(), d.getPointerToRawData());
+            }
+            var reloc = (BaseRelocationDataDirectory) dirs[OptionalHeader.IMAGE_DIRECTORY_ENTRY_BASERELOC];
+            index = 0;
+            for (var block : reloc.getBaseRelocations()) {
+                for (int i = 0; i < block.getCount(); i++) {
+                    out.printf("relocations:%d=0x%08x type=0x%x%n", index++,
+                        block.getVirtualAddress() + block.getOffset(i), block.getType(i));
+                }
+            }
         }
     }
     private void peTls(PrintWriter out) throws Exception {

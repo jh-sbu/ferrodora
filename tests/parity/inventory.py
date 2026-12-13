@@ -1,0 +1,38 @@
+"""Report scoped parity checks and uncovered modules/languages in the mirror."""
+import argparse
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2] / 'ref' / 'ghidra'
+# Only name comparisons actually exercised by run.py. Loading a binary for a
+# processor does not imply that its instructions have been lifted.
+CHECKS = {
+    'Ghidra/Features/Base': 'ExportFacts.java (loaders), FlowFacts.java (function analysis)',
+    'Ghidra/Framework/SoftwareModeling': 'ExportFacts.java (memory), FlowFacts.java (p-code)',
+    'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns)',
+    'Ghidra/Processors/x86': 'FlowFacts.java (long-mode subset)',
+}
+LIFTING = {'x86:LE:64:default': 'flow.elf, width.elf'}
+
+
+def inventory(root):
+    modules = {str(p.parent.relative_to(root)) for p in root.rglob('Module.manifest')}
+    languages = set()
+    for path in root.rglob('*.ldefs'):
+        if path.stat().st_size:  # Emulation has an empty mock.ldefs test resource.
+            for language in ET.parse(path).findall('language'):
+                languages.add(language.attrib['id'])
+    if not CHECKS.keys() <= modules or not LIFTING.keys() <= languages:
+        raise ValueError('Missing mirror or stale parity inventory')
+    return modules, languages
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mirror', type=Path, default=ROOT)
+    args = parser.parse_args()
+    modules, languages = inventory(args.mirror)
+    for kind, items, checks in [('module', modules, CHECKS), ('language', languages, LIFTING)]:
+        print(f'{len(checks)} of {len(items)} {kind}s have scoped comparisons')
+        for name in sorted(items):
+            print(name, checks.get(name, 'open'), sep='\t')
