@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 127 languages run by default. Use `--arch` to select one.
+as above. All 129 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -214,7 +214,9 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('8085', '8085', '8085'),
                               ('bpf', 'BPF', 'BPF_le'),
                               ('cp1600', 'CP1600', 'CP1600'),
-                              ('cr16c', 'CR16', 'CR16C')]:
+                              ('cr16c', 'CR16', 'CR16C'),
+                              ('data_le', 'DATA', 'data-le-64'),
+                              ('data_be', 'DATA', 'data-be-64')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -550,6 +552,17 @@ covered across 16-, 32-, and 48-bit little-endian instructions on its 32-bit
 arithmetic, shifts, bit operations, loads/stores, push/pop, branches, and
 jumps/calls. The live comparison sweeps all 65,536 initial 16-bit halfwords
 with seeded extension bytes, matching **65,581 inputs** against Ghidra 12.3 DEV.
+
+### DATA (data-only LE and BE)
+
+Both DATA languages in `data.ldefs` (`DATA:LE:64:default` from `data-le-64.sla`
+and `DATA:BE:64:default` from `data-be-64.sla`) are covered. Their sole
+constructor requires context `test=1`, which `data.pspec` never sets, so both
+Ghidra and Ferrodora reject every input.
+
+`data.hex` (10 sample inputs at base `0x401000`) and a live sweep of 4,096
+seeded inputs per byte order match **8,212 inputs** against Ghidra 12.3 DEV
+(4,106 each).
 
 ## Analysis comparisons
 

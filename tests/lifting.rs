@@ -1125,6 +1125,8 @@ fn live_ghidra_comparison() {
         "bpf" => Architecture::Bpf,
         "cp1600" => Architecture::Cp1600,
         "cr16c" => Architecture::Cr16C,
+        "data-le" => Architecture::DataLe,
+        "data-be" => Architecture::DataBe,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1391,6 +1393,23 @@ fn ghidra_cr16c_examples() {
         include_str!("parity/fixtures/cr16c.hex"),
         include_str!("parity/fixtures/cr16c.facts"),
     );
+}
+
+// DATA's only constructor requires context test=1, which data.pspec never
+// sets, so Ghidra rejects every input in both byte orders.
+#[test]
+fn ghidra_data_rejects_every_input() {
+    for arch in [Architecture::DataLe, Architecture::DataBe] {
+        let mut bytes = vec![];
+        for hex in include_str!("parity/fixtures/data.hex").split_whitespace() {
+            let mut slot = [0; 16];
+            for (i, b) in slot[..hex.len() / 2].iter_mut().enumerate() {
+                *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap();
+            }
+            bytes.extend(slot);
+        }
+        compare(arch, &bytes, include_str!("parity/fixtures/data.facts"));
+    }
 }
 
 #[test]

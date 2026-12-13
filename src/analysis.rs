@@ -199,6 +199,8 @@ pub enum Architecture {
     Bpf,
     Cp1600,
     Cr16C,
+    DataLe,
+    DataBe,
 }
 
 impl Architecture {
@@ -825,6 +827,8 @@ impl LiftContext {
                         | Architecture::Cip51
                         | Architecture::I8085
                         | Architecture::Bpf
+                        | Architecture::DataLe
+                        | Architecture::DataBe
                 ) =>
             {
                 1

@@ -180,6 +180,10 @@ CP1600_SLA = 'CP1600/data/languages/CP1600.sla'
 CP1600_SHA = '74a74f6bbedfd1bc9b02e37ef36ade68f31d118203568e77db5480b27a89cc1f'
 CR16C_SLA = 'CR16/data/languages/CR16C.sla'
 CR16C_SHA = '2d5729004661d36537815d1cb3e2b5de699dd97c6e6b1780395807fe4575c972'
+DATA_LE_SLA = 'DATA/data/languages/data-le-64.sla'
+DATA_LE_SHA = 'c43616598c68768ab4340d778b450304e4f8a3f04948061310d1de0de9b305d3'
+DATA_BE_SLA = 'DATA/data/languages/data-be-64.sla'
+DATA_BE_SHA = '328866e29f27b12d30bea4c7f46adb129e96e37d4e3b9a493d8102e45b174e79'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -308,6 +312,8 @@ LANGUAGES = {
     'bpf': ('BPF:LE:32:default', BPF_SLA, 'bpf', BPF_SHA),
     'cp1600': ('CP1600:BE:16:default', CP1600_SLA, 'cp1600', CP1600_SHA),
     'cr16c': ('CR16C:LE:16:default', CR16C_SLA, 'cr16c', CR16C_SHA),
+    'data-le': ('DATA:LE:64:default', DATA_LE_SLA, 'data', DATA_LE_SHA),
+    'data-be': ('DATA:BE:64:default', DATA_BE_SLA, 'data', DATA_BE_SHA),
 }
 
 
@@ -689,6 +695,15 @@ def batches(arch, root):
         yield 'words', '23577657a3701b8bb916914e113ad0a8a15e25ce7ed7c4925ab00d19462d1522', (
             i.to_bytes(2, 'little') + rng.randbytes(14) for i in range(65536))
         return
+    if arch in ('data-le', 'data-be'):
+        # The only constructor requires context test=1, which data.pspec never sets.
+        examples = (HERE / 'fixtures/data.hex').read_text().split()
+        yield 'examples', 'd51c98d77760e2af83618b5d6d06b0d4643a11043f06fddaf1e6e1ffd51fe2da', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(6464)
+        yield 'bytes', '31c58985d5cfd80cc3dd3319f08b30c0d082d83038fce58273b45cc8007882cf', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(4096))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -817,6 +832,8 @@ def compare(headless, arch):
         '68000': 'm68040',
         '68030': 'm68030',
         '68020': 'm68020',
+        'data-le': 'data_le',
+        'data-be': 'data_be',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
