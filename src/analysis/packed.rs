@@ -3,8 +3,8 @@
 //! `slaformat.cc` into Rust constants. The record layout follows `PackedFormat`
 //! in `marshal.hh`. Never parse bytes from an imported program here.
 use super::{
-    Architecture, CODEBYTE, CONSTANT, CSREG, DATA, EXEC_TABLE, EXTMEM, HWSTACK, INTMEM, MEM, PORT,
-    RAM, REGISTER, UNIQUE,
+    Architecture, BITS, CODEBYTE, CONSTANT, CSREG, DATA, EBITS, ESFR, EXEC_TABLE, EXTMEM, HWSTACK,
+    IFLASH, INTMEM, MEM, PORT, RAM, REGISTER, SFR, UNIQUE, XRAM,
 };
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -117,6 +117,11 @@ impl Architecture {
             Self::Coldfire => include_bytes!("coldfire.packed"),
             Self::Cpu32 => include_bytes!("cpu32.packed"),
             Self::I8048 => include_bytes!("8048.packed"),
+            Self::I8051 => include_bytes!("8051.packed"),
+            Self::I80251 => include_bytes!("80251.packed"),
+            Self::I80390 => include_bytes!("80390.packed"),
+            Self::Mx51 => include_bytes!("mx51.packed"),
+            Self::Cip51 => include_bytes!("cip51.packed"),
         }
     }
 
@@ -211,6 +216,11 @@ impl Architecture {
         static COLDFIRE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Coldfire));
         static CPU32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Cpu32));
         static I8048: LazyLock<Language> = LazyLock::new(|| parse(Architecture::I8048));
+        static I8051: LazyLock<Language> = LazyLock::new(|| parse(Architecture::I8051));
+        static I80251: LazyLock<Language> = LazyLock::new(|| parse(Architecture::I80251));
+        static I80390: LazyLock<Language> = LazyLock::new(|| parse(Architecture::I80390));
+        static MX51: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mx51));
+        static CIP51: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Cip51));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -305,6 +315,11 @@ impl Architecture {
             Self::Coldfire => &COLDFIRE,
             Self::Cpu32 => &CPU32,
             Self::I8048 => &I8048,
+            Self::I8051 => &I8051,
+            Self::I80251 => &I80251,
+            Self::I80390 => &I80390,
+            Self::Mx51 => &MX51,
+            Self::Cip51 => &CIP51,
         }
     }
 
@@ -532,7 +547,7 @@ struct Language {
     names: Vec<&'static str>,
     unique_base: u64,
     sla_spaces: Vec<SpaceInfo>,
-    local_spaces: [SpaceInfo; 13],
+    local_spaces: [SpaceInfo; 19],
     mapped_registers: HashMap<(u32, u64, u32), &'static str>,
 }
 
@@ -615,12 +630,15 @@ fn parse(arch: Architecture) -> Language {
         size: 0,
         wordsize: 1,
     };
-    let mut sla_spaces = vec![unknown; 12];
+    let mut sla_spaces = vec![unknown; 16];
     sla_spaces[0] = const_info;
-    let mut local_spaces = [unknown; 13];
+    let mut local_spaces = [unknown; 19];
     local_spaces[CONSTANT as usize] = const_info;
     for &s in spaces.slice(&arena) {
         let idx = s.get(INDEX) as usize;
+        if idx >= sla_spaces.len() {
+            sla_spaces.resize(idx + 1, unknown);
+        }
         let name = s.string(NAME);
         let size = s.get(SIZE) as u32;
         let wordsize = s.find(WORDSIZE).unwrap_or(1) as u32;
@@ -635,11 +653,17 @@ fn parse(arch: Architecture) -> Language {
                 "ExecTable" => EXEC_TABLE,
                 "mem" => MEM,
                 "codebyte" => CODEBYTE,
-                "ram" | "DATA" => DATA,
+                "ram" | "RAM" | "DATA" => DATA,
                 "HWSTACK" => HWSTACK,
                 "INTMEM" => INTMEM,
                 "EXTMEM" => EXTMEM,
                 "PORT" => PORT,
+                "SFR" => SFR,
+                "ESFR" => ESFR,
+                "BITS" => BITS,
+                "EBITS" => EBITS,
+                "IFLASH" => IFLASH,
+                "XRAM" => XRAM,
                 _ => u32::MAX,
             }
         };

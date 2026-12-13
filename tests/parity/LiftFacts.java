@@ -44,11 +44,17 @@ public class LiftFacts extends GhidraScript {
                                 case "csreg" -> 4;
                                 case "mem" -> 6;
                                 case "codebyte" -> 7;
-                                case "ram", "DATA" -> 8;
+                                case "ram", "RAM", "DATA" -> 8;
                                 case "HWSTACK" -> 9;
                                 case "INTMEM" -> 10;
                                 case "EXTMEM" -> 11;
                                 case "PORT" -> 12;
+                                case "SFR" -> 13;
+                                case "ESFR" -> 14;
+                                case "BITS" -> 15;
+                                case "EBITS" -> 16;
+                                case "IFLASH" -> 17;
+                                case "XRAM" -> 18;
                                 default -> throw new Exception("Unknown memory space " + space);
                             };
                             out.printf(" const:%x:%d", id, input.getSize());

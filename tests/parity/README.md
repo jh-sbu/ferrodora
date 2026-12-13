@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 118 languages run by default. Use `--arch` to select one.
+as above. All 123 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -205,7 +205,12 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('m68020', '68000', '68020'),
                               ('coldfire', '68000', 'coldfire'),
                               ('cpu32', '68000', 'CPU32'),
-                              ('8048', '8048', '8048')]:
+                              ('8048', '8048', '8048'),
+                              ('8051', '8051', '8051'),
+                              ('80251', '8051', '80251'),
+                              ('80390', '8051', '80390'),
+                              ('mx51', '8051', 'mx51'),
+                              ('cip51', '8051', 'cip-51')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -485,6 +490,20 @@ register banks, port I/O, internal/external memory transfers, and jumps/calls.
 The live comparison sweeps 3,840 inputs starting at `0x0400` (crossing the
 `0x0800` bank boundary and visiting every 1-byte opcode 15 times with seeded
 operands), matching **3,885 inputs** against Ghidra 12.3 DEV.
+
+### Intel 8051 (8051, 80251, 80390, MX51, CIP-51)
+
+All five 8051-family languages in `8051.ldefs` are covered across all five
+compiled SLA tables (`8051.sla` for `8051:BE:16:default`, `80251.sla` for
+`80251:BE:24:default`, `80390.sla` for `80390:BE:24:default`, `mx51.sla` for
+`8051:BE:24:mx51`, and `cip-51.sla` for `8051:BE:24:cip-51`), including `CODE`,
+`RAM`, `INTMEM`, `EXTMEM`, `SFR`, `ESFR`, `BITS`, `EBITS`, `IFLASH`, and `XRAM`
+spaces and `0xA5`-prefixed 80251/MX51 extensions.
+
+Each variant has 44 to 45 checked-in examples. The live comparison sweeps 3,840
+inputs for `8051`, `80390`, and `cip51`, and 7,680 inputs (base and `0xA5`
+prefix) for `80251` and `mx51`. Across all five languages, **27,102 inputs**
+matched Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

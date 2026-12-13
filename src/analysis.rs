@@ -25,6 +25,12 @@ pub const HWSTACK: u32 = 9;
 pub const INTMEM: u32 = 10;
 pub const EXTMEM: u32 = 11;
 pub const PORT: u32 = 12;
+pub const SFR: u32 = 13;
+pub const ESFR: u32 = 14;
+pub const BITS: u32 = 15;
+pub const EBITS: u32 = 16;
+pub const IFLASH: u32 = 17;
+pub const XRAM: u32 = 18;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -182,6 +188,11 @@ pub enum Architecture {
     Coldfire,
     Cpu32,
     I8048,
+    I8051,
+    I80251,
+    I80390,
+    Mx51,
+    Cip51,
 }
 
 impl Architecture {
@@ -470,7 +481,9 @@ impl Architecture {
             | Self::Pic17C7xx
             | Self::M6502
             | Self::M65C02
-            | Self::I8048 => 2,
+            | Self::I8048
+            | Self::I8051
+            | Self::Cip51 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -481,7 +494,10 @@ impl Architecture {
             | Self::DsPic30F
             | Self::DsPic33F
             | Self::DsPic33E
-            | Self::DsPic33C => 3,
+            | Self::DsPic33C
+            | Self::I80251
+            | Self::I80390
+            | Self::Mx51 => 3,
             Self::TiMsp430X
             | Self::Avr32
             | Self::M68000
@@ -789,7 +805,14 @@ impl LiftContext {
             a if a.is_x86()
                 || matches!(
                     a,
-                    Architecture::M6502 | Architecture::M65C02 | Architecture::I8048
+                    Architecture::M6502
+                        | Architecture::M65C02
+                        | Architecture::I8048
+                        | Architecture::I8051
+                        | Architecture::I80251
+                        | Architecture::I80390
+                        | Architecture::Mx51
+                        | Architecture::Cip51
                 ) =>
             {
                 1
@@ -822,7 +845,16 @@ impl LiftContext {
         let limit = match arch {
             a if a.is_m68k() => 24,
             a if a.is_x86() => 15,
-            a if a.is_mips() || a.is_msp430() || a.is_pic24() => 8,
+            a if a.is_mips()
+                || a.is_msp430()
+                || a.is_pic24()
+                || matches!(
+                    a,
+                    Architecture::I80251 | Architecture::I80390 | Architecture::Mx51
+                ) =>
+            {
+                8
+            }
             _ => 4,
         };
         let available =

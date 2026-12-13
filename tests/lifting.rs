@@ -11,7 +11,11 @@ const PIC12_16_BASE: u64 = 0x0400;
 fn default_base(arch: Architecture) -> u64 {
     match arch {
         Architecture::X86_16Real => REAL_BASE,
-        Architecture::TiMsp430 | Architecture::M6502 | Architecture::M65C02 => MSP430_BASE,
+        Architecture::TiMsp430
+        | Architecture::M6502
+        | Architecture::M65C02
+        | Architecture::I8051
+        | Architecture::Cip51 => MSP430_BASE,
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
@@ -1110,6 +1114,11 @@ fn live_ghidra_comparison() {
         "coldfire" => Architecture::Coldfire,
         "cpu32" => Architecture::Cpu32,
         "8048" => Architecture::I8048,
+        "8051" => Architecture::I8051,
+        "80251" => Architecture::I80251,
+        "80390" => Architecture::I80390,
+        "mx51" => Architecture::Mx51,
+        "cip51" => Architecture::Cip51,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1306,6 +1315,40 @@ fn ghidra_8048_examples() {
         include_str!("parity/fixtures/8048.hex"),
         include_str!("parity/fixtures/8048.facts"),
     );
+}
+
+#[test]
+fn ghidra_8051_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            I8051,
+            include_str!("parity/fixtures/8051.hex"),
+            include_str!("parity/fixtures/8051.facts"),
+        ),
+        (
+            I80251,
+            include_str!("parity/fixtures/80251.hex"),
+            include_str!("parity/fixtures/80251.facts"),
+        ),
+        (
+            I80390,
+            include_str!("parity/fixtures/80390.hex"),
+            include_str!("parity/fixtures/80390.facts"),
+        ),
+        (
+            Mx51,
+            include_str!("parity/fixtures/mx51.hex"),
+            include_str!("parity/fixtures/mx51.facts"),
+        ),
+        (
+            Cip51,
+            include_str!("parity/fixtures/cip51.hex"),
+            include_str!("parity/fixtures/cip51.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
 }
 
 #[test]
