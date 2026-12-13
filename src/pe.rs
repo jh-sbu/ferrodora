@@ -31,6 +31,7 @@ pub enum PeWidth {
 #[derive(Debug, Eq, PartialEq)]
 pub struct Pe {
     pub machine: u16,
+    pub relocations_stripped: bool,
     pub width: PeWidth,
     pub image_base: u64,
     pub entry_rva: u32,
@@ -761,6 +762,7 @@ impl Pe {
         }
         Ok(Self {
             machine,
+            relocations_stripped: r.u16(coff + 18)? & 1 != 0,
             width,
             image_base,
             entry_rva,

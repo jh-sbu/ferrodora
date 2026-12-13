@@ -11,6 +11,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'rebase64.pe': '1dd81fd08a6e2168eba4e143e58cdaf4d5e6fadee41bb6748631aa82e03d800b',
+    'partial.pe': 'db4c2b18c1d65a7c949ec1c73f84cd9422b7df08cbf05adaacd48e7baa04b978',
     'nested.pe': '74ecbb4dcde7d7f380c6958a596e2e9c9938560f402ede2ff19fd2f5f52edfbe',
     'clr.pe': '557c519d7f2c7cef61dd1c7672eefedf04f7a5d4a85987ac4dafa1304c5e1880',
     'sample.fat64': '6d85665d894ac05848ca407168e38ef21502ee7d41be6dd538282ee4a2eb1cda',
@@ -43,12 +45,15 @@ OBJECT_SPACES = {
     'avr': ('code', 'mem'),
     'msp430': ('RAM', None),
 }
-PE_CASES = ('nested', 'clr', 'short', 'oversized', 'certificates', 'config32', 'config64',
+PE_CASES = ('partial', 'rebase64', 'nested', 'clr', 'short', 'oversized', 'certificates', 'config32', 'config64',
             'exports', 'imports', 'tls', 'metadata', 'tables')
 CASES = {
     **dict.fromkeys(OBJECT_SPACES, ()),
     **dict.fromkeys(PE_CASES, ()),
     **dict.fromkeys(ANALYSIS, ()),
+    'rebase32': [(0x501010, 8)],
+    'rebase64': [(0x130001010, 16)],
+    'partial': [(0x401020, 4)],
     'short': [(0x401000, 8)],
     'oversized': [(0x401000, 8)],
     'raw': [(0x1000, 6)],
@@ -63,6 +68,8 @@ CASES = {
 
 
 def fixture_for(kind):
+    if kind == 'rebase32':
+        return 'metadata.pe'
     if kind in OBJECT_SPACES:
         return kind + '.o'
     if kind in PE_CASES:
@@ -155,6 +162,8 @@ def main():
                 ferro = parse_facts(facts.splitlines())
             for address, length in addresses:
                 opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
+                if kind.startswith('rebase'):
+                    opts = ['--pe-base', '0x500000' if kind == 'rebase32' else '0x130000000']
                 result = run([args.ferrodora, 'read', *opts, fixture, hex(address), str(length)], stdout=subprocess.PIPE).stdout
                 ferro['bytes:%x:%d' % (address, length)] = ''.join(result.split()[1:])
             if kind.startswith('fat'):

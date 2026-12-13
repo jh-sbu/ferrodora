@@ -99,7 +99,12 @@ fn dynamic_fixups_by_va_and_section_offset() {
     let mut b = NESTED.to_vec();
     let pe = Pe::parse(&b).unwrap();
     b[0x2b8..0x2bc].copy_from_slice(&0x401160u32.to_le_bytes());
-    for (slot, value) in b[0x360..].chunks_exact_mut(4).zip([1u32, 12, 7, 4, 42]) {
+    for (slot, value) in b[0x360..]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip([1u32, 12, 7, 4, 42])
+    {
         slot.copy_from_slice(&value.to_le_bytes());
     }
     let tables = pe.load_config_tables(&b).unwrap().unwrap();
@@ -109,7 +114,9 @@ fn dynamic_fixups_by_va_and_section_offset() {
     b[0x2c8..0x2cc].copy_from_slice(&0x160u32.to_le_bytes());
     b[0x2cc] = 1;
     for (slot, value) in b[0x360..]
-        .chunks_exact_mut(4)
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
         .zip([2u32, 24, 20, 4, 8, 1, 2, 43])
     {
         slot.copy_from_slice(&value.to_le_bytes());

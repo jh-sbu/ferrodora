@@ -11,8 +11,9 @@ use crate::elf_layout::{
 };
 use crate::macho::{MachError, MachO};
 use crate::macho_universal::{Universal, is_universal};
-use crate::pe::{Pe, PeError};
+use crate::pe::{DirectoryError, Pe, PeError, PeWidth};
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt;
 
 const PT_LOAD: u32 = 1;
@@ -83,6 +84,8 @@ pub struct Memory<'a> {
     blocks: Vec<MemoryBlock<'a>>,
     spaces: Vec<AddressSpace>,
     typed_blocks: Vec<TypedMemoryBlock<'a>>,
+    // Sparse patches also cover targets in zero-filled tails.
+    fixups: BTreeMap<u64, u8>,
 }
 
 impl Default for Memory<'_> {
@@ -91,6 +94,7 @@ impl Default for Memory<'_> {
             blocks: Vec::new(),
             spaces: vec![AddressSpace::new(0, 64, 1).unwrap()],
             typed_blocks: Vec::new(),
+            fixups: BTreeMap::new(),
         }
     }
 }
@@ -109,6 +113,7 @@ impl<'a> Memory<'a> {
             blocks: Vec::new(),
             spaces: vec![space],
             typed_blocks: Vec::new(),
+            fixups: BTreeMap::new(),
         })
     }
 
@@ -294,7 +299,65 @@ impl<'a> Memory<'a> {
                 MemoryError::UnmappedByte(space.id(), start + bytes.len() as u128)
             });
         }
+        if space.id() == 0 && !self.fixups.is_empty() {
+            for (&addr, &byte) in self.fixups.range(start as u64..=end as u64) {
+                bytes[(addr - start as u64) as usize] = byte;
+            }
+        }
         Ok(bytes)
+    }
+
+    fn apply_pe_relocations(
+        &mut self,
+        pe: &Pe,
+        bytes: &[u8],
+        base: u64,
+    ) -> Result<(), ImportError> {
+        let delta = base.wrapping_sub(pe.image_base);
+        let blocks = pe
+            .base_relocations(bytes)
+            .map_err(ImportError::PeRelocations)?
+            .ok_or(ImportError::Pe(PeError::Invalid(
+                "missing base relocations",
+            )))?;
+        for entry in blocks.into_iter().flat_map(|b| b.entries) {
+            let width = match entry.type_nibble {
+                0 => continue, // ABSOLUTE padding
+                1 | 2 | 4 => 2,
+                3 => 4,
+                10 if pe.width == PeWidth::Pe32Plus => 8,
+                _ => {
+                    return Err(ImportError::Pe(PeError::Invalid(
+                        "unsupported base relocation type",
+                    )));
+                }
+            };
+            let addr = base
+                .checked_add(u64::from(entry.target_rva))
+                .ok_or(ImportError::Pe(PeError::Invalid(
+                    "base relocation address overflow",
+                )))?;
+            let mut buf = [0; 8];
+            buf[..width]
+                .copy_from_slice(&self.read(addr, width).map_err(ImportError::FixupTarget)?);
+            let value = u64::from_le_bytes(buf);
+            // Truncate after adding the signed base difference modulo the field width.
+            let result = match entry.type_nibble {
+                1 => value.wrapping_add(delta >> 16),
+                4 => {
+                    let low = entry.highadj_adjustment.expect("parsed HIGHADJ companion");
+                    (value << 16)
+                        .wrapping_add_signed(i64::from(low))
+                        .wrapping_add(delta)
+                        .wrapping_add(0x8000)
+                        >> 16
+                }
+                _ => value.wrapping_add(delta),
+            };
+            self.fixups
+                .extend((0..width).map(|i| (addr + i as u64, result.to_le_bytes()[i])));
+        }
+        Ok(())
     }
 }
 
@@ -544,13 +607,24 @@ impl<'a> Program<'a> {
 
     /// Imports PE metadata and maps headers and sections at the preferred image base.
     pub fn from_pe(bytes: &'a [u8]) -> Result<Self, ImportError> {
+        Self::map_pe(bytes, None)
+    }
+
+    /// Map at a chosen base, applying PE base relocations in directory order.
+    /// The parsed PE and the header bytes retain the original preferred base.
+    pub fn from_pe_at(bytes: &'a [u8], base: u64) -> Result<Self, ImportError> {
+        Self::map_pe(bytes, Some(base))
+    }
+
+    fn map_pe(bytes: &'a [u8], requested: Option<u64>) -> Result<Self, ImportError> {
         let pe = Pe::parse_recovering(bytes).map_err(ImportError::Pe)?;
+        let base = requested.unwrap_or(pe.image_base);
         let reader = Reader::new(bytes, Endian::Little);
         let mut memory = Memory::default();
         let size = pe.effective_header_size();
         if size != 0 {
-            let range = AddressRange::from_start_len(pe.image_base, size)
-                .ok_or(ImportError::PeHeaderOverflow)?;
+            let range =
+                AddressRange::from_start_len(base, size).ok_or(ImportError::PeHeaderOverflow)?;
             memory.blocks.push(MemoryBlock {
                 name: "headers".into(),
                 range,
@@ -571,8 +645,7 @@ impl<'a> Program<'a> {
             if len == 0 {
                 continue;
             }
-            let range = pe
-                .image_base
+            let range = base
                 .checked_add(u64::from(layout.virtual_address))
                 .and_then(|start| AddressRange::from_start_len(start, len))
                 .ok_or(ImportError::MappingOverflow("PE section", index))?;
@@ -592,6 +665,24 @@ impl<'a> Program<'a> {
             });
         }
         memory.blocks.sort_by_key(|block| block.range.start());
+        if base != pe.image_base {
+            if pe.width == PeWidth::Pe32
+                && memory
+                    .blocks
+                    .iter()
+                    .any(|b| b.range.end() > u32::MAX as u64)
+            {
+                return Err(ImportError::Pe(PeError::Invalid(
+                    "rebased image exceeds PE32 address space",
+                )));
+            }
+            if pe.relocations_stripped {
+                return Err(ImportError::Pe(PeError::Invalid(
+                    "base relocations stripped",
+                )));
+            }
+            memory.apply_pe_relocations(&pe, bytes, base)?;
+        }
         Ok(Self {
             format: Format::Pe(pe),
             memory,
@@ -693,6 +784,8 @@ pub enum ImportError {
     Elf(ElfError),
     ElfLayout(LayoutError),
     Pe(PeError),
+    PeRelocations(DirectoryError),
+    FixupTarget(MemoryError),
     MachO(MachError),
     Read(crate::binary::ReadError),
     Segment { index: usize, reason: &'static str },
@@ -712,6 +805,8 @@ impl fmt::Display for ImportError {
             Self::Elf(err) => err.fmt(f),
             Self::ElfLayout(err) => err.fmt(f),
             Self::Pe(err) => err.fmt(f),
+            Self::PeRelocations(err) => write!(f, "PE base relocations: {err}"),
+            Self::FixupTarget(err) => write!(f, "relocation target: {err}"),
             Self::MachO(err) => write!(f, "invalid Mach-O: {err}"),
             Self::Read(err) => err.fmt(f),
             Self::Segment { index, reason } => write!(f, "PT_LOAD[{index}]: {reason}"),
@@ -751,6 +846,8 @@ impl std::error::Error for ImportError {
             Self::Elf(err) => Some(err),
             Self::ElfLayout(err) => Some(err),
             Self::Pe(err) => Some(err),
+            Self::PeRelocations(err) => Some(err),
+            Self::FixupTarget(err) => Some(err),
             Self::MachO(err) => Some(err),
             Self::Read(err) => Some(err),
             _ => None,

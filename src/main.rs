@@ -13,8 +13,8 @@ use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage
-  ferrodora info [--raw BASE | --reloc-base BASE | --slice INDEX] FILE
-  ferrodora read [--raw BASE | --reloc-base BASE | --slice INDEX] FILE ADDRESS LENGTH
+  ferrodora info [--raw BASE | --pe-base BASE | --reloc-base BASE | --slice INDEX] FILE
+  ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
   ferrodora analyze FILE ADDRESS
@@ -96,6 +96,11 @@ fn info(out: &mut impl Write, program: &Program<'_>) -> io::Result<()> {
                 pe.section_alignment,
                 pe.file_alignment
             )?;
+            if let Some(headers) = program.memory.blocks().first()
+                && headers.range.start() != pe.image_base
+            {
+                writeln!(out, "  load_base={:#x}", headers.range.start())?;
+            }
             for warning in &pe.warnings {
                 writeln!(out, "  warning: {warning}")?;
             }
@@ -402,6 +407,7 @@ fn print_pe_relocations(out: &mut impl Write, bytes: &[u8]) -> Result<(), Box<dy
 enum Input {
     Auto,
     Raw(u64),
+    PeBase(u64),
     Relocatable(u64),
     Slice(usize),
 }
@@ -444,6 +450,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (input, args) = match args {
         [flag, value, rest @ ..] if matches!(command, "info" | "read") => match flag.to_str() {
             Some("--raw") => (Input::Raw(number(value)?), rest),
+            Some("--pe-base") => (Input::PeBase(number(value)?), rest),
             Some("--reloc-base") => (Input::Relocatable(number(value)?), rest),
             Some("--slice") => {
                 let index =
@@ -621,6 +628,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     }
     let program = match input {
         Input::Raw(base) => Program::from_raw(&bytes, base)?,
+        Input::PeBase(base) => Program::from_pe_at(&bytes, base)?,
         Input::Relocatable(base) => Program::from_elf_at(&bytes, base)?,
         Input::Slice(index) => {
             let universal = Universal::parse(&bytes)?;

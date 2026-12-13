@@ -15,6 +15,8 @@ import ghidra.app.util.bin.format.pe.BaseRelocationDataDirectory;
 import ghidra.app.util.bin.format.pe.DebugDataDirectory;
 import ghidra.app.util.bin.format.pe.ResourceDataDirectory;
 import java.util.List;
+import ghidra.app.plugin.core.reloc.Pe32RelocationFixupHandler;
+import ghidra.app.plugin.core.reloc.Pe64RelocationFixupHandler;
 import ghidra.app.util.bin.format.pe.COMDescriptorDataDirectory;
 import ghidra.app.util.bin.format.pe.SecurityDataDirectory;
 import ghidra.app.util.bin.format.pe.LoadConfigDataDirectory;
@@ -119,6 +121,25 @@ public class ExportFacts extends GhidraScript {
                 }
             } else if (args[0].equals("tables")) {
                 peTables(out);
+            } else if (args[0].equals("partial")) {
+                bytes(out, 0x401020, 4);
+            } else if (args[0].startsWith("rebase")) {
+                boolean wide = args[0].equals("rebase64");
+                var handler = wide ? new Pe64RelocationFixupHandler() : new Pe32RelocationFixupHandler();
+                var oldBase = currentProgram.getImageBase();
+                var base = toAddr(wide ? 0x130000000L : 0x500000L);
+                currentProgram.setImageBase(base, true);
+                var entries = currentProgram.getRelocationTable().getRelocations();
+                int count = 0;
+                while (entries.hasNext()) {
+                    var entry = entries.next();
+                    if (entry.getType() != (wide ? 10 : 3) ||
+                        !handler.processRelocation(currentProgram, entry, oldBase, base))
+                        throw new Exception("Unexpected PE relocation");
+                    count++;
+                }
+                if (count != 2) throw new Exception("Expected two PE fixups");
+                bytes(out, base.getOffset() + 0x1010, wide ? 16 : 8);
             } else if (args[0].equals("metadata")) {
                 peMetadata(out);
             } else if (args[0].equals("tls")) {

@@ -223,3 +223,18 @@ struct.pack_into('<IBIB', nested, 0x330, 0x1000, 1, 0x1002, 2)
 struct.pack_into('<III', nested, 0x340, 0x1100, 0x1003, 0x1004)
 struct.pack_into('<II', nested, 0x350, 0x401003, 0)
 (P / 'nested.pe').write_bytes(nested)
+
+# A fourth section header would straddle the start of the first raw section.
+partial = bytearray((P / 'sample.pe').read_bytes())
+put(partial, 0x86, 'H', 4)
+put(partial, 0x180, 'I', 0x200)
+partial[0x200:0x204] = bytes(4)
+partial[0x220:0x224] = b'keep'
+(P / 'partial.pe').write_bytes(partial)
+
+rebased = bytearray((P / 'config64.pe').read_bytes())
+rebased[0x108:0x188] = bytes(128)
+struct.pack_into('<II', rebased, 0x130, 0x1040, 12)
+struct.pack_into('<QQ', rebased, 0x210, 0x140001000, 0x140001001)
+struct.pack_into('<IIHH', rebased, 0x240, 0x1000, 12, 0xa010, 0xa018)
+(P / 'rebase64.pe').write_bytes(rebased)
