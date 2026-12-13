@@ -47,6 +47,14 @@ pub(crate) fn avr_relocatable_sections<'a>(
     place_sections(elf, base, Placement::Avr(code_bits))
 }
 
+/// PIC30_ElfExtension maps code in words and halves padded RAM section sizes.
+pub(crate) fn pic30_relocatable_sections<'a>(
+    elf: &Elf<'a>,
+    base: u64,
+) -> Result<Vec<PlacedSection<'a>>, LayoutError> {
+    place_sections(elf, base, Placement::Pic30)
+}
+
 /// Place MSP430 sections in the language's byte-addressed default space.
 pub(crate) fn msp430_relocatable_sections<'a>(
     elf: &Elf<'a>,
@@ -63,6 +71,7 @@ pub(crate) fn msp430_relocatable_sections<'a>(
 enum Placement {
     Generic,
     Avr(u8),
+    Pic30,
     Msp430(u8),
 }
 
@@ -82,21 +91,25 @@ fn place_sections<'a>(
         Placement::Msp430(bits) => limit.min((1u64 << bits) - 1),
         _ => limit,
     };
-    let avr = match placement {
+    let pic30 = matches!(placement, Placement::Pic30);
+    let code_bits = match placement {
         Placement::Avr(bits) => Some(bits),
+        Placement::Pic30 => Some(24),
         _ => None,
     };
-    if base > limit || avr.is_some_and(|bits| base >= (1u64 << (bits + 1))) {
+    if base > limit || code_bits.is_some_and(|bits| base >= (1u64 << (bits + 1))) {
         return Err(LayoutError("base exceeds address width"));
     }
-    let mut next = [Some(base), Some(0x100)];
+    let mut next = [Some(base), Some(if pic30 { 0x1000 } else { 0x100 })];
     let mut result = Vec::new();
     for (index, section) in elf.sections.iter().enumerate() {
         if section.flags & 2 == 0 || section.size == 0 {
             continue;
         }
-        if avr.is_some() && section.address != 0 {
-            return Err(LayoutError("fixed AVR section addresses are unsupported"));
+        if code_bits.is_some() && section.address != 0 {
+            return Err(LayoutError(
+                "fixed split-space section addresses are unsupported",
+            ));
         }
         if section.flags & (0x400 | 0x800) != 0 {
             return Err(LayoutError(
@@ -110,21 +123,29 @@ fn place_sections<'a>(
         if !alignment.is_power_of_two() {
             return Err(LayoutError("invalid section alignment"));
         }
-        let space = usize::from(avr.is_some() && section.flags & 4 == 0);
-        if avr.is_some() && space == 0 {
+        let space = usize::from(code_bits.is_some() && section.flags & 4 == 0);
+        if code_bits.is_some() && space == 0 {
             alignment = alignment
                 .checked_mul(2)
                 .ok_or(LayoutError("invalid section alignment"))?;
         }
+        if pic30 && section.size % 2 != 0 {
+            return Err(LayoutError("incomplete PIC30 word or padded byte"));
+        }
+        let size = if pic30 && space == 1 {
+            section.size / 2
+        } else {
+            section.size
+        };
         let cursor = next[space].ok_or(LayoutError("section address overflow"))?;
         let padding = cursor.wrapping_neg() & (alignment - 1);
         let address = cursor
             .checked_add(padding)
             .ok_or(LayoutError("section address overflow"))?;
         let last = address
-            .checked_add(section.size - 1)
+            .checked_add(size - 1)
             .ok_or(LayoutError("section address overflow"))?;
-        let space_limit = match avr {
+        let space_limit = match code_bits {
             Some(bits) if space == 0 => (1u64 << (bits + 1)) - 1,
             Some(_) => 0xffff,
             None => limit,
@@ -150,7 +171,7 @@ fn place_sections<'a>(
         result.push(PlacedSection {
             index,
             address,
-            size: section.size,
+            size,
             file_offset: section.offset,
             data,
             flags: section.flags,

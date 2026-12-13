@@ -32,7 +32,7 @@ public class ExportFacts extends GhidraScript {
                     if (symbols.size() != 1) throw new Exception("Expected one global symbol " + name);
                     out.printf("symbol:%s=%x%n", name, symbols.get(0).getAddress().getOffset());
                 }
-            } else if (args[0].equals("avr") || args[0].equals("msp430")) {
+            } else if (args[0].equals("avr") || args[0].equals("msp430") || args[0].equals("pic30")) {
                 for (String name : new String[] {".text", ".text.second", ".data", ".bss"}) {
                     var block = currentProgram.getMemory().getBlock(name);
                     if (block == null) throw new Exception("Missing block " + name);

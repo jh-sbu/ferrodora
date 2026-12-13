@@ -7,11 +7,12 @@ use crate::binary::{Endian, Reader};
 use crate::elf::{Elf, ElfError};
 use crate::elf_layout::{
     ET_REL, LayoutError, avr_relocatable_sections, msp430_relocatable_sections,
-    relocatable_sections,
+    pic30_relocatable_sections, relocatable_sections,
 };
 use crate::macho::{MachError, MachO};
 use crate::macho_universal::{Universal, is_universal};
 use crate::pe::{Pe, PeError};
+use std::borrow::Cow;
 use std::fmt;
 
 const PT_LOAD: u32 = 1;
@@ -50,7 +51,7 @@ pub struct MemoryBlock<'a> {
     pub range: AddressRange,
     pub permissions: Permissions,
     pub file_offset: u64,
-    data: &'a [u8],
+    data: Cow<'a, [u8]>,
 }
 
 impl MemoryBlock<'_> {
@@ -67,7 +68,7 @@ pub struct TypedMemoryBlock<'a> {
     pub byte_len: u64,
     pub permissions: Permissions,
     pub file_offset: u64,
-    data: &'a [u8],
+    data: Cow<'a, [u8]>,
     byte_start: u128,
 }
 
@@ -145,6 +146,25 @@ impl<'a> Memory<'a> {
         permissions: Permissions,
         file_offset: u64,
     ) -> Result<(), MemoryError> {
+        self.map_data(
+            start,
+            byte_len,
+            Cow::Borrowed(data),
+            name.into(),
+            permissions,
+            file_offset,
+        )
+    }
+
+    fn map_data(
+        &mut self,
+        start: Address,
+        byte_len: u64,
+        data: Cow<'a, [u8]>,
+        name: String,
+        permissions: Permissions,
+        file_offset: u64,
+    ) -> Result<(), MemoryError> {
         let space = self
             .space(start.space_id())
             .ok_or(MemoryError::UnknownSpace(start.space_id()))?;
@@ -159,7 +179,7 @@ impl<'a> Memory<'a> {
             let range = AddressRange::from_start_len(byte_start as u64, byte_len)
                 .ok_or(MemoryError::AddressOverflow)?;
             self.blocks.push(MemoryBlock {
-                name: name.into(),
+                name,
                 range,
                 permissions,
                 file_offset,
@@ -168,7 +188,7 @@ impl<'a> Memory<'a> {
             self.blocks.sort_by_key(|block| block.range.start());
         } else {
             self.typed_blocks.push(TypedMemoryBlock {
-                name: name.into(),
+                name,
                 start,
                 byte_len,
                 permissions,
@@ -217,17 +237,25 @@ impl<'a> Memory<'a> {
         }
         let end = start + len as u128 - 1;
         let blocks: Box<dyn Iterator<Item = (u128, u128, &[u8])> + '_> = if space.id() == 0 {
-            Box::new(
-                self.blocks
-                    .iter()
-                    .map(|b| (b.range.start() as u128, b.range.end() as u128, b.data)),
-            )
+            Box::new(self.blocks.iter().map(|b| {
+                (
+                    b.range.start() as u128,
+                    b.range.end() as u128,
+                    b.data.as_ref(),
+                )
+            }))
         } else {
             Box::new(
                 self.typed_blocks
                     .iter()
                     .filter(move |b| b.start.space_id() == space.id())
-                    .map(|b| (b.byte_start, b.byte_start + b.byte_len as u128 - 1, b.data)),
+                    .map(|b| {
+                        (
+                            b.byte_start,
+                            b.byte_start + b.byte_len as u128 - 1,
+                            b.data.as_ref(),
+                        )
+                    }),
             )
         };
         let mut bytes = Vec::new();
@@ -405,7 +433,7 @@ impl<'a> Program<'a> {
                 range,
                 permissions: Permissions::from_flags(segment.flags, 4, 2, 1),
                 file_offset: segment.offset,
-                data,
+                data: data.into(),
             });
         }
         memory.blocks.sort_by_key(|block| block.range.start());
@@ -422,25 +450,28 @@ impl<'a> Program<'a> {
     }
 
     fn from_relocatable_elf(elf: Elf<'a>, base: u64) -> Result<Self, ImportError> {
-        let avr = elf.header.machine == 83
-            && elf.header.class == crate::elf::Class::Elf32
-            && elf.header.endian == Endian::Little;
+        let le32 =
+            elf.header.class == crate::elf::Class::Elf32 && elf.header.endian == Endian::Little;
+        let avr = le32 && elf.header.machine == 83;
+        let pic30 = le32 && elf.header.machine == 118;
         let msp430 = is_msp430(&elf);
         // The language opinion compares the entire ELF flags value to 0x2d.
         let msp_bits = if elf.header.flags == 45 { 32 } else { 16 };
-        let bits = match elf.header.flags & 0x7f {
-            6 | 107 => 24,
+        let bits = match (pic30, elf.header.flags & 0x7f) {
+            (true, _) | (false, 6 | 107) => 24,
             _ => 16,
         };
         let placed = if avr {
             avr_relocatable_sections(&elf, base, bits)
+        } else if pic30 {
+            pic30_relocatable_sections(&elf, base)
         } else if msp430 {
             msp430_relocatable_sections(&elf, base, msp_bits)
         } else {
             relocatable_sections(&elf, base)
         }
         .map_err(ImportError::ElfLayout)?;
-        let mut memory = if avr {
+        let mut memory = if avr || pic30 {
             let mut memory =
                 Memory::with_default_space(AddressSpace::new(0, bits, 2).unwrap()).unwrap();
             memory
@@ -458,17 +489,27 @@ impl<'a> Program<'a> {
                 Some(bytes) if !bytes.is_empty() => escaped_name(bytes),
                 _ => format!("section[{index}]"),
             };
-            if avr {
+            if avr || pic30 {
                 let id = if section.flags & 4 != 0 { 0 } else { 1 };
                 let space = memory.space(id).unwrap();
                 let address = space
                     .from_byte_offset(section.address)
                     .ok_or(ImportError::MappingOverflow("ELF section", index))?;
+                let data = if pic30 && id == 1 && !section.data.is_empty() {
+                    if section.data.iter().skip(1).step_by(2).any(|&pad| pad != 0) {
+                        return Err(ImportError::ElfLayout(LayoutError(
+                            "invalid PIC30 data padding",
+                        )));
+                    }
+                    Cow::Owned(section.data.iter().step_by(2).copied().collect())
+                } else {
+                    Cow::Borrowed(section.data)
+                };
                 memory
-                    .map(
+                    .map_data(
                         address,
                         section.size,
-                        section.data,
+                        data,
                         name,
                         Permissions {
                             read: true,
@@ -491,7 +532,7 @@ impl<'a> Program<'a> {
                     execute: section.flags & 4 != 0,
                 },
                 file_offset: section.file_offset,
-                data: section.data,
+                data: section.data.into(),
             });
         }
         memory.blocks.sort_by_key(|block| block.range.start());
@@ -519,7 +560,7 @@ impl<'a> Program<'a> {
                     execute: false,
                 },
                 file_offset: 0,
-                data: mapped_bytes(&reader, 0, size)?,
+                data: mapped_bytes(&reader, 0, size)?.into(),
             });
         }
         for (index, section) in pe.sections.iter().enumerate() {
@@ -547,7 +588,7 @@ impl<'a> Program<'a> {
                     0x2000_0000,
                 ),
                 file_offset,
-                data,
+                data: data.into(),
             });
         }
         memory.blocks.sort_by_key(|block| block.range.start());
@@ -581,7 +622,7 @@ impl<'a> Program<'a> {
                 range,
                 permissions: Permissions::from_flags(segment.init_protection, 1, 2, 4),
                 file_offset: segment.file_offset,
-                data,
+                data: data.into(),
             });
         }
         memory.blocks.sort_by_key(|block| block.range.start());
@@ -619,7 +660,7 @@ impl<'a> Program<'a> {
                     execute: false,
                 },
                 file_offset: 0,
-                data: bytes,
+                data: bytes.into(),
             });
         }
         Ok(Self {

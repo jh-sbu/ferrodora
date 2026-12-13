@@ -43,7 +43,10 @@ byte-addressed spaces of 16 and 32 bits respectively, matching Ghidra's
 language definitions. Use `--reloc-base` to change the starting address.
 AVR relocatable objects place code in the default space, using byte offsets,
 and place data in space 1. For example, `read object.o
-1:0x100 2` reads data. The map uses original file bytes and zero-filled
+1:0x100 2` reads data. dsPIC30F ELF32 objects use 24-bit word-addressed ROM and 16-bit
+RAM in space 1 at `0x1000`. Each RAM byte has one zero padding byte on disk.
+RAM section sizes are halved on import, including BSS. Both split-space loaders
+require zero section addresses. Other mappings use original bytes and zero-filled
 sections. Symbols and relocations retain their file values. The relocatable
 map rejects allocated TLS and compressed sections.
 

@@ -11,6 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'pic30.o': '5be70f91be3a4bffa52edeb7739d962d0b63d589933b38d2ec5e25f428a8c534',
     'oversized.pe': '04d08eb936c4aaa5c889bce6cc5a905c3a70db676b5a1e95307196d734d57c43',
     'short.pe': 'dd3ba460b9236f8b6de922b6c1fa320910035b84a11f4e3319f56dac4c2a4e6f',
     'certificates.pe': 'e93d0c9faf9e43f6dfdf1a5d8603da8ef2ebc2f01218bc380438388d9863b460',
@@ -32,7 +33,7 @@ HASHES = {
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
 ANALYSIS = ('flow', 'width')
-CASES = {'short': [(0x401000, 8)], 'oversized': [(0x401000, 8)], 'certificates': [], 'config32': [], 'config64': [], 'tables': [], **dict.fromkeys(ANALYSIS, ()), 'metadata': [], 'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
+CASES = {'pic30': [], 'short': [(0x401000, 8)], 'oversized': [(0x401000, 8)], 'certificates': [], 'config32': [], 'config64': [], 'tables': [], **dict.fromkeys(ANALYSIS, ()), 'metadata': [], 'tls': [], 'raw': [(0x1000, 6)], 'elf': [(0x400000, 2), (0x401000, 4)], 'pe': [(0x401000, 4)], 'macho': [(0x2000, 4)], 'avr': [], 'fat0': [(0x2000, 4)], 'fat1': [(0x3000, 4)], 'msp430': [], 'exports': [], 'imports': []}
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
@@ -60,7 +61,7 @@ def main():
         for kind, addresses in CASES.items():
             if args.case and kind not in args.case:
                 continue
-            fixture_name = kind + '.o' if kind in ('avr', 'msp430') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind
+            fixture_name = kind + '.o' if kind in ('avr', 'msp430', 'pic30') else 'sample.fat' if kind.startswith('fat') else 'sample.' + kind
             if kind in ('short', 'oversized', 'certificates', 'config32', 'config64', 'exports', 'imports', 'tls', 'metadata', 'tables'):
                 fixture_name = kind + '.pe'
             if kind in ANALYSIS:
@@ -88,6 +89,8 @@ def main():
                            '-postScript', 'FlowFacts.java', output, '-deleteProject']
             if kind == 'raw':
                 command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
+            if kind == 'pic30':
+                command.extend(['-processor', 'dsPIC30F:LE:24:default', '-loader-imagebase', '8000', '-loader-dataImageBase', '1000'])
             if kind == 'avr':
                 command.extend(['-processor', 'avr8:LE:16:default', '-loader-imagebase', '8000', '-loader-dataImageBase', '100'])
             log = run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
@@ -115,19 +118,20 @@ def main():
                     raise ValueError('expected one mapped __TEXT block')
                 start, end, permissions = matches[0]
                 ferro['block'] = '%x:%x:%s' % (int(start, 16), int(end, 16), permissions)
-            if kind in ('avr', 'msp430'):
+            if kind in ('avr', 'msp430', 'pic30'):
                 info = run([args.ferrodora, 'info', fixture], stdout=subprocess.PIPE).stdout
                 import re
-                for name, space in (('.text', 'code'), ('.text.second', 'code'), ('.data', 'mem'), ('.bss', 'mem')):
+                code, data = {'avr': ('code', 'mem'), 'pic30': ('rom', 'ram'), 'msp430': ('RAM', None)}[kind]
+                for name in ('.text', '.text.second', '.data', '.bss'):
                     matches = [line for line in info.splitlines() if re.search(r'\s' + re.escape(name) + r'\s', line) and 'offset=' in line and '–' in line]
                     if len(matches) != 1:
                         raise ValueError('expected one mapped block ' + name)
                     start, end = matches[0].strip().split()[0].split('–')
                     parts = start.split(':')
                     if len(parts) == 1:
-                        actual_space, address = ('code' if kind == 'avr' else 'RAM'), int(parts[0], 16)
+                        actual_space, address = code, int(parts[0], 16)
                     else:
-                        actual_space, address = ('mem' if parts[0] == '1' else 'space:' + parts[0]), int(parts[1], 16)
+                        actual_space, address = (data if parts[0] == '1' else 'space:' + parts[0]), int(parts[1], 16)
                     ferro['block:' + name] = '%s:%x' % (actual_space, address)
                     ferro['size:' + name] = '%x' % (int(end, 16) - address + 1)
                     if name == '.bss':

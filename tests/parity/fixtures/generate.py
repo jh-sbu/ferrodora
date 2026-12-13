@@ -1,4 +1,4 @@
-"""Generate the small PE and Mach-O fixtures (Python 3, no dependencies)."""
+"""Generate the small PE, ELF and Mach-O fixtures (Python 3, no dependencies)."""
 from pathlib import Path
 import struct
 P = Path(__file__).resolve().parent
@@ -171,3 +171,21 @@ put(oversized, s + 8, 'I', 8)
 put(oversized, s + 16, 'I', 0xffffffff)
 oversized[0x204:0x208] = b'tail'
 (P / 'oversized.pe').write_bytes(oversized)
+
+# ELF32 EM_DSPIC30F. Each RAM byte is followed by a zero in the file.
+pic = bytearray(0x80 + 6 * 40)
+pic[:7] = b'\x7fELF\x01\x01\x01'
+struct.pack_into('<HHIIIIIHHHHHH', pic, 16, 1, 118, 1, 0, 0, 0x80, 1,
+                 52, 0, 0, 40, 6, 5)
+pic[0x34:0x42] = bytes.fromhex('11223300 44556600 770088009900')
+names = b'\0.text\0.text.second\0.data\0.bss\0.shstrtab\0'
+pic[0x48:0x48 + len(names)] = names
+for index, (name, kind, flags, offset, size, alignment) in enumerate([
+        (b'.text', 1, 6, 0x34, 4, 2),
+        (b'.text.second', 1, 6, 0x38, 4, 4),
+        (b'.data', 1, 3, 0x3c, 6, 1),
+        (b'.bss', 8, 3, 0x42, 6, 4),
+        (b'.shstrtab', 3, 0, 0x48, len(names), 1)], 1):
+    struct.pack_into('<10I', pic, 0x80 + index * 40, names.index(name), kind,
+                     flags, 0, offset, size, 0, 0, alignment, 0)
+(P / 'pic30.o').write_bytes(pic)
