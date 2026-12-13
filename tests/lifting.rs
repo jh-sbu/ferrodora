@@ -16,7 +16,8 @@ fn default_base(arch: Architecture) -> u64 {
         | Architecture::M65C02
         | Architecture::I8051
         | Architecture::Cip51
-        | Architecture::I8085 => MSP430_BASE,
+        | Architecture::I8085
+        | Architecture::Hc12 => MSP430_BASE,
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
@@ -1152,6 +1153,10 @@ fn live_ghidra_comparison() {
         "hc08-mc68hc908qy4" => Architecture::Hc08Mc68Hc908Qy4,
         "hcs08" => Architecture::Hcs08,
         "hcs08-mc9s08gb60" => Architecture::Hcs08Mc9S08Gb60,
+        "hc12" => Architecture::Hc12,
+        "hcs12" => Architecture::Hcs12,
+        "hcs12x" => Architecture::Hcs12X,
+        "hcs12-legacy" => Architecture::Hcs12Legacy,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1544,6 +1549,35 @@ fn ghidra_hcs08_examples() {
             Hcs08Mc9S08Gb60,
             include_str!("parity/fixtures/hcs08.hex"),
             include_str!("parity/fixtures/hcs08.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_hcs12_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Hc12,
+            include_str!("parity/fixtures/hc12.hex"),
+            include_str!("parity/fixtures/hc12.facts"),
+        ),
+        (
+            Hcs12,
+            include_str!("parity/fixtures/hcs12.hex"),
+            include_str!("parity/fixtures/hcs12.facts"),
+        ),
+        (
+            Hcs12X,
+            include_str!("parity/fixtures/hcs12x.hex"),
+            include_str!("parity/fixtures/hcs12x.facts"),
+        ),
+        (
+            Hcs12Legacy,
+            include_str!("parity/fixtures/hcs12x.hex"),
+            include_str!("parity/fixtures/hcs12x.facts"),
         ),
     ] {
         examples(arch, hex, facts);

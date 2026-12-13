@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 148 languages run by default. Use `--arch` to select one.
+as above. All 152 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -227,7 +227,10 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('dalvik_dex_android12', 'Dalvik', 'Dalvik_DEX_Android12'),
                               ('hc05', 'HCS08', 'HC05'),
                               ('hc08', 'HCS08', 'HC08'),
-                              ('hcs08', 'HCS08', 'HCS08')]:
+                              ('hcs08', 'HCS08', 'HCS08'),
+                              ('hc12', 'HCS12', 'HC12'),
+                              ('hcs12', 'HCS12', 'HCS12'),
+                              ('hcs12x', 'HCS12', 'HCS12X')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -604,6 +607,20 @@ stack operations, `0x9e` SP-indexed prebyte forms (`HC08`/`HCS08`), and `BGND`
 (`HCS08`). The live comparison sweeps 2,560 1-byte opcodes per variant plus
 2,560 `0x9e`-prefixed opcodes for each `HC08` and `HCS08` variant, matching
 **25,870 inputs** against Ghidra 12.3 DEV.
+
+### Freescale HCS12 (HC-12, HCS-12, HCS-12X)
+
+All four HCS12-family languages in `HCS12.ldefs` (`HC-12:BE:16:default`,
+`HCS-12:BE:24:default`, `HCS-12X:BE:24:default`, and deprecated
+`HCS12:BE:24:default`) are covered across all three compiled SLA tables
+(`HC12.sla`, `HCS12.sla`, and `HCS12X.sla`).
+
+`hc12.hex` (at 16-bit base `0x1000`), `hcs12.hex`, and `hcs12x.hex` (at 24-bit
+base `0x401000`, 45 distinct mnemonics each) cover direct/extended/indexed
+addressing, `0x18`-prefixed page-2 instructions, branches, stack operations,
+and paged `segment` address calculations. The live comparison sweeps 2,560
+1-byte opcodes and 2,560 `0x18`-prefixed opcodes per variant, matching
+**20,660 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

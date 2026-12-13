@@ -209,6 +209,12 @@ HC08_SLA = 'HCS08/data/languages/HC08.sla'
 HC08_SHA = 'ec258b9cde089a91f341b4d62fa2d44b59b42bb660113e8a77e751c5ef9dbcfd'
 HCS08_SLA = 'HCS08/data/languages/HCS08.sla'
 HCS08_SHA = 'cd49d7de045b8179253443292c39b0ffbff1e3740d767e25dd50edbddfcaabc1'
+HC12_SLA = 'HCS12/data/languages/HC12.sla'
+HC12_SHA = '757dd04434a0b03e46f74df12acbbd4536ef9f0ca957200a448b8fc06dbaba44'
+HCS12_SLA = 'HCS12/data/languages/HCS12.sla'
+HCS12_SHA = '52846f0a01c53dd113c2e4f2f4f30f0a8258de01c88bbddf137e80001ea60a3c'
+HCS12X_SLA = 'HCS12/data/languages/HCS12X.sla'
+HCS12X_SHA = '980ece386543d2023884caa554f44cd29ec9e7deb46f3550f36a41d0ece6f80d'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -358,6 +364,10 @@ LANGUAGES = {
     'hc08-mc68hc908qy4': ('HC08:BE:16:MC68HC908QY4', HC08_SLA, 'hc08', HC08_SHA),
     'hcs08': ('HCS08:BE:16:default', HCS08_SLA, 'hcs08', HCS08_SHA),
     'hcs08-mc9s08gb60': ('HCS08:BE:16:MC9S08GB60', HCS08_SLA, 'hcs08', HCS08_SHA),
+    'hc12': ('HC-12:BE:16:default', HC12_SLA, 'hc12', HC12_SHA),
+    'hcs12': ('HCS-12:BE:24:default', HCS12_SLA, 'hcs12', HCS12_SHA),
+    'hcs12x': ('HCS-12X:BE:24:default', HCS12X_SLA, 'hcs12x', HCS12X_SHA),
+    'hcs12-legacy': ('HCS12:BE:24:default', HCS12X_SLA, 'hcs12x', HCS12X_SHA),
 }
 
 
@@ -783,6 +793,22 @@ def batches(arch, root):
             yield 'prefix9e', '7c26e68b0f609686d5aa3e3b0f04487e6c3e4c460c9c63f1e5bb7a64fa65a0eb', (
                 bytes([0x9e, i & 0xff]) + rng.randbytes(14) for i in range(2560))
         return
+    if arch.startswith(('hc12', 'hcs12')):
+        fixture = LANGUAGES[arch][2]
+        examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+        digest = {
+            'hc12': '6ca6e6e75ded7be6e3213bf0da20835e556fa0466ef95a3ed15acf6051d9c382',
+            'hcs12': 'bbc12a205e955ccf38c1a1f36a8f6d77e443aabd789427878bd3aba3dc2f56ee',
+            'hcs12x': 'bbc12a205e955ccf38c1a1f36a8f6d77e443aabd789427878bd3aba3dc2f56ee',
+        }[fixture]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(6812)
+        yield 'opcodes', '510c20b3d0f3097fac91aca58bd0f91cbf09b0c3732d4b6a8ea3b5fd994fddff', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(2560))
+        rng = random.Random(6818)
+        yield 'prefix18', 'ea578c4a79aa1a690aadb361ec8eb995006026a19635400e4bea32236720a147', (
+            bytes([0x18, i & 0xff]) + rng.randbytes(14) for i in range(2560))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -929,6 +955,7 @@ def compare(headless, arch):
         'hc05-m68hc05tb': 'hc05',
         'hc08-mc68hc908qy4': 'hc08',
         'hcs08-mc9s08gb60': 'hcs08',
+        'hcs12-legacy': 'hcs12x',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
@@ -975,6 +1002,7 @@ def compare(headless, arch):
                 '8051': '0x1000',
                 'cip51': '0x1000',
                 '8085': '0x1000',
+                'hc12': '0x1000',
                 'avr8': '0x1000',
                 'avr8-extended': '0x1000',
                 'avr8-atmega256': '0x1000',
@@ -1008,6 +1036,7 @@ def compare(headless, arch):
                 '8051': '0x1000',
                 'cip51': '0x1000',
                 '8085': '0x1000',
+                'hc12': '0x1000',
                 'avr8': '0x2000',
                 'avr8-extended': '0x2000',
                 'avr8-atmega256': '0x2000',

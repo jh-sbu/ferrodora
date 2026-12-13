@@ -940,6 +940,18 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                     Input::Raw(number(value)?, Architecture::Hcs08Mc9S08Gb60),
                     rest,
                 ),
+                Some("--raw-hc12") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Hc12), rest)
+                }
+                Some("--raw-hcs12") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Hcs12), rest)
+                }
+                Some("--raw-hcs12x") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Hcs12X), rest)
+                }
+                Some("--raw-hcs12-legacy") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Hcs12Legacy), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

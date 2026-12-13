@@ -145,6 +145,9 @@ impl Architecture {
             Self::Hc05 | Self::Hc05M68Hc05Tb => include_bytes!("hc05.packed"),
             Self::Hc08 | Self::Hc08Mc68Hc908Qy4 => include_bytes!("hc08.packed"),
             Self::Hcs08 | Self::Hcs08Mc9S08Gb60 => include_bytes!("hcs08.packed"),
+            Self::Hc12 => include_bytes!("hc12.packed"),
+            Self::Hcs12 => include_bytes!("hcs12.packed"),
+            Self::Hcs12X | Self::Hcs12Legacy => include_bytes!("hcs12x.packed"),
         }
     }
 
@@ -268,6 +271,9 @@ impl Architecture {
         static HC05: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hc05));
         static HC08: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hc08));
         static HCS08: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hcs08));
+        static HC12: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hc12));
+        static HCS12: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hcs12));
+        static HCS12X: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hcs12X));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -386,6 +392,9 @@ impl Architecture {
             Self::Hc05 | Self::Hc05M68Hc05Tb => &HC05,
             Self::Hc08 | Self::Hc08Mc68Hc908Qy4 => &HC08,
             Self::Hcs08 | Self::Hcs08Mc9S08Gb60 => &HCS08,
+            Self::Hc12 => &HC12,
+            Self::Hcs12 => &HCS12,
+            Self::Hcs12X | Self::Hcs12Legacy => &HCS12X,
         }
     }
 

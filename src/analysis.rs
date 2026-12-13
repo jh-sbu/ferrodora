@@ -220,6 +220,10 @@ pub enum Architecture {
     Hc08Mc68Hc908Qy4,
     Hcs08,
     Hcs08Mc9S08Gb60,
+    Hc12,
+    Hcs12,
+    Hcs12X,
+    Hcs12Legacy,
 }
 
 impl Architecture {
@@ -528,6 +532,13 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_hcs12(self) -> bool {
+        matches!(
+            self,
+            Self::Hc12 | Self::Hcs12 | Self::Hcs12X | Self::Hcs12Legacy
+        )
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
             Self::TiMsp430
@@ -549,7 +560,8 @@ impl Architecture {
             | Self::Hc08
             | Self::Hc08Mc68Hc908Qy4
             | Self::Hcs08
-            | Self::Hcs08Mc9S08Gb60 => 2,
+            | Self::Hcs08Mc9S08Gb60
+            | Self::Hc12 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -563,7 +575,10 @@ impl Architecture {
             | Self::DsPic33C
             | Self::I80251
             | Self::I80390
-            | Self::Mx51 => 3,
+            | Self::Mx51
+            | Self::Hcs12
+            | Self::Hcs12X
+            | Self::Hcs12Legacy => 3,
             Self::TiMsp430X
             | Self::Avr32
             | Self::M68000
@@ -873,6 +888,7 @@ impl LiftContext {
             a if a.is_x86()
                 || a.is_dalvik()
                 || a.is_hcs08()
+                || a.is_hcs12()
                 || matches!(
                     a,
                     Architecture::M6502
@@ -920,6 +936,7 @@ impl LiftContext {
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
             a if a.is_m68k() || a.is_dalvik() => 24,
+            a if a.is_hcs12() => 16,
             a if a.is_x86() => 15,
             a if a.is_mips()
                 || a.is_msp430()
