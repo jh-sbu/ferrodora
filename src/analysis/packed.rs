@@ -94,6 +94,18 @@ impl Architecture {
             Self::Avr8 => include_bytes!("avr8.packed"),
             Self::Avr8Extended | Self::Avr8Atmega256 => include_bytes!("avr8eind.packed"),
             Self::Avr8Xmega => include_bytes!("avr8xmega.packed"),
+            Self::Pic12C5xx => include_bytes!("pic12c5xx.packed"),
+            Self::Pic16 => include_bytes!("pic16.packed"),
+            Self::Pic16C5x => include_bytes!("pic16c5x.packed"),
+            Self::Pic16F => include_bytes!("pic16f.packed"),
+            Self::Pic17C7xx => include_bytes!("pic17c7xx.packed"),
+            Self::Pic18 => include_bytes!("pic18.packed"),
+            Self::Pic24E => include_bytes!("pic24e.packed"),
+            Self::Pic24F | Self::Pic24H => include_bytes!("pic24f.packed"),
+            Self::DsPic30F => include_bytes!("dspic30f.packed"),
+            Self::DsPic33F => include_bytes!("dspic33f.packed"),
+            Self::DsPic33E => include_bytes!("dspic33e.packed"),
+            Self::DsPic33C => include_bytes!("dspic33c.packed"),
         }
     }
 
@@ -168,6 +180,18 @@ impl Architecture {
         static AVR8: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Avr8));
         static AVR8EIND: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Avr8Extended));
         static AVR8XMEGA: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Avr8Xmega));
+        static PIC12C5XX: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Pic12C5xx));
+        static PIC16: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Pic16));
+        static PIC16C5X: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Pic16C5x));
+        static PIC16F: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Pic16F));
+        static PIC17C7XX: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Pic17C7xx));
+        static PIC18: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Pic18));
+        static PIC24E: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Pic24E));
+        static PIC24F: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Pic24F));
+        static DSPIC30F: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DsPic30F));
+        static DSPIC33F: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DsPic33F));
+        static DSPIC33E: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DsPic33E));
+        static DSPIC33C: LazyLock<Language> = LazyLock::new(|| parse(Architecture::DsPic33C));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -242,6 +266,18 @@ impl Architecture {
             Self::Avr8 => &AVR8,
             Self::Avr8Extended | Self::Avr8Atmega256 => &AVR8EIND,
             Self::Avr8Xmega => &AVR8XMEGA,
+            Self::Pic12C5xx => &PIC12C5XX,
+            Self::Pic16 => &PIC16,
+            Self::Pic16C5x => &PIC16C5X,
+            Self::Pic16F => &PIC16F,
+            Self::Pic17C7xx => &PIC17C7XX,
+            Self::Pic18 => &PIC18,
+            Self::Pic24E => &PIC24E,
+            Self::Pic24F | Self::Pic24H => &PIC24F,
+            Self::DsPic30F => &DSPIC30F,
+            Self::DsPic33F => &DSPIC33F,
+            Self::DsPic33E => &DSPIC33E,
+            Self::DsPic33C => &DSPIC33C,
         }
     }
 
@@ -591,15 +627,27 @@ fn parse(arch: Architecture) -> Language {
             local_spaces[local_id as usize] = info;
         }
     }
-    let mut mapped_registers = HashMap::new();
+    let big_endian = root.get(BIG_ENDIAN) != 0;
+    let mut regs = Vec::new();
     for (i, &sym) in symbols.iter().enumerate() {
         if sym.kind == VARNODE {
             let space = sla_spaces[sym.get(SPACE) as usize].local_id;
             if space != REGISTER && space != UNIQUE && space != CONSTANT && space != u32::MAX {
-                mapped_registers
-                    .entry((space, sym.get(OFF), sym.get(SIZE) as u32))
-                    .or_insert(names[i]);
+                regs.push((space, sym.get(OFF), sym.get(SIZE) as u32, names[i]));
             }
+        }
+    }
+    regs.sort_by(|a, b| b.2.cmp(&a.2));
+    let mut mapped_registers = HashMap::new();
+    for (space, offset, size, name) in regs {
+        mapped_registers.entry((space, offset, 0)).or_insert(name);
+        for i in 1..=size {
+            let addr = if big_endian {
+                offset + u64::from(size - i)
+            } else {
+                offset
+            };
+            mapped_registers.insert((space, addr, i), name);
         }
     }
     Language {

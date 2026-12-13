@@ -120,6 +120,32 @@ AVR8EIND_SLA = 'Atmel/data/languages/avr8eind.sla'
 AVR8EIND_SHA = '029bcee102ac96a0e8d900dff30e350e3f61a06001e7d3a10f7c96af7c2fbca1'
 AVR8XMEGA_SLA = 'Atmel/data/languages/avr8xmega.sla'
 AVR8XMEGA_SHA = '6b601650cba585aa5aa55cfb14114ef3dc103343a9b4e685a77c59d1104de0aa'
+PIC12C5XX_SLA = 'PIC/data/languages/pic12c5xx.sla'
+PIC12C5XX_SHA = '21ec6a2e5a672541728fda0157f8b42a80d7d72f3569aecc7d320b30c7ea9d91'
+PIC16_SLA = 'PIC/data/languages/pic16.sla'
+PIC16_SHA = '1d0fa01e7492f37984499c4f60a4ce5ee95203d416c48bc65b28d7b09de086fc'
+PIC16C5X_SLA = 'PIC/data/languages/pic16c5x.sla'
+PIC16C5X_SHA = '55c62d07b60ffdbf7c9ef1f8423f5a57b3659a33a57f7b5d51793ff7cd1edfd2'
+PIC16F_SLA = 'PIC/data/languages/pic16f.sla'
+PIC16F_SHA = '1d0dc74a477117aef40e490541304a2ddb0e1773b65cc1b9d0db83420db226b2'
+PIC17C7XX_SLA = 'PIC/data/languages/pic17c7xx.sla'
+PIC17C7XX_SHA = '4e5e8379e70f8c7e788539db21eb5c6ff535dd2eb3f98adb632b3c4f4480f751'
+PIC18_SLA = 'PIC/data/languages/pic18.sla'
+PIC18_SHA = '8605fe6c68d8e0ba8023e9135a16fc040da187cb63cf791b053ab06ae39c649d'
+PIC24E_SLA = 'PIC/data/languages/PIC24E.sla'
+PIC24E_SHA = '51a07d538ef949fd616a94e345bde7a5e55a2980f4c6e3db0579ec4187306b58'
+PIC24F_SLA = 'PIC/data/languages/PIC24F.sla'
+PIC24F_SHA = '0d0b84268da8de433a0d031c209edd817780aa62b5c24ef0d2bf9c29a8cc773d'
+PIC24H_SLA = 'PIC/data/languages/PIC24H.sla'
+PIC24H_SHA = '0d0b84268da8de433a0d031c209edd817780aa62b5c24ef0d2bf9c29a8cc773d'
+DSPIC30F_SLA = 'PIC/data/languages/dsPIC30F.sla'
+DSPIC30F_SHA = '01dc4cc7e2f873c79ae81e0a03113ecf032c96128680c17d830b142a9f01fad4'
+DSPIC33F_SLA = 'PIC/data/languages/dsPIC33F.sla'
+DSPIC33F_SHA = '627f05a642b7e847d8cfce8647ffb096ced25f6ee82b3dea637a8a7ec457cd61'
+DSPIC33E_SLA = 'PIC/data/languages/dsPIC33E.sla'
+DSPIC33E_SHA = 'b4b76a841b96efbb959aded266f0d1f540437d374f437c6da5e9345ea7e73450'
+DSPIC33C_SLA = 'PIC/data/languages/dsPIC33C.sla'
+DSPIC33C_SHA = 'e21813d734a541306e2aab4e78aa79d17985da8fe954a6c12a9f454bf3d7eb67'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -218,6 +244,19 @@ LANGUAGES = {
     'avr8-extended': ('avr8:LE:16:extended', AVR8EIND_SLA, 'avr8-extended', AVR8EIND_SHA),
     'avr8-atmega256': ('avr8:LE:16:atmega256', AVR8EIND_SLA, 'avr8-atmega256', AVR8EIND_SHA),
     'avr8-xmega': ('avr8:LE:24:xmega', AVR8XMEGA_SLA, 'avr8-xmega', AVR8XMEGA_SHA),
+    'pic12c5xx': ('PIC-12:LE:16:PIC-12C5xx', PIC12C5XX_SLA, 'pic12c5xx', PIC12C5XX_SHA),
+    'pic16': ('PIC-16:LE:16:PIC-16', PIC16_SLA, 'pic16', PIC16_SHA),
+    'pic16c5x': ('PIC-16:LE:16:PIC-16C5x', PIC16C5X_SLA, 'pic16c5x', PIC16C5X_SHA),
+    'pic16f': ('PIC-16:LE:16:PIC-16F', PIC16F_SLA, 'pic16f', PIC16F_SHA),
+    'pic17c7xx': ('PIC-17:LE:16:PIC-17C7xx', PIC17C7XX_SLA, 'pic17c7xx', PIC17C7XX_SHA),
+    'pic18': ('PIC-18:LE:24:PIC-18', PIC18_SLA, 'pic18', PIC18_SHA),
+    'pic24e': ('PIC-24E:LE:24:default', PIC24E_SLA, 'pic24e', PIC24E_SHA),
+    'pic24f': ('PIC-24F:LE:24:default', PIC24F_SLA, 'pic24f', PIC24F_SHA),
+    'pic24h': ('PIC-24H:LE:24:default', PIC24H_SLA, 'pic24h', PIC24H_SHA),
+    'dspic30f': ('dsPIC30F:LE:24:default', DSPIC30F_SLA, 'dspic30f', DSPIC30F_SHA),
+    'dspic33f': ('dsPIC33F:LE:24:default', DSPIC33F_SLA, 'dspic33f', DSPIC33F_SHA),
+    'dspic33e': ('dsPIC33E:LE:24:default', DSPIC33E_SLA, 'dspic33e', DSPIC33E_SHA),
+    'dspic33c': ('dsPIC33C:LE:24:default', DSPIC33C_SLA, 'dspic33c', DSPIC33C_SHA),
 }
 
 
@@ -468,6 +507,48 @@ def batches(arch, root):
             yield 'words', '9735783147e7b9e2d16792d7d378e3534878e205125b8c69a391c67e3a99f4ab', (
                 i.to_bytes(2, 'little') + rng.randbytes(14) for i in range(65536))
         return
+    if arch.startswith(('pic', 'dspic')):
+        fixture = LANGUAGES[arch][2]
+        examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
+        digest = {
+            'pic12c5xx': '924787571bb04fd2c28eb7f59019d21885e23f600ea18e5d137ae98ad993d526',
+            'pic16': '808e0619667c0232b05bb715c3f572f89f16f978beb1c12b790e62f46e24a766',
+            'pic16c5x': 'db78cb91cef50c1cfb194a9f14d75e12b85f5bca30c5d62428076550cba46fa5',
+            'pic16f': '00e265208c3b84d8fd661bb83ea50da31c7e56321b73afabf793fe2d90701bf4',
+            'pic17c7xx': '08dcf3449c1019517adee0a62f907ff00b33b5b06335cb93aaa7e1e46f178e8f',
+            'pic18': '792796b5578a49b59d215685e9c8af0300709369ffc4af6d26cf23d560b86c7b',
+            'pic24e': 'b16ceb0142d5c3dcbbc481f66bfea71fdadc655718a7f552212c4b25603483f0',
+            'pic24f': '53a47746539747117ccf114bd9d01db259bd0bdef13a5ebd84fde40f1644c40b',
+            'pic24h': '201f1ca2ff36cf50561f6d4f106ccf16b86e002f7e29e95eff9094487c2eb5c6',
+            'dspic30f': 'e155894ec351b5fa13465fda7fe9f272fd995dd37ac2acdf3ffed3a2a49e8cb8',
+            'dspic33f': 'dc3ba92d82a20a1731c5f2e2efd59955beab3dfb690735cb34852378c92f3b9b',
+            'dspic33e': 'f6c6d2c188481a462adc6de659b916755f31fa6698cd7b40567a633ccef2ee9d',
+            'dspic33c': '763f5b6cb98c3a6c3b209cb120d8bfa54a81c81ab9ac7beb9fddaa557c983f50',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        if arch in ('pic12c5xx', 'pic16c5x'):
+            yield 'words', '14dd53629d6dc18666a3619fbfb4300c951f302e2c7c6c3a21bac19f5f87ab86', (
+                i.to_bytes(2, 'little').ljust(16, b'\0') for i in range(4096))
+        elif arch in ('pic16', 'pic16f'):
+            rng = random.Random(1600)
+            yield 'words', 'b0901d50db2d346e6d1fb27f7fd1132b851b3a032daa72d79536c9967afc67a8', (
+                ((i * 17) & 0x3fff).to_bytes(2, 'little') + rng.randbytes(14) for i in range(7680))
+        elif arch == 'pic17c7xx':
+            rng = random.Random(1700)
+            yield 'words', '8e2690d9f8092e990b4e54f3a8e3d41473dcda626f7b41ba454f0049c720957e', (
+                ((i * 17) & 0xffff).to_bytes(2, 'little') + rng.randbytes(14) for i in range(7680))
+        elif arch == 'pic18':
+            rng = random.Random(1800)
+            yield 'words', '44ed2e7d20081a9ab6c922e13e681107c83222aa0f3e7ad11fdbf44929381bab', (
+                i.to_bytes(2, 'little') + (0xf000 | rng.randrange(0x1000)).to_bytes(2, 'little') + rng.randbytes(12)
+                for i in range(65536))
+        else:
+            rng = random.Random(2400)
+            yield 'words', '2b88678050e5bfda211472601604de5a0f20273bedf6b0cb8ef590135e5e8ecc', (
+                ((i << 8) | rng.randrange(256)).to_bytes(4, 'little')
+                + rng.randrange(0x1000000).to_bytes(4, 'little') + bytes(8)
+                for i in range(65536))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -592,6 +673,7 @@ def compare(headless, arch):
         'avr8-extended': 'avr8eind',
         'avr8-atmega256': 'avr8eind',
         'avr8-xmega': 'avr8xmega',
+        'pic24h': 'pic24f',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
@@ -637,6 +719,18 @@ def compare(headless, arch):
                 'avr8-extended': '0x1000',
                 'avr8-atmega256': '0x1000',
                 'avr8-xmega': '0x1000',
+                'pic12c5xx': '0x0200',
+                'pic16': '0x0200',
+                'pic16c5x': '0x0200',
+                'pic16f': '0x0200',
+                'pic17c7xx': '0x1000',
+                'pic24e': '0x200800',
+                'pic24f': '0x200800',
+                'pic24h': '0x200800',
+                'dspic30f': '0x200800',
+                'dspic33f': '0x200800',
+                'dspic33e': '0x200800',
+                'dspic33c': '0x200800',
             }.get(arch, '0x401000')
             script_base = {
                 'x86-16-real': '0x10000',
@@ -645,6 +739,11 @@ def compare(headless, arch):
                 'avr8-extended': '0x2000',
                 'avr8-atmega256': '0x2000',
                 'avr8-xmega': '0x2000',
+                'pic12c5xx': '0x0400',
+                'pic16': '0x0400',
+                'pic16c5x': '0x0400',
+                'pic16f': '0x0400',
+                'pic17c7xx': '0x2000',
             }.get(arch, '0x401000')
             command = [headless, folder, 'project', '-import', image, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'LiftFacts.java', facts, script_base, '-deleteProject',

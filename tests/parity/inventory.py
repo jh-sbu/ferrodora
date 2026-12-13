@@ -11,7 +11,7 @@ CHECKS = {
     'Ghidra/Framework/SoftwareModeling': 'ExportFacts.java (memory), LiftFacts.java (p-code)',
     'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns)',
     'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement), LiftFacts.java (all 5 variants)',
-    'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding)',
+    'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding), LiftFacts.java (all 13 variants)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -118,6 +118,19 @@ LIFTING = {
     'avr8:LE:16:extended': 'avr8-extended.hex, lifting.py',
     'avr8:LE:16:atmega256': 'avr8-atmega256.hex, lifting.py',
     'avr8:LE:24:xmega': 'avr8-xmega.hex, lifting.py',
+    'PIC-12:LE:16:PIC-12C5xx': 'pic12c5xx.hex, lifting.py',
+    'PIC-16:LE:16:PIC-16': 'pic16.hex, lifting.py',
+    'PIC-16:LE:16:PIC-16C5x': 'pic16c5x.hex, lifting.py',
+    'PIC-16:LE:16:PIC-16F': 'pic16f.hex, lifting.py',
+    'PIC-17:LE:16:PIC-17C7xx': 'pic17c7xx.hex, lifting.py',
+    'PIC-18:LE:24:PIC-18': 'pic18.hex, lifting.py',
+    'PIC-24E:LE:24:default': 'pic24e.hex, lifting.py',
+    'PIC-24F:LE:24:default': 'pic24f.hex, lifting.py',
+    'PIC-24H:LE:24:default': 'pic24h.hex, lifting.py',
+    'dsPIC30F:LE:24:default': 'dspic30f.hex, lifting.py',
+    'dsPIC33F:LE:24:default': 'dspic33f.hex, lifting.py',
+    'dsPIC33E:LE:24:default': 'dspic33e.hex, lifting.py',
+    'dsPIC33C:LE:24:default': 'dspic33c.hex, lifting.py',
 }
 
 

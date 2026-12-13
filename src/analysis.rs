@@ -158,6 +158,19 @@ pub enum Architecture {
     Avr8Extended,
     Avr8Atmega256,
     Avr8Xmega,
+    Pic12C5xx,
+    Pic16,
+    Pic16C5x,
+    Pic16F,
+    Pic17C7xx,
+    Pic18,
+    Pic24E,
+    Pic24F,
+    Pic24H,
+    DsPic30F,
+    DsPic33F,
+    DsPic33E,
+    DsPic33C,
 }
 
 impl Architecture {
@@ -396,10 +409,58 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_pic(self) -> bool {
+        matches!(
+            self,
+            Self::Pic12C5xx
+                | Self::Pic16
+                | Self::Pic16C5x
+                | Self::Pic16F
+                | Self::Pic17C7xx
+                | Self::Pic18
+                | Self::Pic24E
+                | Self::Pic24F
+                | Self::Pic24H
+                | Self::DsPic30F
+                | Self::DsPic33F
+                | Self::DsPic33E
+                | Self::DsPic33C
+        )
+    }
+
+    pub(crate) fn is_pic24(self) -> bool {
+        matches!(
+            self,
+            Self::Pic24E
+                | Self::Pic24F
+                | Self::Pic24H
+                | Self::DsPic30F
+                | Self::DsPic33F
+                | Self::DsPic33E
+                | Self::DsPic33C
+        )
+    }
+
     fn pointer_size(self) -> u32 {
         match self {
-            Self::TiMsp430 | Self::Avr8 => 2,
-            Self::Avr8Extended | Self::Avr8Atmega256 | Self::Avr8Xmega => 3,
+            Self::TiMsp430
+            | Self::Avr8
+            | Self::Pic12C5xx
+            | Self::Pic16
+            | Self::Pic16C5x
+            | Self::Pic16F
+            | Self::Pic17C7xx => 2,
+            Self::Avr8Extended
+            | Self::Avr8Atmega256
+            | Self::Avr8Xmega
+            | Self::Pic18
+            | Self::Pic24E
+            | Self::Pic24F
+            | Self::Pic24H
+            | Self::DsPic30F
+            | Self::DsPic33F
+            | Self::DsPic33E
+            | Self::DsPic33C => 3,
             Self::TiMsp430X | Self::Avr32 => 4,
             Self::X86_32
             | Self::X86_32Smm
@@ -640,6 +701,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             (62, Class::Elf64, Endian::Little) => Some(X86_64),
             (83, Class::Elf32, Endian::Little) => Some(Avr8),
             (105, Class::Elf32, Endian::Little) => Some(TiMsp430),
+            (118, Class::Elf32, Endian::Little) => Some(DsPic30F),
             (183, Class::Elf64, Endian::Little) => Some(AArch64),
             (185, Class::Elf32, Endian::Big) => Some(Avr32),
             (183, Class::Elf64, Endian::Big) => Some(AArch64Be),
@@ -699,7 +761,14 @@ impl LiftContext {
             a if a.is_x86() => 1,
             a if a.is_arm() && self.bits >> 63 == 1 => 2,
             a if a.is_mips() && (self.bits >> 62) & 1 == 1 => 2,
-            a if a.is_riscv() || a.is_msp430() || a.is_avr8() || a == Architecture::Avr32 => 2,
+            a if a.is_riscv()
+                || a.is_msp430()
+                || a.is_avr8()
+                || a == Architecture::Avr32
+                || a.is_pic() =>
+            {
+                2
+            }
             _ => 4,
         };
         if pc > arch.max_address() || !pc.is_multiple_of(alignment) {
@@ -716,7 +785,7 @@ impl LiftContext {
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
             a if a.is_x86() => 15,
-            a if a.is_mips() || a.is_msp430() => 8,
+            a if a.is_mips() || a.is_msp430() || a.is_pic24() => 8,
             _ => 4,
         };
         let available =

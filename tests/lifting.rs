@@ -6,6 +6,7 @@ const BASE: u64 = 0x401000;
 const REAL_BASE: u64 = 0x10000;
 const MSP430_BASE: u64 = 0x1000;
 const AVR8_BASE: u64 = 0x2000;
+const PIC12_16_BASE: u64 = 0x0400;
 
 fn default_base(arch: Architecture) -> u64 {
     match arch {
@@ -14,7 +15,12 @@ fn default_base(arch: Architecture) -> u64 {
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
-        | Architecture::Avr8Xmega => AVR8_BASE,
+        | Architecture::Avr8Xmega
+        | Architecture::Pic17C7xx => AVR8_BASE,
+        Architecture::Pic12C5xx
+        | Architecture::Pic16
+        | Architecture::Pic16C5x
+        | Architecture::Pic16F => PIC12_16_BASE,
         _ => BASE,
     }
 }
@@ -1082,6 +1088,19 @@ fn live_ghidra_comparison() {
         "avr8-extended" => Architecture::Avr8Extended,
         "avr8-atmega256" => Architecture::Avr8Atmega256,
         "avr8-xmega" => Architecture::Avr8Xmega,
+        "pic12c5xx" => Architecture::Pic12C5xx,
+        "pic16" => Architecture::Pic16,
+        "pic16c5x" => Architecture::Pic16C5x,
+        "pic16f" => Architecture::Pic16F,
+        "pic17c7xx" => Architecture::Pic17C7xx,
+        "pic18" => Architecture::Pic18,
+        "pic24e" => Architecture::Pic24E,
+        "pic24f" => Architecture::Pic24F,
+        "pic24h" => Architecture::Pic24H,
+        "dspic30f" => Architecture::DsPic30F,
+        "dspic33f" => Architecture::DsPic33F,
+        "dspic33e" => Architecture::DsPic33E,
+        "dspic33c" => Architecture::DsPic33C,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1138,6 +1157,80 @@ fn ghidra_atmel_examples() {
             Avr8Xmega,
             include_str!("parity/fixtures/avr8-xmega.hex"),
             include_str!("parity/fixtures/avr8-xmega.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_pic_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Pic12C5xx,
+            include_str!("parity/fixtures/pic12c5xx.hex"),
+            include_str!("parity/fixtures/pic12c5xx.facts"),
+        ),
+        (
+            Pic16,
+            include_str!("parity/fixtures/pic16.hex"),
+            include_str!("parity/fixtures/pic16.facts"),
+        ),
+        (
+            Pic16C5x,
+            include_str!("parity/fixtures/pic16c5x.hex"),
+            include_str!("parity/fixtures/pic16c5x.facts"),
+        ),
+        (
+            Pic16F,
+            include_str!("parity/fixtures/pic16f.hex"),
+            include_str!("parity/fixtures/pic16f.facts"),
+        ),
+        (
+            Pic17C7xx,
+            include_str!("parity/fixtures/pic17c7xx.hex"),
+            include_str!("parity/fixtures/pic17c7xx.facts"),
+        ),
+        (
+            Pic18,
+            include_str!("parity/fixtures/pic18.hex"),
+            include_str!("parity/fixtures/pic18.facts"),
+        ),
+        (
+            Pic24E,
+            include_str!("parity/fixtures/pic24e.hex"),
+            include_str!("parity/fixtures/pic24e.facts"),
+        ),
+        (
+            Pic24F,
+            include_str!("parity/fixtures/pic24f.hex"),
+            include_str!("parity/fixtures/pic24f.facts"),
+        ),
+        (
+            Pic24H,
+            include_str!("parity/fixtures/pic24h.hex"),
+            include_str!("parity/fixtures/pic24h.facts"),
+        ),
+        (
+            DsPic30F,
+            include_str!("parity/fixtures/dspic30f.hex"),
+            include_str!("parity/fixtures/dspic30f.facts"),
+        ),
+        (
+            DsPic33F,
+            include_str!("parity/fixtures/dspic33f.hex"),
+            include_str!("parity/fixtures/dspic33f.facts"),
+        ),
+        (
+            DsPic33E,
+            include_str!("parity/fixtures/dspic33e.hex"),
+            include_str!("parity/fixtures/dspic33e.facts"),
+        ),
+        (
+            DsPic33C,
+            include_str!("parity/fixtures/dspic33c.hex"),
+            include_str!("parity/fixtures/dspic33c.facts"),
         ),
     ] {
         examples(arch, hex, facts);

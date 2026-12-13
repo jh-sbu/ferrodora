@@ -37,14 +37,15 @@ public class LiftFacts extends GhidraScript {
                         var input = op.getInput(i);
                         if (i == 0 && (op.getOpcode() == PcodeOp.LOAD || op.getOpcode() == PcodeOp.STORE)) {
                             var space = currentProgram.getAddressFactory().getAddressSpace((int)input.getOffset());
-                            int id = switch (space.getName()) {
-                                case "ram", "RAM", "code" -> 0;
+                            int id = space.equals(ram) ? 0 : switch (space.getName()) {
                                 case "register" -> 1;
                                 case "const" -> 2;
                                 case "unique" -> 3;
                                 case "csreg" -> 4;
                                 case "mem" -> 6;
                                 case "codebyte" -> 7;
+                                case "ram", "DATA" -> 8;
+                                case "HWSTACK" -> 9;
                                 default -> throw new Exception("Unknown memory space " + space);
                             };
                             out.printf(" const:%x:%d", id, input.getSize());

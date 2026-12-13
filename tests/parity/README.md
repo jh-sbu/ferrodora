@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All ninety-seven languages run by default. Use `--arch` to select one.
+as above. All 110 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -185,7 +185,19 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('avr32a', 'Atmel', 'avr32a'),
                               ('avr8', 'Atmel', 'avr8'),
                               ('avr8eind', 'Atmel', 'avr8eind'),
-                              ('avr8xmega', 'Atmel', 'avr8xmega')]:
+                              ('avr8xmega', 'Atmel', 'avr8xmega'),
+                              ('pic12c5xx', 'PIC', 'pic12c5xx'),
+                              ('pic16', 'PIC', 'pic16'),
+                              ('pic16c5x', 'PIC', 'pic16c5x'),
+                              ('pic16f', 'PIC', 'pic16f'),
+                              ('pic17c7xx', 'PIC', 'pic17c7xx'),
+                              ('pic18', 'PIC', 'pic18'),
+                              ('pic24e', 'PIC', 'PIC24E'),
+                              ('pic24f', 'PIC', 'PIC24F'),
+                              ('dspic30f', 'PIC', 'dsPIC30F'),
+                              ('dspic33f', 'PIC', 'dsPIC33F'),
+                              ('dspic33e', 'PIC', 'dsPIC33E'),
+                              ('dspic33c', 'PIC', 'dsPIC33C')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -411,6 +423,24 @@ and 16/32-bit big-endian AVR32 instructions). The live comparison sweeps all
 `avr8-xmega`, plus 7,680 16-bit words at byte base `0x2000` (word base `0x1000`)
 for 16-bit `avr8`. Across all five Atmel languages, **270,065 inputs** matched
 Ghidra 12.3 DEV.
+
+### PIC (PIC-12/16/17/18/24 and dsPIC30F/33)
+
+All 13 PIC languages across `pic12c5xx.ldefs`, `pic16.ldefs`, `pic16c5x.ldefs`,
+`pic17c7xx.ldefs`, `pic18.ldefs`, and `PIC24.ldefs` are covered across all 12
+distinct compiled SLA tables (`pic12c5xx`, `pic16`, `pic16c5x`, `pic16f`,
+`pic17c7xx`, `pic18`, `PIC24E`, `PIC24F`/`PIC24H`, `dsPIC30F`, `dsPIC33F`,
+`dsPIC33E`, and `dsPIC33C`).
+
+Each variant has checked-in `.hex` and `.facts` fixtures (27 to 40 distinct
+mnemonics per variant covering word-addressed `CODE` and `rom` spaces, `DATA`,
+`HWSTACK`, and `ram` spaces, memory-mapped SFRs, 12/14/16/24-bit encodings,
+and 2-word `PIC18`/`PIC24`/`dsPIC` instructions). The live comparison sweeps
+all 4,096 12-bit words exhaustively for `pic12c5xx` and `pic16c5x`, 7,680 words
+each for `pic16`, `pic16f`, and `pic17c7xx`, all 65,536 initial halfwords for
+`pic18`, and 65,536 24-bit words for each of the seven `PIC24` and `dsPIC`
+variants. Across all 13 PIC languages, **556,008 inputs** matched Ghidra 12.3
+DEV.
 
 ## Analysis comparisons
 

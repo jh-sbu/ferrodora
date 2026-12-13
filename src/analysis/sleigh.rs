@@ -451,7 +451,7 @@ impl Decoder<'_> {
         let Some(template) = parts.iter().find(|p| p.kind == TEMPLATE) else {
             // A SLEIGH "unimpl" constructor still has valid assembly.
             let value = var(CONSTANT, 0, 0);
-            let (text, scalar_range) = render(self.arch, t.ctor, is_body, None, value, &args);
+            let (text, scalar_range, _) = render(self.arch, t.ctor, is_body, None, value, &args);
             return Some(Export {
                 value,
                 pointer: None,
@@ -462,8 +462,11 @@ impl Decoder<'_> {
         };
         let template = template.children();
         let (value, pointer) = self.export(template[0], &args);
-        let (text, scalar_range) =
+        let (text, scalar_range, promoted) =
             render(self.arch, t.ctor, is_body, Some(template[0]), value, &args);
+        if let Some(idx) = promoted {
+            args[idx].value = value;
+        }
         let mut ops = vec![];
         let mut labels = vec![];
         let mut refs = vec![];
@@ -540,10 +543,11 @@ fn render(
     result: Option<Node>,
     value: Varnode,
     args: &[Export],
-) -> (String, Option<std::ops::Range<usize>>) {
+) -> (String, Option<std::ops::Range<usize>>, Option<usize>) {
     let mut text = String::new();
     let mut printed = 0;
     let mut scalar_range = None;
+    let mut promoted_idx = None;
     for part in ctor.children() {
         match part.kind {
             PRINT => {
@@ -577,6 +581,7 @@ fn render(
                         && offset.get(VAL) == index
                     {
                         scalar_range = Some(text.len() + range.start..text.len() + range.end);
+                        promoted_idx = Some(index as usize);
                     }
                     text.push_str(&arg.text);
                 }
@@ -584,6 +589,7 @@ fn render(
             _ => {}
         }
     }
+    let mut promoted = None;
     if printed != 1 || value.space == UNIQUE {
         scalar_range = None;
     } else if value.space == CONSTANT
@@ -606,6 +612,7 @@ fn render(
         && value.space != UNIQUE
         && let Some(range) = scalar_range.take()
     {
+        promoted = promoted_idx;
         if let Some(reg) = arch.mapped_register(value.space, value.offset, value.size) {
             text.replace_range(range, reg);
         } else {
@@ -621,17 +628,21 @@ fn render(
                 Architecture::X86_16Protected | Architecture::X86_32Smm => {
                     format!("0x{:04x}:{:04x}", value.offset >> 16, value.offset & 0xffff)
                 }
-                _ => match arch.space_info(value.space).size {
-                    1 => format!("{:#04x}", value.offset),
-                    2 => format!("{:#06x}", value.offset),
-                    3 => format!("{:#08x}", value.offset),
-                    _ => format!("{:#010x}", value.offset),
-                },
+                _ => {
+                    let info = arch.space_info(value.space);
+                    let addr = value.offset / u64::from(info.wordsize);
+                    match info.size {
+                        1 => format!("{addr:#04x}"),
+                        2 => format!("{addr:#06x}"),
+                        3 => format!("{addr:#08x}"),
+                        _ => format!("{addr:#010x}"),
+                    }
+                }
             };
             text.replace_range(range, &formatted);
         }
     }
-    (text, scalar_range)
+    (text, scalar_range, promoted)
 }
 
 fn memory(
