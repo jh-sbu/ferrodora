@@ -20,7 +20,8 @@ fn default_base(arch: Architecture) -> u64 {
         Architecture::Pic12C5xx
         | Architecture::Pic16
         | Architecture::Pic16C5x
-        | Architecture::Pic16F => PIC12_16_BASE,
+        | Architecture::Pic16F
+        | Architecture::I8048 => PIC12_16_BASE,
         _ => BASE,
     }
 }
@@ -1108,6 +1109,7 @@ fn live_ghidra_comparison() {
         "68020" => Architecture::M68020,
         "coldfire" => Architecture::Coldfire,
         "cpu32" => Architecture::Cpu32,
+        "8048" => Architecture::I8048,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1295,6 +1297,15 @@ fn ghidra_68000_examples() {
     ] {
         examples(arch, hex, facts);
     }
+}
+
+#[test]
+fn ghidra_8048_examples() {
+    examples(
+        Architecture::I8048,
+        include_str!("parity/fixtures/8048.hex"),
+        include_str!("parity/fixtures/8048.facts"),
+    );
 }
 
 #[test]

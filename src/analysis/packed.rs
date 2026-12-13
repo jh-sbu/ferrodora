@@ -2,7 +2,10 @@
 //! Ferrodora adapted a subset of the element and attribute IDs from Ghidra's
 //! `slaformat.cc` into Rust constants. The record layout follows `PackedFormat`
 //! in `marshal.hh`. Never parse bytes from an imported program here.
-use super::{Architecture, CODEBYTE, CONSTANT, CSREG, DATA, EXEC_TABLE, HWSTACK, MEM, RAM, REGISTER, UNIQUE};
+use super::{
+    Architecture, CODEBYTE, CONSTANT, CSREG, DATA, EXEC_TABLE, EXTMEM, HWSTACK, INTMEM, MEM, PORT,
+    RAM, REGISTER, UNIQUE,
+};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -113,6 +116,7 @@ impl Architecture {
             Self::M68020 => include_bytes!("m68020.packed"),
             Self::Coldfire => include_bytes!("coldfire.packed"),
             Self::Cpu32 => include_bytes!("cpu32.packed"),
+            Self::I8048 => include_bytes!("8048.packed"),
         }
     }
 
@@ -206,6 +210,7 @@ impl Architecture {
         static M68020: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M68020));
         static COLDFIRE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Coldfire));
         static CPU32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Cpu32));
+        static I8048: LazyLock<Language> = LazyLock::new(|| parse(Architecture::I8048));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -299,6 +304,7 @@ impl Architecture {
             Self::M68020 => &M68020,
             Self::Coldfire => &COLDFIRE,
             Self::Cpu32 => &CPU32,
+            Self::I8048 => &I8048,
         }
     }
 
@@ -526,7 +532,7 @@ struct Language {
     names: Vec<&'static str>,
     unique_base: u64,
     sla_spaces: Vec<SpaceInfo>,
-    local_spaces: [SpaceInfo; 10],
+    local_spaces: [SpaceInfo; 13],
     mapped_registers: HashMap<(u32, u64, u32), &'static str>,
 }
 
@@ -611,7 +617,7 @@ fn parse(arch: Architecture) -> Language {
     };
     let mut sla_spaces = vec![unknown; 12];
     sla_spaces[0] = const_info;
-    let mut local_spaces = [unknown; 10];
+    let mut local_spaces = [unknown; 13];
     local_spaces[CONSTANT as usize] = const_info;
     for &s in spaces.slice(&arena) {
         let idx = s.get(INDEX) as usize;
@@ -631,6 +637,9 @@ fn parse(arch: Architecture) -> Language {
                 "codebyte" => CODEBYTE,
                 "ram" | "DATA" => DATA,
                 "HWSTACK" => HWSTACK,
+                "INTMEM" => INTMEM,
+                "EXTMEM" => EXTMEM,
+                "PORT" => PORT,
                 _ => u32::MAX,
             }
         };

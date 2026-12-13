@@ -836,6 +836,9 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-cpu32") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Cpu32), rest)
                 }
+                Some("--raw-8048") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::I8048), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

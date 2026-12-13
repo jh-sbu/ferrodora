@@ -160,6 +160,8 @@ COLDFIRE_SLA = '68000/data/languages/coldfire.sla'
 COLDFIRE_SHA = '77c80d4eb7f0a892860cf2bc1bc4b1c2a329347ce842b5f6c49798d694716372'
 CPU32_SLA = '68000/data/languages/CPU32.sla'
 CPU32_SHA = 'bff561767a89bfad30f763a3f5b7b8682ff92e3346738a89780c2833f17f405f'
+I8048_SLA = '8048/data/languages/8048.sla'
+I8048_SHA = 'e28cd428a1d5010040efe97392fb9194fa38e596d2ef1c384cd2683b4d4889ce'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -278,6 +280,7 @@ LANGUAGES = {
     '68020': ('68000:BE:32:MC68020', M68020_SLA, '68020', M68020_SHA),
     'coldfire': ('68000:BE:32:Coldfire', COLDFIRE_SLA, 'coldfire', COLDFIRE_SHA),
     'cpu32': ('68000:BE:32:CPU32', CPU32_SLA, 'cpu32', CPU32_SHA),
+    '8048': ('8048:LE:16:default', I8048_SLA, '8048', I8048_SHA),
 }
 
 
@@ -597,6 +600,14 @@ def batches(arch, root):
         yield 'words', '49e073b9ed316408470fcc3f9b8a4a98d331f93ec7d31a9f15fcc5a8d610c9db', (
             i.to_bytes(2, 'big') + rng.randbytes(14) for i in range(65536))
         return
+    if arch == '8048':
+        examples = (HERE / 'fixtures/8048.hex').read_text().split()
+        yield 'examples', 'e6b9ff9e130ffa2258df77a6f6295d59a0dfea0603788ee6fda128fe57a94cce', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(8048)
+        yield 'opcodes', '4b7659bbf8de54841e1abaa6b19a4dee7be00c326d7d70156196fb60461d8b86', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(3840))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -776,6 +787,7 @@ def compare(headless, arch):
                 'pic16': '0x0200',
                 'pic16c5x': '0x0200',
                 'pic16f': '0x0200',
+                '8048': '0x0400',
                 'pic17c7xx': '0x1000',
                 'pic24e': '0x200800',
                 'pic24f': '0x200800',
@@ -798,6 +810,7 @@ def compare(headless, arch):
                 'pic16': '0x0400',
                 'pic16c5x': '0x0400',
                 'pic16f': '0x0400',
+                '8048': '0x0400',
                 'pic17c7xx': '0x2000',
             }.get(arch, '0x401000')
             command = [headless, folder, 'project', '-import', image, '-noanalysis', '-scriptPath', HERE,

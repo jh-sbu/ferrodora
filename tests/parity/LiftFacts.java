@@ -46,6 +46,9 @@ public class LiftFacts extends GhidraScript {
                                 case "codebyte" -> 7;
                                 case "ram", "DATA" -> 8;
                                 case "HWSTACK" -> 9;
+                                case "INTMEM" -> 10;
+                                case "EXTMEM" -> 11;
+                                case "PORT" -> 12;
                                 default -> throw new Exception("Unknown memory space " + space);
                             };
                             out.printf(" const:%x:%d", id, input.getSize());

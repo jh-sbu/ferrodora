@@ -22,6 +22,9 @@ pub const MEM: u32 = 6;
 pub const CODEBYTE: u32 = 7;
 pub const DATA: u32 = 8;
 pub const HWSTACK: u32 = 9;
+pub const INTMEM: u32 = 10;
+pub const EXTMEM: u32 = 11;
+pub const PORT: u32 = 12;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -178,6 +181,7 @@ pub enum Architecture {
     M68020,
     Coldfire,
     Cpu32,
+    I8048,
 }
 
 impl Architecture {
@@ -465,7 +469,8 @@ impl Architecture {
             | Self::Pic16F
             | Self::Pic17C7xx
             | Self::M6502
-            | Self::M65C02 => 2,
+            | Self::M65C02
+            | Self::I8048 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -781,7 +786,14 @@ impl LiftContext {
     pub fn lift(self, program: &Program<'_>, pc: u64) -> Result<Instruction, Box<dyn Error>> {
         let arch = self.arch;
         let alignment = match arch {
-            a if a.is_x86() || matches!(a, Architecture::M6502 | Architecture::M65C02) => 1,
+            a if a.is_x86()
+                || matches!(
+                    a,
+                    Architecture::M6502 | Architecture::M65C02 | Architecture::I8048
+                ) =>
+            {
+                1
+            }
             a if a.is_arm() && self.bits >> 63 == 1 => 2,
             a if a.is_mips() && (self.bits >> 62) & 1 == 1 => 2,
             a if a.is_riscv()

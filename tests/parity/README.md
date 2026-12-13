@@ -119,7 +119,7 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. All 117 languages run by default. Use `--arch` to select one.
+as above. All 118 languages run by default. Use `--arch` to select one.
 Run `python3 tests/parity/lifting.py --help` to list the supported names.
 The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
@@ -204,7 +204,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('m68030', '68000', '68030'),
                               ('m68020', '68000', '68020'),
                               ('coldfire', '68000', 'coldfire'),
-                              ('cpu32', '68000', 'CPU32')]:
+                              ('cpu32', '68000', 'CPU32'),
+                              ('8048', '8048', '8048')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -472,6 +473,18 @@ bitfields, control transfers, FPU/coprocessor operations, and full extension
 word addressing modes. The live comparison sweeps all 65,536 initial 16-bit
 opwords with seeded extension bytes for each variant. Across all five 68000
 languages, **327,905 inputs** matched Ghidra 12.3 DEV (65,581 each).
+
+### Intel 8048
+
+The 8048 language in `8048.ldefs` (`8048:LE:16:default`, `8048.sla`) is covered
+across its `CODE`, `INTMEM`, `EXTMEM`, and `PORT` spaces and both memory banks
+(`DBF=0` and `DBF=1` for `0x800..=0xfff`).
+
+`8048.hex` (45 distinct mnemonics at base `0x0400`) covers arithmetic, logic,
+register banks, port I/O, internal/external memory transfers, and jumps/calls.
+The live comparison sweeps 3,840 inputs starting at `0x0400` (crossing the
+`0x0800` bank boundary and visiting every 1-byte opcode 15 times with seeded
+operands), matching **3,885 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 
