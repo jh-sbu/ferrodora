@@ -14,9 +14,14 @@ public class LiftFacts extends GhidraScript {
 
     public void run() throws Exception {
         var dis = new PseudoDisassembler(currentProgram);
+        // Some processors also define blocks in other spaces, e.g. RISC-V CSRs.
+        var image = currentProgram.getMemory().getBlock(toAddr(0x401000L));
+        if (image == null || image.getSize() % 16 != 0) {
+            throw new Exception("Expected a whole number of 16-byte slots at 0x401000");
+        }
         try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
-            for (long pc = currentProgram.getMinAddress().getOffset();
-                    pc <= currentProgram.getMaxAddress().getOffset(); pc += 16) {
+            for (long pc = image.getStart().getOffset();
+                    pc <= image.getEnd().getOffset(); pc += 16) {
                 var ins = dis.disassemble(toAddr(pc));
                 if (ins == null) {
                     out.printf("invalid:%x%n", pc);
@@ -35,6 +40,7 @@ public class LiftFacts extends GhidraScript {
                                 case "register" -> 1;
                                 case "const" -> 2;
                                 case "unique" -> 3;
+                                case "csreg" -> 4;
                                 default -> throw new Exception("Unknown memory space " + space);
                             };
                             out.printf(" const:%x:%d", id, input.getSize());
