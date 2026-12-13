@@ -467,7 +467,7 @@ impl<'a> Program<'a> {
             } else {
                 DEFAULT_RELOCATABLE_BASE
             };
-            return Self::from_relocatable_elf(elf, base);
+            return Self::from_relocatable_elf(elf, base, false);
         }
         let mut memory = Memory::default();
         // Segment payload is uninterpreted bytes. Endianness matters only for metadata.
@@ -509,10 +509,15 @@ impl<'a> Program<'a> {
     /// Imports a relocatable ELF object at an explicit synthetic base address.
     pub fn from_elf_at(bytes: &'a [u8], base: u64) -> Result<Self, ImportError> {
         let elf = Elf::parse(bytes).map_err(ImportError::Elf)?;
-        Self::from_relocatable_elf(elf, base)
+        Self::from_relocatable_elf(elf, base, false)
     }
 
-    fn from_relocatable_elf(elf: Elf<'a>, base: u64) -> Result<Self, ImportError> {
+    /// Apply static x86-64 RELA fixups after placing allocated ELF sections.
+    pub fn from_elf_relocated(bytes: &'a [u8], base: u64) -> Result<Self, ImportError> {
+        Self::from_relocatable_elf(Elf::parse(bytes).map_err(ImportError::Elf)?, base, true)
+    }
+
+    fn from_relocatable_elf(elf: Elf<'a>, base: u64, apply: bool) -> Result<Self, ImportError> {
         let le32 =
             elf.header.class == crate::elf::Class::Elf32 && elf.header.endian == Endian::Little;
         let avr = le32 && elf.header.machine == 83;
@@ -546,6 +551,10 @@ impl<'a> Program<'a> {
         } else {
             Memory::default()
         };
+        if apply {
+            crate::elf_relocation::apply_x86_64(&elf, &placed, &mut memory.fixups)
+                .map_err(ImportError::ElfRelocations)?;
+        }
         for section in placed {
             let index = section.index;
             let name = match elf.section_name(index) {
@@ -783,6 +792,7 @@ fn escaped_name(bytes: &[u8]) -> String {
 pub enum ImportError {
     Elf(ElfError),
     ElfLayout(LayoutError),
+    ElfRelocations(crate::elf_relocation::RelocationError),
     Pe(PeError),
     PeRelocations(DirectoryError),
     FixupTarget(MemoryError),
@@ -804,6 +814,7 @@ impl fmt::Display for ImportError {
         match self {
             Self::Elf(err) => err.fmt(f),
             Self::ElfLayout(err) => err.fmt(f),
+            Self::ElfRelocations(err) => err.fmt(f),
             Self::Pe(err) => err.fmt(f),
             Self::PeRelocations(err) => write!(f, "PE base relocations: {err}"),
             Self::FixupTarget(err) => write!(f, "relocation target: {err}"),
@@ -845,6 +856,7 @@ impl std::error::Error for ImportError {
         match self {
             Self::Elf(err) => Some(err),
             Self::ElfLayout(err) => Some(err),
+            Self::ElfRelocations(err) => Some(err),
             Self::Pe(err) => Some(err),
             Self::PeRelocations(err) => Some(err),
             Self::FixupTarget(err) => Some(err),

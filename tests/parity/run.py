@@ -11,6 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'fixups.o': '9cd60d246d0ec574b18fc0770c51b0de08a71d1ab870291e8198940c088aaa5d',
     'rebase64.pe': '1dd81fd08a6e2168eba4e143e58cdaf4d5e6fadee41bb6748631aa82e03d800b',
     'partial.pe': 'db4c2b18c1d65a7c949ec1c73f84cd9422b7df08cbf05adaacd48e7baa04b978',
     'nested.pe': '74ecbb4dcde7d7f380c6958a596e2e9c9938560f402ede2ff19fd2f5f52edfbe',
@@ -51,6 +52,7 @@ CASES = {
     **dict.fromkeys(OBJECT_SPACES, ()),
     **dict.fromkeys(PE_CASES, ()),
     **dict.fromkeys(ANALYSIS, ()),
+    'fixups': [(0x10000, 16)],
     'rebase32': [(0x501010, 8)],
     'rebase64': [(0x130001010, 16)],
     'partial': [(0x401020, 4)],
@@ -68,6 +70,8 @@ CASES = {
 
 
 def fixture_for(kind):
+    if kind == 'fixups':
+        return 'fixups.o'
     if kind == 'rebase32':
         return 'metadata.pe'
     if kind in OBJECT_SPACES:
@@ -144,6 +148,8 @@ def main():
                            '-postScript', 'FlowFacts.java', output, '-deleteProject']
             if kind == 'raw':
                 command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
+            if kind == 'fixups':
+                command.extend(['-loader-imagebase', '10000'])
             if kind == 'pic30':
                 command.extend(['-processor', 'dsPIC30F:LE:24:default', '-loader-imagebase', '8000', '-loader-dataImageBase', '1000'])
             if kind == 'avr':
@@ -162,6 +168,8 @@ def main():
                 ferro = parse_facts(facts.splitlines())
             for address, length in addresses:
                 opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
+                if kind == 'fixups':
+                    opts = ['--fixup-base', '0x10000']
                 if kind.startswith('rebase'):
                     opts = ['--pe-base', '0x500000' if kind == 'rebase32' else '0x130000000']
                 result = run([args.ferrodora, 'read', *opts, fixture, hex(address), str(length)], stdout=subprocess.PIPE).stdout

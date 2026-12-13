@@ -121,6 +121,8 @@ public class ExportFacts extends GhidraScript {
                 }
             } else if (args[0].equals("tables")) {
                 peTables(out);
+            } else if (args[0].equals("fixups")) {
+                bytes(out, 0x10000, 16);
             } else if (args[0].equals("partial")) {
                 bytes(out, 0x401020, 4);
             } else if (args[0].startsWith("rebase")) {

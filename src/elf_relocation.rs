@@ -1,4 +1,4 @@
-//! Read-only ELF REL and RELA metadata, following Ghidra’s `ElfRelocation`
+//! ELF REL and RELA metadata and static x86-64 fixups, following Ghidra’s `ElfRelocation`
 //! and `ElfRelocationTable` in
 //! `ref/ghidra/Ghidra/Features/Base/src/main/java/ghidra/app/util/bin/format/elf/`.
 //! MIPS64 relocation information has an architecture-specific layout and is
@@ -163,6 +163,79 @@ pub fn elf_relr_offsets(elf: &Elf<'_>) -> Result<Vec<(usize, u64)>, RelocationEr
         }
     }
     Ok(result)
+}
+
+/// Resolve static x86-64 RELA references between mapped object sections.
+/// The caller supplies the final placement. File symbols remain section-relative.
+pub(crate) fn apply_x86_64(
+    elf: &Elf<'_>,
+    placed: &[crate::elf_layout::PlacedSection<'_>],
+    patches: &mut std::collections::BTreeMap<u64, u8>,
+) -> Result<(), RelocationError> {
+    if elf.header.machine != 62
+        || elf.header.class != Class::Elf64
+        || elf.header.endian != crate::binary::Endian::Little
+    {
+        return Err(RelocationError("expected a little-endian x86-64 object"));
+    }
+    let mut bases = vec![None; elf.sections.len()];
+    for section in placed {
+        bases[section.index] = Some(section.address);
+    }
+    let symbols = crate::symbol::elf_symbols(elf)
+        .map_err(|_| RelocationError("invalid relocation symbols"))?;
+    let mut tables = vec![Vec::new(); elf.sections.len()];
+    for symbol in &symbols {
+        tables[symbol.table_index].push(symbol);
+    }
+    for entry in elf_relocations(elf)? {
+        let table = &elf.sections[entry.table_index];
+        let target = table.info as usize;
+        if elf.sections[target].flags & 2 == 0 || entry.relocation_type == 0 {
+            continue;
+        }
+        let width = match entry.relocation_type {
+            1 | 24 => 8,          // R_X86_64_64, PC64
+            2 | 4 | 10 | 11 => 4, // PC32, local PLT32, 32, 32S
+            _ => return Err(RelocationError("unsupported x86-64 relocation")),
+        };
+        let base = bases[target].ok_or(RelocationError("unmapped relocation target section"))?;
+        if entry
+            .offset
+            .checked_add(width)
+            .is_none_or(|end| end > elf.sections[target].size)
+        {
+            return Err(RelocationError(
+                "relocation crosses target section boundary",
+            ));
+        }
+        let place = base + entry.offset;
+        let symbol = &tables[table.link as usize][entry.symbol_index as usize];
+        let address = match symbol.section_index {
+            0 if entry.symbol_index == 0 || symbol.binding == 2 => 0,
+            0xfff1 => symbol.value, // SHN_ABS
+            index => bases
+                .get(index as usize)
+                .copied()
+                .flatten()
+                .and_then(|b| b.checked_add(symbol.value))
+                .ok_or(RelocationError("unresolved relocation symbol"))?,
+        };
+        let addend = entry
+            .addend
+            .ok_or(RelocationError("expected x86-64 RELA addend"))?;
+        let mut value = i128::from(address) + i128::from(addend);
+        if matches!(entry.relocation_type, 2 | 4 | 24) {
+            value -= i128::from(place);
+        }
+        if (entry.relocation_type == 10 && u32::try_from(value).is_err())
+            || (matches!(entry.relocation_type, 2 | 4 | 11) && i32::try_from(value).is_err())
+        {
+            return Err(RelocationError("x86-64 relocation value out of range"));
+        }
+        patches.extend((0..width).map(|i| (place + i, value.to_le_bytes()[i as usize])));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

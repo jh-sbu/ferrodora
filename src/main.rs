@@ -13,8 +13,8 @@ use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage
-  ferrodora info [--raw BASE | --pe-base BASE | --reloc-base BASE | --slice INDEX] FILE
-  ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --slice INDEX] FILE ADDRESS LENGTH
+  ferrodora info [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE
+  ferrodora read [--raw BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS LENGTH
   ferrodora symbols FILE
   ferrodora relocations FILE
   ferrodora analyze FILE ADDRESS
@@ -409,6 +409,7 @@ enum Input {
     Raw(u64),
     PeBase(u64),
     Relocatable(u64),
+    Fixups(u64),
     Slice(usize),
 }
 
@@ -451,6 +452,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         [flag, value, rest @ ..] if matches!(command, "info" | "read") => match flag.to_str() {
             Some("--raw") => (Input::Raw(number(value)?), rest),
             Some("--pe-base") => (Input::PeBase(number(value)?), rest),
+            Some("--fixup-base") => (Input::Fixups(number(value)?), rest),
             Some("--reloc-base") => (Input::Relocatable(number(value)?), rest),
             Some("--slice") => {
                 let index =
@@ -629,6 +631,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let program = match input {
         Input::Raw(base) => Program::from_raw(&bytes, base)?,
         Input::PeBase(base) => Program::from_pe_at(&bytes, base)?,
+        Input::Fixups(base) => Program::from_elf_relocated(&bytes, base)?,
         Input::Relocatable(base) => Program::from_elf_at(&bytes, base)?,
         Input::Slice(index) => {
             let universal = Universal::parse(&bytes)?;
