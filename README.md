@@ -1,7 +1,8 @@
 # Ferrodora
 
 Ferrodora is an early Rust port of Ghidra. It inspects binaries headlessly
-and lifts x86-64 and AArch64 instructions without external Rust dependencies.
+and lifts x86-64, AArch64, ARM32 and Thumb instructions without external
+Rust dependencies.
 
 ```sh
 cargo run -- info /path/to/program
@@ -140,30 +141,46 @@ programs. Both commands print nothing for an absent directory.
 
 Thin Mach-O maps segments and skips the page-zero guard.
 
-## Lift an x86-64 or AArch64 instruction
+## Lift an instruction
 
 ```sh
 cargo run -- lift tests/parity/fixtures/flow.elf 0x401000
 cargo run -- lift --slice 1 tests/parity/fixtures/sample.fat 0x3000
 cargo run -- lift --raw 0x1000 image.bin 0x1000
 cargo run -- lift --raw-aarch64 0x1000 arm64.bin 0x1000
+cargo run -- lift --raw-arm32 0x1000 arm.bin 0x1000
+cargo run -- lift --raw-thumb 0x1000 thumb.bin 0x1000
+cargo run -- lift tests/parity/fixtures/interwork.o 0x1000c
 ```
 
 `lift` prints the length, assembly and ordered p-code for one instruction.
-The CLI and `analysis::lift` select the processor from the ELF64, PE32+ or
-Mach-O header, including the selected slice of a universal binary. Raw
-input defaults to x86-64. Use `--raw-aarch64 BASE` or
-`analysis::lift_raw(&program, pc, Architecture::AArch64)` for raw A64 bytes.
-Instructions must fit in one executable block. A64 instructions are four
-bytes long and require four-byte alignment. The x86-64 limit is 15 bytes.
+The CLI and `analysis::lift` select the processor from ELF, PE or Mach-O,
+including the selected slice of a universal binary. Raw input defaults to
+x86-64. Use the flags above or pass an `Architecture` to `analysis::lift_raw`.
+Instructions must fit in one executable block. A32 and A64 require four-byte
+alignment. Thumb and Thumb-2 use two or four bytes at even addresses.
+The x86-64 limit is 15 bytes.
+
+For little-endian ARM ELF32, the initial mode follows section mapping symbols
+(`$a` for ARM, `$t` for Thumb, `$d` for data), then function symbols, then
+the entry point's low bit. PE32 uses the machine ID (ARM, Thumb or ARMNT).
+ARM Mach-O defaults to A32. Supply an aligned instruction address.
+For a tagged function pointer, `analysis::LiftContext::arm_pointer` returns
+the mode and aligned address.
+
+Each standalone lift starts in the selected mode's default context. To decode
+a sequence, use `LiftContext::lift` and pass the instruction's
+`fallthrough_context` to the next lift. This preserves Thumb IT conditions
+and link-register state. Use `target_context` for a direct branch or call,
+including BLX, which switches modes at the destination. Indirect exchanges
+require a known target pointer to determine the mode.
 
 The native Rust interpreter embeds the pinned Ghidra SLEIGH tables for
-`x86:LE:64:default` and `AARCH64:LE:64:v8A`. Each lift starts in the
-language's default context. No Ghidra installation or JVM is needed to
-build or run Ferrodora.
+`x86:LE:64:default`, `AARCH64:LE:64:v8A`, `ARM:LE:32:v8` and `ARM:LE:32:v8T`.
+No Ghidra installation or JVM is needed to build or run Ferrodora.
 
 The [lifting comparisons](tests/parity/README.md#instruction-lifting)
-matched Ghidra on 82,041 x86-64 inputs and 91,406 AArch64 inputs.
+matched Ghidra on 82,041 x86-64, 91,406 AArch64, 65,568 ARM32 and 131,108 Thumb inputs.
 These are sampled checks. AArch64 coverage excludes big-endian data and
 the separate Apple Silicon language. When Ghidra emits `UNIMPLEMENTED`,
 the lifter preserves that operation and function analysis stops.
@@ -177,12 +194,12 @@ printf 'next\nnext\nshow\n' | cargo run -- open flow.frd at-return.frd
 cargo run -- open at-return.frd
 ```
 
-`analyze` accepts a known function entry in an x86-64 or AArch64 ELF, PE or thin Mach-O.
+`analyze` accepts a known function entry in a supported ELF, PE or thin Mach-O.
 It reports reachable ranges, basic blocks, direct edges, instruction text and
 p-code. Function analysis follows fallthrough and direct unconditional jumps.
 It stops on a return or a revisit and rejects calls, conditional or indirect
 transfers, complex flow, overlapping instructions and functions exceeding
-65,536 instructions. A known constant copied to RAX or X0 and preserved until return
+65,536 instructions. A known constant copied to RAX, X0 or R0 and preserved until return
 produces a C return statement. Writes to aliases such as AH invalidate it.
 Use `lift` to inspect individual instructions independently of these limits.
 
@@ -233,7 +250,8 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 The headless import foundation and the planned loader checks are implemented
 for the pinned corpus. Loader coverage is scoped to the formats, architectures
 and relocation types described above. Processor lifting comparisons cover
-x86-64 long mode and little-endian AArch64 v8A. Next, extend the interpreter
+x86-64 long mode, little-endian AArch64 v8A and little-endian ARM v8 in
+ARM and Thumb modes. Next, extend the interpreter
 and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

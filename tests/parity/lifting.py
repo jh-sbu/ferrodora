@@ -11,7 +11,11 @@ import zlib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+ARM_SLA = 'ARM/data/languages/ARM8_le.sla'
+ARM_SHA = '8b30b79d2b5029083d3923905879c5a7b155768cdeb2c6c31a39908ad5e86f9d'
 LANGUAGES = {
+    'arm32': ('ARM:LE:32:v8', ARM_SLA, 'arm32', ARM_SHA),
+    'thumb': ('ARM:LE:32:v8T', ARM_SLA, 'thumb', ARM_SHA),
     'x86-64': ('x86:LE:64:default', 'x86/data/languages/x86-64.sla', 'lift',
                '302318e581190f1d5d01c0d10a68e790cbfc2c8429b3127bd3804a19438233cc'),
     'aarch64': ('AARCH64:LE:64:v8A', 'AARCH64/data/languages/AARCH64.sla', 'aarch64',
@@ -31,6 +35,24 @@ def generated(seed, prefixes, modrm, count, random_prefixes):
 
 
 def batches(arch, root):
+    if arch in ('arm32', 'thumb'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        arm = arch == 'arm32'
+        digest = ('9b457a5877bad75dc09d64359c6a1d99fcd94de2705e20033cbe99156e6c6a5a' if arm else
+                  '6d7cdd9bbd0fbedecb9ead57579f01297509b3140976b8b0dc102ed22dce1072')
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(320)
+        if arm:
+            yield 'encodings', '2dd0d1a65062339d0cd1ee77cff395043945bbfb919053daa1fe7b51669af25d', (
+                (i << 16 | rng.randrange(65536)).to_bytes(4, 'little') + bytes(12) for i in range(65536))
+        else:
+            yield 'halfwords', 'cf8285615b37f19435d5152da2ffe8d1b519c5bbf4da36516c5f83aa70d8863e', (
+                (rng.randrange(65536) << 16 | i).to_bytes(4, 'little') + bytes(12) for i in range(65536))
+            rng = random.Random(321)
+            yield 'wide', '46005271322b96da0b3244e8960da7e74fd6c908dcc1da9b01b784de7da30a97', (
+                (i << 16 | rng.randrange(0xe800, 65536)).to_bytes(4, 'little') + bytes(12)
+                for i in range(65536))
+        return
     if arch == 'aarch64':
         examples = (HERE / 'fixtures/aarch64.hex').read_text().split()
         yield 'examples', '24b5ecdf14df4a49d2d02823d231ce3a0431d00b2945e748d597f0c35df316c0', (
@@ -70,7 +92,8 @@ def main():
 def compare(headless, arch):
     processor, path, fixture, digest = LANGUAGES[arch]
     sla = (headless.parent.parent / 'Ghidra/Processors' / path).read_bytes()
-    language = ROOT / f'src/analysis/{arch}.packed'
+    table = 'arm32' if arch == 'thumb' else arch
+    language = ROOT / f'src/analysis/{table}.packed'
     if hashlib.sha256(sla).hexdigest() != digest or zlib.decompress(sla[4:]) != language.read_bytes():
         raise ValueError(f'expected the pinned Ghidra 12.3 DEV {arch} language')
     with tempfile.TemporaryDirectory(prefix='ferrodora-lift-') as tmp:

@@ -119,8 +119,8 @@ Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 ## Instruction lifting
 
 Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
-as above. Both languages run by default. Pass `--arch aarch64` or
-`--arch x86-64` to select one. The runner uses Python 3.9+ and verifies the SHA-256
+as above. All four languages run by default. Use `--arch` with `arm32`,
+`thumb`, `aarch64` or `x86-64` to select one. The runner uses Python 3.9+ and verifies the SHA-256
 of the installed language file and each generated input batch. It also checks
 the embedded tables against the installed file. The resource is the zlib
 payload of Ghidra's SLA v4 file after decompression. To regenerate it from
@@ -131,7 +131,8 @@ python3 - <<'PY'
 from pathlib import Path
 import os, zlib
 root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
-for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('aarch64', 'AARCH64', 'AARCH64')]:
+for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('aarch64', 'AARCH64', 'AARCH64'),
+                              ('arm32', 'ARM', 'ARM8_le')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     Path(f'src/analysis/{name}.packed').write_bytes(zlib.decompress(sla[4:]))
@@ -178,6 +179,31 @@ and 42,813 rejected inputs matched. The records include 33 instances of
 and logs expansion errors for some indexed `bfdot` and `usdot` forms.
 The comparison checks those records exactly. The batches sample the
 encoding space and do not verify CPU execution or alternative contexts.
+
+### ARM32 and Thumb lifting
+
+The little-endian v8 and v8T languages share `ARM8_le.sla`. Their default
+TMode values are 0 and 1 respectively. The 32 ARM and 36 Thumb examples
+cover arithmetic, predication, memory, register lists, branches, interworking,
+system operations and floating point. The offline test checks the exact facts
+and rejects every truncated example prefix.
+
+| Language | Inputs | Decoded | Rejected | P-code records |
+| --- | ---: | ---: | ---: | ---: |
+| `ARM:LE:32:v8` | 65,568 | 53,382 | 12,186 | 532,340 |
+| `ARM:LE:32:v8T` | 131,108 | 102,985 | 28,123 | 524,912 |
+
+The ARM batch visits every high halfword with a seeded low halfword.
+The first Thumb batch visits every initial halfword with a seeded second
+halfword. The second visits every second halfword with a seeded wide prefix
+from 0xe800 through 0xffff. All slots matched Ghidra 12.3 DEV. These samples
+compare independent instructions in default context and exclude big-endian
+and M-profile languages.
+
+Separate Rust tests exercise IT blocks, LRset, BLX target and fallthrough
+modes, address wraparound and mixed ARM/data/Thumb ELF mapping symbols.
+Rebuild the mixed object in `fixtures/` with
+`clang -target armv8-none-eabi -c interwork.s -o interwork.o`.
 
 ## Analysis comparisons
 
