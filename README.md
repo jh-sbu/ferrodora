@@ -1,7 +1,7 @@
 # Ferrodora
 
-Ferrodora is an early Rust port of Ghidra. The current milestone is a headless
-binary inspector with no external Rust dependencies.
+Ferrodora is an early Rust port of Ghidra. It supports headless binary
+inspection and x86-64 instruction lifting with no external Rust dependencies.
 
 ```sh
 cargo run -- info /path/to/program
@@ -140,6 +140,27 @@ programs. Both commands print nothing for an absent directory.
 
 Thin Mach-O maps segments and skips the page-zero guard.
 
+## Lift an x86-64 instruction
+
+```sh
+cargo run -- lift tests/parity/fixtures/flow.elf 0x401000
+cargo run -- lift --raw 0x1000 image.bin 0x1000
+```
+
+`lift` prints the length, assembly and ordered p-code for one instruction.
+It accepts the mapping options of `read`. The Rust API is `analysis::lift`.
+Both use the default long-mode context for each instruction and require the
+bytes to fit in one executable block. Raw input assumes x86-64. Invalid,
+truncated and over-15-byte instructions fail.
+
+The native Rust interpreter uses the compiled `x86:LE:64:default` SLEIGH
+tables embedded from the pinned Ghidra build. It resolves prefix context,
+addressing modes and nested operands before expanding p-code templates.
+No Ghidra installation or JVM is needed to build or run Ferrodora.
+The [lifting comparison](tests/parity/README.md#x86-64-lifting) matched all
+82,041 inputs against Ghidra, including 49,546 decoded instructions and
+32,495 rejected inputs. This is sampled coverage of the pinned language.
+
 ## Analyze and navigate a function
 
 ```sh
@@ -151,13 +172,12 @@ cargo run -- open at-return.frd
 
 `analyze` accepts a known function entry in an x86-64 ELF, PE or thin Mach-O.
 It reports reachable ranges, basic blocks, direct edges, instruction text and
-p-code. The native long-mode decoder handles one-byte NOP, near RET, short
-and near direct JMP, and immediate MOV to the first eight 32-bit or 64-bit
-registers (B8–BF with optional REX.W byte 48). A constant reaching RAX at
-RET produces a C return statement. Analysis stops on revisiting an instruction
-and rejects unsupported encodings, overlapping instructions, code outside
-executable blocks and functions exceeding 65,536 instructions. The Rust
-lifting API assumes x86-64 for explicitly imported raw bytes.
+p-code. Function analysis follows fallthrough and direct unconditional jumps.
+It stops on a return or a revisit and rejects calls, conditional or indirect
+transfers, complex flow, overlapping instructions and functions exceeding
+65,536 instructions. A known constant copied to RAX and preserved until RET
+produces a C return statement. Writes to aliases such as AH invalidate it.
+Use `lift` to inspect individual instructions independently of these limits.
 
 `project` saves a self-contained image and entry. `open` recomputes the analysis
 and restores the cursor. Use `show` for the current instruction, `list` for the
@@ -204,11 +224,12 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 | Projects, UI, and extensibility | `Framework/DB`, `Project`, `Docking`, and feature modules | Verify project persistence and migrations, repeatable headless analysis, interactive code navigation, and extension and scripting interfaces. Track each mirrored module until it has a parity test. |
 
 The headless import foundation and the planned loader checks are implemented
-for the pinned corpus. The next milestone is processor lifting. Loader coverage
+for the pinned corpus. The first language for processor lifting is x86-64. Loader coverage
 is scoped to the formats, architectures and relocation types described above.
-The x86-64 subset, constant propagation, single-function snapshots and terminal
-navigation are initial implementations. A SLEIGH engine, broader language
-coverage, automatic function discovery, general decompilation, multi-program
+The interpreter currently targets the SLEIGH features in the pinned x86-64
+language. Next, extend lifting comparisons to other languages in the mirror.
+Constant propagation, single-function snapshots and terminal navigation are
+initial implementations. Automatic function discovery, general decompilation, multi-program
 projects, desktop UI and plugin compatibility remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
 comparisons and outstanding modules and language IDs.

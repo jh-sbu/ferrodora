@@ -116,6 +116,43 @@ additional checks with `VirtualSize` set to four bytes, Ghidra 12.3 DEV and
 Ferrodora both returned four file bytes followed by four zero bytes.
 Ghidra 12.1.2 stopped at the fourth byte in the earlier check.
 
+## x86-64 lifting
+
+Run `python3 tests/parity/lifting.py` with the JDK and `GHIDRA_HEADLESS` set
+as above. This separate comparison uses Python 3.9+ and verifies the SHA-256
+of the installed language file and each generated input batch. It also checks
+the embedded tables against the installed file. The resource is the zlib
+payload of Ghidra's SLA v4 file after decompression. To regenerate it from
+the pinned distribution, run from the repository root
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import os, zlib
+root = Path(os.environ['GHIDRA_HEADLESS']).resolve().parent.parent
+sla = (root / 'Ghidra/Processors/x86/data/languages/x86-64.sla').read_bytes()
+assert sla[:4] == b'sla\x04'
+Path('src/analysis/x86-64.packed').write_bytes(zlib.decompress(sla[4:]))
+PY
+```
+
+`LiftFacts.java` uses Ghidra's pseudo-disassembler at the start of each
+16-byte slot, starting at 0x401000, with automatic analysis disabled.
+The Rust test compares rejection or exact length, text and every ordered
+p-code operation, including temporary offsets and operand sizes. LOAD and
+STORE space IDs are translated by name to Ferrodora's local IDs. The 57
+examples in `lift.hex` cover prefixes, addressing, arithmetic, stack and
+control transfers, string operations, x87, SSE, AVX and AVX-512.
+`cargo test --offline` checks these against `lift.facts` exported by Ghidra
+and repeats decoding with truncated input.
+
+Two seeded batches sweep opcode bytes with different prefixes and ModR/M
+values and include random byte sequences. Across all three batches the
+pinned build matched 49,546 instructions (404,852 p-code operations) and
+32,495 rejected inputs. These checks cover the default long-mode context.
+They do not establish exhaustive encoding coverage, CPU execution semantics,
+other processor modes, or function-level control flow.
+
 ## Analysis comparisons
 
 Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use

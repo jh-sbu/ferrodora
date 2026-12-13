@@ -1,0 +1,49 @@
+// Decode each 16-byte slot independently in default long mode.
+// @category Ferrodora
+import ghidra.app.script.GhidraScript;
+import ghidra.app.util.PseudoDisassembler;
+import ghidra.program.model.pcode.PcodeOp;
+import ghidra.program.model.pcode.Varnode;
+import java.io.PrintWriter;
+
+public class LiftFacts extends GhidraScript {
+    private String operand(Varnode v) {
+        if (v == null) return "-";
+        return String.format("%s:%x:%d", v.getAddress().getAddressSpace().getName(), v.getOffset(), v.getSize());
+    }
+
+    public void run() throws Exception {
+        var dis = new PseudoDisassembler(currentProgram);
+        try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
+            for (long pc = currentProgram.getMinAddress().getOffset();
+                    pc <= currentProgram.getMaxAddress().getOffset(); pc += 16) {
+                var ins = dis.disassemble(toAddr(pc));
+                if (ins == null) {
+                    out.printf("invalid:%x%n", pc);
+                    continue;
+                }
+                out.printf("len:%x=%d%nins:%x=%s%n", pc, ins.getLength(), pc, ins);
+                int index = 0;
+                for (var op : ins.getPcode()) {
+                    out.printf("op:%x:%d=%s %s", pc, index++, operand(op.getOutput()), op.getMnemonic());
+                    for (int i = 0; i < op.getNumInputs(); i++) {
+                        var input = op.getInput(i);
+                        if (i == 0 && (op.getOpcode() == PcodeOp.LOAD || op.getOpcode() == PcodeOp.STORE)) {
+                            var space = currentProgram.getAddressFactory().getAddressSpace((int)input.getOffset());
+                            int id = switch (space.getName()) {
+                                case "ram" -> 0;
+                                case "register" -> 1;
+                                case "const" -> 2;
+                                case "unique" -> 3;
+                                default -> throw new Exception("Unknown memory space " + space);
+                            };
+                            out.printf(" const:%x:%d", id, input.getSize());
+                        } else out.print(" " + operand(input));
+                    }
+                    out.println();
+                }
+            }
+            out.println("END");
+        }
+    }
+}
