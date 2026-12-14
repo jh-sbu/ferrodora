@@ -961,6 +961,22 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-jvm") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Jvm), rest)
                 }
+                Some("--raw-loongarch32-f32") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::LoongArch32Ilp32f),
+                    rest,
+                ),
+                Some("--raw-loongarch32-f64") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::LoongArch32Ilp32d),
+                    rest,
+                ),
+                Some("--raw-loongarch64-f32") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::LoongArch64Lp64f),
+                    rest,
+                ),
+                Some("--raw-loongarch64-f64") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::LoongArch64Lp64d),
+                    rest,
+                ),
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

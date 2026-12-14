@@ -1165,6 +1165,10 @@ fn live_ghidra_comparison() {
         "hcs12-legacy" => Architecture::Hcs12Legacy,
         "hexagon" => Architecture::Hexagon,
         "jvm" => Architecture::Jvm,
+        "loongarch32-ilp32f" => Architecture::LoongArch32Ilp32f,
+        "loongarch32-ilp32d" => Architecture::LoongArch32Ilp32d,
+        "loongarch64-lp64f" => Architecture::LoongArch64Lp64f,
+        "loongarch64-lp64d" => Architecture::LoongArch64Lp64d,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1608,6 +1612,35 @@ fn ghidra_jvm_examples() {
         include_str!("parity/fixtures/jvm.hex"),
         include_str!("parity/fixtures/jvm.facts"),
     );
+}
+
+#[test]
+fn ghidra_loongarch_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            LoongArch32Ilp32f,
+            include_str!("parity/fixtures/loongarch32-ilp32f.hex"),
+            include_str!("parity/fixtures/loongarch32-ilp32f.facts"),
+        ),
+        (
+            LoongArch32Ilp32d,
+            include_str!("parity/fixtures/loongarch32-ilp32d.hex"),
+            include_str!("parity/fixtures/loongarch32-ilp32d.facts"),
+        ),
+        (
+            LoongArch64Lp64f,
+            include_str!("parity/fixtures/loongarch64-lp64f.hex"),
+            include_str!("parity/fixtures/loongarch64-lp64f.facts"),
+        ),
+        (
+            LoongArch64Lp64d,
+            include_str!("parity/fixtures/loongarch64-lp64d.hex"),
+            include_str!("parity/fixtures/loongarch64-lp64d.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
 }
 
 #[test]

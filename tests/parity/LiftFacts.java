@@ -60,6 +60,7 @@ public class LiftFacts extends GhidraScript {
                                 case "constantPool" -> 21;
                                 case "localVariableArray" -> 22;
                                 case "parameterSpace" -> 23;
+                                case "iocsr" -> 24;
                                 default -> throw new Exception("Unknown memory space " + space);
                             };
                             out.printf(" const:%x:%d", id, input.getSize());

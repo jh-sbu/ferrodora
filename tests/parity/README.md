@@ -232,7 +232,11 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('hcs12', 'HCS12', 'HCS12'),
                               ('hcs12x', 'HCS12', 'HCS12X'),
                               ('hexagon', 'Hexagon', 'hexagon'),
-                              ('jvm', 'JVM', 'JVM')]:
+                              ('jvm', 'JVM', 'JVM'),
+                              ('loongarch32_f32', 'Loongarch', 'loongarch32_f32'),
+                              ('loongarch32_f64', 'Loongarch', 'loongarch32_f64'),
+                              ('loongarch64_f32', 'Loongarch', 'loongarch64_f32'),
+                              ('loongarch64_f64', 'Loongarch', 'loongarch64_f64')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -649,6 +653,18 @@ array and stack operations, arithmetic, type conversions, comparisons,
 branches, returns, invokes, field/object instructions, and `wide`-prefixed
 forms. The live comparison sweeps 4,096 1-byte opcodes and all 256 `0xc4`
 `wide`-prefixed opcodes, matching **4,397 inputs** against Ghidra 12.3 DEV.
+
+### LoongArch (32-bit and 64-bit)
+
+All four LoongArch languages in `loongarch.ldefs` (`Loongarch:LE:32:ilp32f`,
+`Loongarch:LE:32:ilp32d`, `Loongarch:LE:64:lp64f`, and `Loongarch:LE:64:lp64d`)
+are covered across their four compiled SLA tables (`loongarch32_f32.sla`,
+`loongarch32_f64.sla`, `loongarch64_f32.sla`, and `loongarch64_f64.sla`),
+including the `iocsr` address space.
+
+Each variant has a 45-instruction `.hex` fixture plus a 4,096-input sweep over
+all 1,024 top-10-bit opcode prefixes, matching **16,564 inputs** against Ghidra
+12.3 DEV.
 
 ## Analysis comparisons
 

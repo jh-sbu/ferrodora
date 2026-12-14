@@ -219,6 +219,14 @@ HEXAGON_SLA = 'Hexagon/data/languages/hexagon.sla'
 HEXAGON_SHA = 'f1921f5a5fbf23b882b4727387b2c8a3dd0e39bac9497e1449a41f1e3c76e8b4'
 JVM_SLA = 'JVM/data/languages/JVM.sla'
 JVM_SHA = '71f5050d34f7e9809d52825d2543dc819db56dc2bb4728b909c844015521c2d4'
+LOONGARCH32_F32_SLA = 'Loongarch/data/languages/loongarch32_f32.sla'
+LOONGARCH32_F32_SHA = 'ecb9f758bdd12b5f2c5345f5959ef47dfdc52faa3eb5b04ece777dab611eebc8'
+LOONGARCH32_F64_SLA = 'Loongarch/data/languages/loongarch32_f64.sla'
+LOONGARCH32_F64_SHA = '9e8e7ff5c677c0393d3cba3421fa5e8e18626a3fdf52a4d254a6c02a050a4e7c'
+LOONGARCH64_F32_SLA = 'Loongarch/data/languages/loongarch64_f32.sla'
+LOONGARCH64_F32_SHA = 'ce8b5899add0f60bd5d7fa55aa8e29454152db43fc57a2c15fec4ab44a7b67ae'
+LOONGARCH64_F64_SLA = 'Loongarch/data/languages/loongarch64_f64.sla'
+LOONGARCH64_F64_SHA = 'f2092973124039dbf8e60c66f10919965069c06ef4b1c0e13a36f85e30a746e8'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -374,6 +382,10 @@ LANGUAGES = {
     'hcs12-legacy': ('HCS12:BE:24:default', HCS12X_SLA, 'hcs12x', HCS12X_SHA),
     'hexagon': ('Hexagon:LE:32:default', HEXAGON_SLA, 'hexagon', HEXAGON_SHA),
     'jvm': ('JVM:BE:32:default', JVM_SLA, 'jvm', JVM_SHA),
+    'loongarch32-ilp32f': ('Loongarch:LE:32:ilp32f', LOONGARCH32_F32_SLA, 'loongarch32-ilp32f', LOONGARCH32_F32_SHA),
+    'loongarch32-ilp32d': ('Loongarch:LE:32:ilp32d', LOONGARCH32_F64_SLA, 'loongarch32-ilp32d', LOONGARCH32_F64_SHA),
+    'loongarch64-lp64f': ('Loongarch:LE:64:lp64f', LOONGARCH64_F32_SLA, 'loongarch64-lp64f', LOONGARCH64_F32_SHA),
+    'loongarch64-lp64d': ('Loongarch:LE:64:lp64d', LOONGARCH64_F64_SLA, 'loongarch64-lp64d', LOONGARCH64_F64_SHA),
 }
 
 
@@ -836,6 +848,20 @@ def batches(arch, root):
         yield 'wide', 'f263497b5f5cc833ffb0318dcba98c21f60a34b1ec1fb5b77db03634bcf338bf', (
             bytes([0xc4, i & 0xff]) + rng.randbytes(14) for i in range(256))
         return
+    if arch.startswith('loongarch'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = {
+            'loongarch32-ilp32f': 'd4655a9f3a282eb644820d8f7a57a1595b60f403b40db9703dddb3a997002dda',
+            'loongarch32-ilp32d': 'ea336f44c3a917687c8493b2e44289e66bbed7c980693a6145be8ac5fa7eb886',
+            'loongarch64-lp64f': 'be6ebe41b1e2e6c270260b0504d420f8daa0e25799e463ef7e10889c2e02067c',
+            'loongarch64-lp64d': '8d60dc0a2b66615ff8e27f29a00e813c9ab780210142358640075417bc5e880a',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(3000)
+        yield 'opcodes', 'b2f76a32d7f4a6ec7e6208a04b837bfca33212cd0f982b69c694d6ba1c5b782b', (
+            (((top << 22) | rng.getrandbits(22)).to_bytes(4, 'little') + b'\0' * 12)
+            for top in range(1024) for _ in range(4))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -983,6 +1009,10 @@ def compare(headless, arch):
         'hc08-mc68hc908qy4': 'hc08',
         'hcs08-mc9s08gb60': 'hcs08',
         'hcs12-legacy': 'hcs12x',
+        'loongarch32-ilp32f': 'loongarch32_f32',
+        'loongarch32-ilp32d': 'loongarch32_f64',
+        'loongarch64-lp64f': 'loongarch64_f32',
+        'loongarch64-lp64d': 'loongarch64_f64',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"

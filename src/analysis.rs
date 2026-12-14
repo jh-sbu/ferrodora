@@ -36,6 +36,7 @@ pub const PACKET: u32 = 20;
 pub const CONSTANT_POOL: u32 = 21;
 pub const LOCAL_VARIABLE_ARRAY: u32 = 22;
 pub const PARAMETER_SPACE: u32 = 23;
+pub const IOCSR: u32 = 24;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -229,6 +230,10 @@ pub enum Architecture {
     Hcs12Legacy,
     Hexagon,
     Jvm,
+    LoongArch32Ilp32f,
+    LoongArch32Ilp32d,
+    LoongArch64Lp64f,
+    LoongArch64Lp64d,
 }
 
 impl Architecture {
@@ -594,7 +599,9 @@ impl Architecture {
             | Self::Bpf
             | Self::Cr16C
             | Self::Hexagon
-            | Self::Jvm => 4,
+            | Self::Jvm
+            | Self::LoongArch32Ilp32f
+            | Self::LoongArch32Ilp32d => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected

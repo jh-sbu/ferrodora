@@ -190,6 +190,7 @@ cargo run -- lift --raw-hcs08 0x2000 hcs08.bin 0x2000
 cargo run -- lift --raw-hcs12 0x401000 hcs12.bin 0x401000
 cargo run -- lift --raw-hexagon 0x401000 hexagon.bin 0x401000
 cargo run -- lift --raw-jvm 0x401000 jvm.bin 0x401000
+cargo run -- lift --raw-loongarch64-f64 0x401000 loongarch64.bin 0x401000
 cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
 cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
@@ -267,6 +268,7 @@ matched Ghidra on these samples.
 | HCS12 | All 4 `HC-12`/`HCS-12`/`HCS-12X`/`HCS12` variants (16-bit and 24-bit paged) | 20,660 |
 | Hexagon | `Hexagon:LE:32:default` (Qualcomm Hexagon V69 QDSP6 32-bit LE) | 4,141 |
 | JVM | `JVM:BE:32:default` (Java Virtual Machine 32-bit BE bytecode) | 4,397 |
+| Loongarch | All 4 `Loongarch:LE:{32,64}:{ilp32f,ilp32d,lp64f,lp64d}` variants | 16,564 |
 
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -359,8 +361,9 @@ both DATA variants (`DATA:LE:64:default` and `DATA:BE:64:default`),
 all 13 Dalvik variants (`default`, `DEX_Base`, `DEX_KitKat`–`DEX_Android13`, and `ODEX_KitKat`),
 all 6 HCS08 variants (`HC05`, `HC08`, `HCS08`, and MCU sub-variants),
 all 4 HCS12 variants (`HC-12`, `HCS-12`, `HCS-12X`, and deprecated `HCS12`),
-Hexagon (`Hexagon:LE:32:default`), and
-JVM (`JVM:BE:32:default`). Continue extending the
+Hexagon (`Hexagon:LE:32:default`),
+JVM (`JVM:BE:32:default`), and
+all 4 LoongArch variants (`ilp32f`, `ilp32d`, `lp64f`, `lp64d`). Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program
