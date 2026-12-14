@@ -1169,6 +1169,8 @@ fn live_ghidra_comparison() {
         "loongarch32-ilp32d" => Architecture::LoongArch32Ilp32d,
         "loongarch64-lp64f" => Architecture::LoongArch64Lp64f,
         "loongarch64-lp64d" => Architecture::LoongArch64Lp64d,
+        "m16c60" => Architecture::M16C60,
+        "m16c80" => Architecture::M16C80,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1637,6 +1639,25 @@ fn ghidra_loongarch_examples() {
             LoongArch64Lp64d,
             include_str!("parity/fixtures/loongarch64-lp64d.hex"),
             include_str!("parity/fixtures/loongarch64-lp64d.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_m16c_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            M16C60,
+            include_str!("parity/fixtures/m16c60.hex"),
+            include_str!("parity/fixtures/m16c60.facts"),
+        ),
+        (
+            M16C80,
+            include_str!("parity/fixtures/m16c80.hex"),
+            include_str!("parity/fixtures/m16c80.facts"),
         ),
     ] {
         examples(arch, hex, facts);

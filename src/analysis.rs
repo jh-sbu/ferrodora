@@ -234,6 +234,8 @@ pub enum Architecture {
     LoongArch32Ilp32d,
     LoongArch64Lp64f,
     LoongArch64Lp64d,
+    M16C60,
+    M16C80,
 }
 
 impl Architecture {
@@ -588,7 +590,9 @@ impl Architecture {
             | Self::Mx51
             | Self::Hcs12
             | Self::Hcs12X
-            | Self::Hcs12Legacy => 3,
+            | Self::Hcs12Legacy
+            | Self::M16C60
+            | Self::M16C80 => 3,
             Self::TiMsp430X
             | Self::Avr32
             | Self::M68000
@@ -918,6 +922,8 @@ impl LiftContext {
                         | Architecture::DataLe
                         | Architecture::DataBe
                         | Architecture::Jvm
+                        | Architecture::M16C60
+                        | Architecture::M16C80
                 ) =>
             {
                 1
@@ -951,7 +957,14 @@ impl LiftContext {
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
             a if a.is_m68k() || a.is_dalvik() => 24,
-            a if a.is_hcs12() || a == Architecture::Jvm => 16,
+            a if a.is_hcs12()
+                || matches!(
+                    a,
+                    Architecture::Jvm | Architecture::M16C60 | Architecture::M16C80
+                ) =>
+            {
+                16
+            }
             a if a.is_x86() => 15,
             a if a.is_mips()
                 || a.is_msp430()

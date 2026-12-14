@@ -27,6 +27,7 @@ CHECKS = {
     'Ghidra/Processors/Hexagon': 'LiftFacts.java (default variant)',
     'Ghidra/Processors/JVM': 'LiftFacts.java (default variant)',
     'Ghidra/Processors/Loongarch': 'LiftFacts.java (all 4 variants)',
+    'Ghidra/Processors/M16C': 'LiftFacts.java (both variants)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -194,6 +195,8 @@ LIFTING = {
     'Loongarch:LE:32:ilp32d': 'loongarch32-ilp32d.hex, lifting.py',
     'Loongarch:LE:64:lp64f': 'loongarch64-lp64f.hex, lifting.py',
     'Loongarch:LE:64:lp64d': 'loongarch64-lp64d.hex, lifting.py',
+    'M16C/60:LE:16:default': 'm16c60.hex, lifting.py',
+    'M16C/80:LE:16:default': 'm16c80.hex, lifting.py',
 }
 
 

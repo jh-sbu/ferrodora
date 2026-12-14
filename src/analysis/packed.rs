@@ -155,6 +155,8 @@ impl Architecture {
             Self::LoongArch32Ilp32d => include_bytes!("loongarch32_f64.packed"),
             Self::LoongArch64Lp64f => include_bytes!("loongarch64_f32.packed"),
             Self::LoongArch64Lp64d => include_bytes!("loongarch64_f64.packed"),
+            Self::M16C60 => include_bytes!("m16c_60.packed"),
+            Self::M16C80 => include_bytes!("m16c_80.packed"),
         }
     }
 
@@ -291,6 +293,8 @@ impl Architecture {
             LazyLock::new(|| parse(Architecture::LoongArch64Lp64f));
         static LOONGARCH64_F64: LazyLock<Language> =
             LazyLock::new(|| parse(Architecture::LoongArch64Lp64d));
+        static M16C60: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M16C60));
+        static M16C80: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M16C80));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -418,6 +422,8 @@ impl Architecture {
             Self::LoongArch32Ilp32d => &LOONGARCH32_F64,
             Self::LoongArch64Lp64f => &LOONGARCH64_F32,
             Self::LoongArch64Lp64d => &LOONGARCH64_F64,
+            Self::M16C60 => &M16C60,
+            Self::M16C80 => &M16C80,
         }
     }
 

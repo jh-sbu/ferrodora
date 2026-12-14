@@ -977,6 +977,12 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                     Input::Raw(number(value)?, Architecture::LoongArch64Lp64d),
                     rest,
                 ),
+                Some("--raw-m16c60") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::M16C60), rest)
+                }
+                Some("--raw-m16c80") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::M16C80), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

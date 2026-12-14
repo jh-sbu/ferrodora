@@ -236,7 +236,9 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('loongarch32_f32', 'Loongarch', 'loongarch32_f32'),
                               ('loongarch32_f64', 'Loongarch', 'loongarch32_f64'),
                               ('loongarch64_f32', 'Loongarch', 'loongarch64_f32'),
-                              ('loongarch64_f64', 'Loongarch', 'loongarch64_f64')]:
+                              ('loongarch64_f64', 'Loongarch', 'loongarch64_f64'),
+                              ('m16c_60', 'M16C', 'M16C_60'),
+                              ('m16c_80', 'M16C', 'M16C_80')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -665,6 +667,17 @@ including the `iocsr` address space.
 Each variant has a 45-instruction `.hex` fixture plus a 4,096-input sweep over
 all 1,024 top-10-bit opcode prefixes, matching **16,564 inputs** against Ghidra
 12.3 DEV.
+
+### Renesas M16C (M16C/60 and M16C/80)
+
+Both M16C languages (`M16C/60:LE:16:default` and `M16C/80:LE:16:default`,
+24-bit `RAM` address space) are covered across their two compiled SLA tables
+(`M16C_60.sla` and `M16C_80.sla`).
+
+`m16c60.hex` and `m16c80.hex` (45 distinct mnemonics each) cover variable-length
+little-endian M16C instructions, addressing modes, bit/string/arithmetic ops,
+and branches. The live comparison sweeps 4,096 1-byte opcodes per variant,
+matching **8,282 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

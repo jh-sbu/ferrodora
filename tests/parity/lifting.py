@@ -227,6 +227,10 @@ LOONGARCH64_F32_SLA = 'Loongarch/data/languages/loongarch64_f32.sla'
 LOONGARCH64_F32_SHA = 'ce8b5899add0f60bd5d7fa55aa8e29454152db43fc57a2c15fec4ab44a7b67ae'
 LOONGARCH64_F64_SLA = 'Loongarch/data/languages/loongarch64_f64.sla'
 LOONGARCH64_F64_SHA = 'f2092973124039dbf8e60c66f10919965069c06ef4b1c0e13a36f85e30a746e8'
+M16C_60_SLA = 'M16C/data/languages/M16C_60.sla'
+M16C_60_SHA = '759b54687a21e86e8033d5f1bad64297df0dd4d9eebafbe523716a9e55726789'
+M16C_80_SLA = 'M16C/data/languages/M16C_80.sla'
+M16C_80_SHA = '7e17d138085c78136dd29c491bc43b7f51f6a3a426fda00e4c34937823591c27'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -386,6 +390,8 @@ LANGUAGES = {
     'loongarch32-ilp32d': ('Loongarch:LE:32:ilp32d', LOONGARCH32_F64_SLA, 'loongarch32-ilp32d', LOONGARCH32_F64_SHA),
     'loongarch64-lp64f': ('Loongarch:LE:64:lp64f', LOONGARCH64_F32_SLA, 'loongarch64-lp64f', LOONGARCH64_F32_SHA),
     'loongarch64-lp64d': ('Loongarch:LE:64:lp64d', LOONGARCH64_F64_SLA, 'loongarch64-lp64d', LOONGARCH64_F64_SHA),
+    'm16c60': ('M16C/60:LE:16:default', M16C_60_SLA, 'm16c60', M16C_60_SHA),
+    'm16c80': ('M16C/80:LE:16:default', M16C_80_SLA, 'm16c80', M16C_80_SHA),
 }
 
 
@@ -862,6 +868,17 @@ def batches(arch, root):
             (((top << 22) | rng.getrandbits(22)).to_bytes(4, 'little') + b'\0' * 12)
             for top in range(1024) for _ in range(4))
         return
+    if arch.startswith('m16c'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = {
+            'm16c60': 'cf6f4d4dc97fe6d01bd4cea88aa2e8e2cd6fd1f63021b93a9578d60e8dda01e7',
+            'm16c80': '7309c991d8e9c8b62763c97e59e8ac85c53d050bf2d8d7d3e8d73d7259807571',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(1660)
+        yield 'opcodes', 'fe09b5e4d3e7a37a9b2e38e6d663cc89845a81bb689cb10644b8cf85bde360fa', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(4096))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1013,6 +1030,8 @@ def compare(headless, arch):
         'loongarch32-ilp32d': 'loongarch32_f64',
         'loongarch64-lp64f': 'loongarch64_f32',
         'loongarch64-lp64d': 'loongarch64_f64',
+        'm16c60': 'm16c_60',
+        'm16c80': 'm16c_80',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
