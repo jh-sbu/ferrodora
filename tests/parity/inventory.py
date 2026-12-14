@@ -25,6 +25,7 @@ CHECKS = {
     'Ghidra/Processors/HCS08': 'LiftFacts.java (all 6 variants)',
     'Ghidra/Processors/HCS12': 'LiftFacts.java (all 4 variants)',
     'Ghidra/Processors/Hexagon': 'LiftFacts.java (default variant)',
+    'Ghidra/Processors/JVM': 'LiftFacts.java (default variant)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -187,6 +188,7 @@ LIFTING = {
     'HCS-12X:BE:24:default': 'hcs12x.hex, lifting.py',
     'HCS12:BE:24:default': 'hcs12x.hex, lifting.py',
     'Hexagon:LE:32:default': 'hexagon.hex, lifting.py',
+    'JVM:BE:32:default': 'jvm.hex, lifting.py',
 }
 
 

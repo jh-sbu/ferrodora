@@ -3,8 +3,9 @@
 //! `slaformat.cc` into Rust constants. The record layout follows `PackedFormat`
 //! in `marshal.hh`. Never parse bytes from an imported program here.
 use super::{
-    Architecture, BITS, CODEBYTE, CONSTANT, CSREG, DATA, EBITS, ESFR, EXEC_TABLE, EXTMEM, HWSTACK,
-    IFLASH, INTMEM, IO, MEM, PACKET, PORT, RAM, REGISTER, SFR, UNIQUE, XRAM,
+    Architecture, BITS, CODEBYTE, CONSTANT, CONSTANT_POOL, CSREG, DATA, EBITS, ESFR, EXEC_TABLE,
+    EXTMEM, HWSTACK, IFLASH, INTMEM, IO, LOCAL_VARIABLE_ARRAY, MEM, PACKET, PARAMETER_SPACE, PORT,
+    RAM, REGISTER, SFR, UNIQUE, XRAM,
 };
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -149,6 +150,7 @@ impl Architecture {
             Self::Hcs12 => include_bytes!("hcs12.packed"),
             Self::Hcs12X | Self::Hcs12Legacy => include_bytes!("hcs12x.packed"),
             Self::Hexagon => include_bytes!("hexagon.packed"),
+            Self::Jvm => include_bytes!("jvm.packed"),
         }
     }
 
@@ -276,6 +278,7 @@ impl Architecture {
         static HCS12: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hcs12));
         static HCS12X: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hcs12X));
         static HEXAGON: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hexagon));
+        static JVM: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Jvm));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -398,6 +401,7 @@ impl Architecture {
             Self::Hcs12 => &HCS12,
             Self::Hcs12X | Self::Hcs12Legacy => &HCS12X,
             Self::Hexagon => &HEXAGON,
+            Self::Jvm => &JVM,
         }
     }
 
@@ -641,7 +645,7 @@ struct Language {
     unique_base: u64,
     unique_mask: u64,
     sla_spaces: Vec<SpaceInfo>,
-    local_spaces: [SpaceInfo; 21],
+    local_spaces: [SpaceInfo; 24],
     mapped_registers: HashMap<(u32, u64, u32), &'static str>,
 }
 
@@ -735,7 +739,7 @@ fn parse(arch: Architecture) -> Language {
     };
     let mut sla_spaces = vec![unknown; 16];
     sla_spaces[0] = const_info;
-    let mut local_spaces = [unknown; 21];
+    let mut local_spaces = [unknown; 24];
     local_spaces[CONSTANT as usize] = const_info;
     for &s in spaces.slice(&arena) {
         let idx = s.get(INDEX) as usize;
@@ -769,6 +773,9 @@ fn parse(arch: Architecture) -> Language {
                 "XRAM" => XRAM,
                 "io" => IO,
                 "packet" => PACKET,
+                "constantPool" => CONSTANT_POOL,
+                "localVariableArray" => LOCAL_VARIABLE_ARRAY,
+                "parameterSpace" => PARAMETER_SPACE,
                 _ => u32::MAX,
             }
         };

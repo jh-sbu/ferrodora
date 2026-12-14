@@ -33,6 +33,9 @@ pub const IFLASH: u32 = 17;
 pub const XRAM: u32 = 18;
 pub const IO: u32 = 19;
 pub const PACKET: u32 = 20;
+pub const CONSTANT_POOL: u32 = 21;
+pub const LOCAL_VARIABLE_ARRAY: u32 = 22;
+pub const PARAMETER_SPACE: u32 = 23;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -225,6 +228,7 @@ pub enum Architecture {
     Hcs12X,
     Hcs12Legacy,
     Hexagon,
+    Jvm,
 }
 
 impl Architecture {
@@ -589,7 +593,8 @@ impl Architecture {
             | Self::Cpu32
             | Self::Bpf
             | Self::Cr16C
-            | Self::Hexagon => 4,
+            | Self::Hexagon
+            | Self::Jvm => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -905,6 +910,7 @@ impl LiftContext {
                         | Architecture::Bpf
                         | Architecture::DataLe
                         | Architecture::DataBe
+                        | Architecture::Jvm
                 ) =>
             {
                 1
@@ -938,7 +944,7 @@ impl LiftContext {
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
             a if a.is_m68k() || a.is_dalvik() => 24,
-            a if a.is_hcs12() => 16,
+            a if a.is_hcs12() || a == Architecture::Jvm => 16,
             a if a.is_x86() => 15,
             a if a.is_mips()
                 || a.is_msp430()

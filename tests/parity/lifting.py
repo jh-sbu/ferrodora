@@ -217,6 +217,8 @@ HCS12X_SLA = 'HCS12/data/languages/HCS12X.sla'
 HCS12X_SHA = '980ece386543d2023884caa554f44cd29ec9e7deb46f3550f36a41d0ece6f80d'
 HEXAGON_SLA = 'Hexagon/data/languages/hexagon.sla'
 HEXAGON_SHA = 'f1921f5a5fbf23b882b4727387b2c8a3dd0e39bac9497e1449a41f1e3c76e8b4'
+JVM_SLA = 'JVM/data/languages/JVM.sla'
+JVM_SHA = '71f5050d34f7e9809d52825d2543dc819db56dc2bb4728b909c844015521c2d4'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -371,6 +373,7 @@ LANGUAGES = {
     'hcs12x': ('HCS-12X:BE:24:default', HCS12X_SLA, 'hcs12x', HCS12X_SHA),
     'hcs12-legacy': ('HCS12:BE:24:default', HCS12X_SLA, 'hcs12x', HCS12X_SHA),
     'hexagon': ('Hexagon:LE:32:default', HEXAGON_SLA, 'hexagon', HEXAGON_SHA),
+    'jvm': ('JVM:BE:32:default', JVM_SLA, 'jvm', JVM_SHA),
 }
 
 
@@ -821,6 +824,17 @@ def batches(arch, root):
             (((iclass << 28) | (pp << 14) | (rng.getrandbits(32) & ~((0xf << 28) | (3 << 14)))).to_bytes(4, 'little')
              + b'\0' * 12)
             for iclass in range(16) for pp in range(4) for _ in range(64))
+        return
+    if arch == 'jvm':
+        examples = (HERE / 'fixtures/jvm.hex').read_text().split()
+        yield 'examples', '6bbda7e2c81c15c9d8860dd584157503ab0a3ff97c658b2648dcf481abeaaeb0', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(0xcafe)
+        yield 'opcodes', '08f05ddb6bc31ad3d6d9b572223db802ce0bbd0c4ed1b22c6f4c5e17bf9abe11', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(4096))
+        rng = random.Random(0xc4fe)
+        yield 'wide', 'f263497b5f5cc833ffb0318dcba98c21f60a34b1ec1fb5b77db03634bcf338bf', (
+            bytes([0xc4, i & 0xff]) + rng.randbytes(14) for i in range(256))
         return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()

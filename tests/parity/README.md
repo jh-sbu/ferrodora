@@ -231,7 +231,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('hc12', 'HCS12', 'HC12'),
                               ('hcs12', 'HCS12', 'HCS12'),
                               ('hcs12x', 'HCS12', 'HCS12X'),
-                              ('hexagon', 'Hexagon', 'hexagon')]:
+                              ('hexagon', 'Hexagon', 'hexagon'),
+                              ('jvm', 'JVM', 'JVM')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -637,6 +638,17 @@ tagging, and the 54 guest/supervisor register renames extracted from
 including renamed registers (`GPCYCLEHI`) and `nop` packets. The live
 comparison adds a 4,096-input sweep across all 16 iclasses and 4 `PP` parse
 modes, matching **4,141 inputs** against Ghidra 12.3 DEV.
+
+### Java Virtual Machine (JVM)
+
+`JVM:BE:32:default` (`JVM.sla`) is covered with its additional address spaces
+(`constantPool`, `localVariableArray`, and `parameterSpace`).
+
+`jvm.hex` (45 instructions) covers constants, local variable loads/stores,
+array and stack operations, arithmetic, type conversions, comparisons,
+branches, returns, invokes, field/object instructions, and `wide`-prefixed
+forms. The live comparison sweeps 4,096 1-byte opcodes and all 256 `0xc4`
+`wide`-prefixed opcodes, matching **4,397 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 
