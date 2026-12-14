@@ -224,6 +224,7 @@ pub enum Architecture {
     Hcs12,
     Hcs12X,
     Hcs12Legacy,
+    Hexagon,
 }
 
 impl Architecture {
@@ -587,7 +588,8 @@ impl Architecture {
             | Self::Coldfire
             | Self::Cpu32
             | Self::Bpf
-            | Self::Cr16C => 4,
+            | Self::Cr16C
+            | Self::Hexagon => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected

@@ -1163,6 +1163,7 @@ fn live_ghidra_comparison() {
         "hcs12" => Architecture::Hcs12,
         "hcs12x" => Architecture::Hcs12X,
         "hcs12-legacy" => Architecture::Hcs12Legacy,
+        "hexagon" => Architecture::Hexagon,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1588,6 +1589,15 @@ fn ghidra_hcs12_examples() {
     ] {
         examples(arch, hex, facts);
     }
+}
+
+#[test]
+fn ghidra_hexagon_examples() {
+    examples(
+        Architecture::Hexagon,
+        include_str!("parity/fixtures/hexagon.hex"),
+        include_str!("parity/fixtures/hexagon.facts"),
+    );
 }
 
 #[test]

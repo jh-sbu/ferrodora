@@ -230,7 +230,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('hcs08', 'HCS08', 'HCS08'),
                               ('hc12', 'HCS12', 'HC12'),
                               ('hcs12', 'HCS12', 'HCS12'),
-                              ('hcs12x', 'HCS12', 'HCS12X')]:
+                              ('hcs12x', 'HCS12', 'HCS12X'),
+                              ('hexagon', 'Hexagon', 'hexagon')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -623,6 +624,19 @@ addressing, `0x18`-prefixed page-2 instructions, branches, stack operations,
 and paged `segment` address calculations. The live comparison sweeps 2,560
 1-byte opcodes and 2,560 `0x18`-prefixed opcodes per variant, matching
 **20,660 inputs** against Ghidra 12.3 DEV.
+
+### Qualcomm Hexagon (QDSP6)
+
+`Hexagon:LE:32:default` (`hexagon.sla`) is covered with 96-bit context register
+support, named-section `crossbuild` p-code emission, unique-space address
+tagging, and the 54 guest/supervisor register renames extracted from
+`hexagon.pspec` into `src/analysis/hexagon.aliases`.
+
+`hexagon.hex` (45 instructions) exercises duplex (`PP=00`), mid-packet
+(`PP=01`/`10`), and end-of-packet (`PP=11`) forms across instruction classes,
+including renamed registers (`GPCYCLEHI`) and `nop` packets. The live
+comparison adds a 4,096-input sweep across all 16 iclasses and 4 `PP` parse
+modes, matching **4,141 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

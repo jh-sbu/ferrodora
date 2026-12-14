@@ -215,6 +215,8 @@ HCS12_SLA = 'HCS12/data/languages/HCS12.sla'
 HCS12_SHA = '52846f0a01c53dd113c2e4f2f4f30f0a8258de01c88bbddf137e80001ea60a3c'
 HCS12X_SLA = 'HCS12/data/languages/HCS12X.sla'
 HCS12X_SHA = '980ece386543d2023884caa554f44cd29ec9e7deb46f3550f36a41d0ece6f80d'
+HEXAGON_SLA = 'Hexagon/data/languages/hexagon.sla'
+HEXAGON_SHA = 'f1921f5a5fbf23b882b4727387b2c8a3dd0e39bac9497e1449a41f1e3c76e8b4'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -368,6 +370,7 @@ LANGUAGES = {
     'hcs12': ('HCS-12:BE:24:default', HCS12_SLA, 'hcs12', HCS12_SHA),
     'hcs12x': ('HCS-12X:BE:24:default', HCS12X_SLA, 'hcs12x', HCS12X_SHA),
     'hcs12-legacy': ('HCS12:BE:24:default', HCS12X_SLA, 'hcs12x', HCS12X_SHA),
+    'hexagon': ('Hexagon:LE:32:default', HEXAGON_SLA, 'hexagon', HEXAGON_SHA),
 }
 
 
@@ -809,6 +812,16 @@ def batches(arch, root):
         yield 'prefix18', 'ea578c4a79aa1a690aadb361ec8eb995006026a19635400e4bea32236720a147', (
             bytes([0x18, i & 0xff]) + rng.randbytes(14) for i in range(2560))
         return
+    if arch == 'hexagon':
+        examples = (HERE / 'fixtures/hexagon.hex').read_text().split()
+        yield 'examples', '4a7b09cb523ab21a1123fd6ce2aa73b55e1f4be1482fb65c073c13618411ebbd', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(6069)
+        yield 'iclass', '214e466767e7d17050ddd4b87d850ec41f982ab6a3485e40b9da72cc6fa6ff9c', (
+            (((iclass << 28) | (pp << 14) | (rng.getrandbits(32) & ~((0xf << 28) | (3 << 14)))).to_bytes(4, 'little')
+             + b'\0' * 12)
+            for iclass in range(16) for pp in range(4) for _ in range(64))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -961,6 +974,17 @@ def compare(headless, arch):
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
     if hashlib.sha256(sla).hexdigest() != digest or notice + zlib.decompress(sla[4:]) != language.read_bytes():
         raise ValueError(f'expected the pinned Ghidra 12.3 DEV {arch} language')
+    if arch == 'hexagon':
+        spec_path = headless.parent.parent / 'Ghidra/Processors/Hexagon/data/languages/hexagon.pspec'
+        spec = spec_path.read_bytes()
+        if hashlib.sha256(spec).hexdigest() != '75cd1dcf92b9bc66c5ad19df93b432b98b735ef2efec2da0ae46dd83c2e92553':
+            raise ValueError('expected the pinned Ghidra 12.3 DEV Hexagon processor spec hexagon.pspec')
+        aliases = sorted((r.attrib['name'], r.attrib['rename'])
+                         for r in ET.fromstring(spec).iter('register') if 'rename' in r.attrib)
+        embedded = ROOT / 'src/analysis/hexagon.aliases'
+        alias_notice = "# Ferrodora extracted and sorted register renames from Ghidra's hexagon.pspec. See NOTICE.\n"
+        if embedded.read_text() != alias_notice + ''.join(f'{name}={alias}\n' for name, alias in aliases):
+            raise ValueError('embedded Hexagon register aliases hexagon.aliases differ from Ghidra')
     if arch.startswith('powerpc'):
         if arch == 'powerpc32-be-mpc8270':
             spec_name = 'ppc_32_mpc8270.pspec'

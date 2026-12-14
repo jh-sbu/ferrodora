@@ -7,12 +7,13 @@ use crate::pcode::{Opcode, PcodeOp, Varnode};
 
 struct Decoder<'a> {
     bytes: &'a [u8],
-    context: u64,
+    context: u128,
     arch: Architecture,
     fallthrough: LiftContext,
     target: LiftContext,
     pc: u64,
     next: u64,
+    unique_offset: u64,
     delay_ops: Option<Vec<PcodeOp>>,
 }
 
@@ -29,7 +30,7 @@ impl Tree {
             .ctor
             .children()
             .iter()
-            .find(|p| p.kind == TEMPLATE)
+            .find(|p| p.kind == TEMPLATE && p.find(SECTION).is_none())
             .and_then(|p| p.find(DELAY))
             .filter(|&d| d != 0)
         {
@@ -133,7 +134,7 @@ impl Decoder<'_> {
                 let high = e.get(END_BIT);
                 let bits = high - low + 1;
                 let raw = if e.kind == CONTEXT_FIELD {
-                    self.context >> (63 - high)
+                    (self.context >> (127 - high)) as u64
                 } else {
                     // SLEIGH records the byte span in stream order, even for
                     // fields numbered from the low bit of a big-endian token.
@@ -220,7 +221,8 @@ impl Decoder<'_> {
                     } else {
                         &mut self.target
                     };
-                    dest.bits = (dest.bits & !mask) | (self.context & mask);
+                    let upper = (self.context >> 64) as u64;
+                    dest.bits = (dest.bits & !mask) | (upper & mask);
                     if self.arch.is_arm() {
                         dest.arch = self.arch.arm_with_tmode(dest.bits >> 63 == 1);
                     } else {
@@ -228,9 +230,10 @@ impl Decoder<'_> {
                     }
                 }
                 CONTEXT_OP => {
-                    let shift = 32 * (1 - part.get(WORD)) + part.get(SHIFT);
-                    let mask = part.get(MASK) << (32 * (1 - part.get(WORD)));
-                    let value = self.eval(part.children()[0], start, &t);
+                    let word = part.get(WORD);
+                    let shift = 32 * (3 - word) + part.get(SHIFT);
+                    let mask = u128::from(part.get(MASK)) << (32 * (3 - word));
+                    let value = u128::from(self.eval(part.children()[0], start, &t));
                     self.context = (self.context & !mask) | ((value << shift) & mask);
                 }
                 _ => {}
@@ -364,7 +367,12 @@ impl Decoder<'_> {
                 t.operands[i].handle = Some(hid);
             }
         }
-        if let Some(template) = t.ctor.children().iter().find(|p| p.kind == TEMPLATE) {
+        if let Some(template) = t
+            .ctor
+            .children()
+            .iter()
+            .find(|p| p.kind == TEMPLATE && p.find(SECTION).is_none())
+        {
             let (value, pointer) = self.export(template.children()[0], &t.operands, handles);
             t.value = value;
             t.pointer = pointer;
@@ -422,7 +430,7 @@ impl Decoder<'_> {
             };
             return (value, ptr);
         }
-        let ptr = var(field(2) as u32, field(3), field(4) as u32);
+        let mut ptr = var(field(2) as u32, field(3), field(4) as u32);
         if ptr.space == CONSTANT {
             let wordsize = u64::from(self.arch.space_info(value.space).wordsize);
             if value.space != CSREG && wordsize > 1 {
@@ -430,6 +438,9 @@ impl Decoder<'_> {
             }
             value.offset = self.arch.truncate_space(value.space, value.offset);
             return (value, None);
+        }
+        if ptr.space == UNIQUE {
+            ptr.offset |= self.unique_offset;
         }
         value.offset = self.arch.truncate_space(value.space, value.offset);
         (
@@ -458,7 +469,9 @@ impl Decoder<'_> {
             // A CSR handle contains a word index. Fixed varnodes already
             // carry byte offsets, including floating-point control registers.
             v.offset = v.offset.wrapping_mul(u64::from(self.arch.pointer_size()));
-        } else if v.space != CONSTANT && v.space != REGISTER && v.space != UNIQUE {
+        } else if v.space == UNIQUE {
+            v.offset |= self.unique_offset;
+        } else if v.space != CONSTANT && v.space != REGISTER {
             v.offset = self.arch.truncate_space(v.space, v.offset);
         }
         if v.space == CONSTANT && v.size != 0 {
@@ -578,7 +591,11 @@ impl Decoder<'_> {
         if op_symbol_cnt == 1
             && let Some((hid, hidx)) = last_handle
             && handles[hid].fixable
-            && let Some(template) = t.ctor.children().iter().find(|p| p.kind == TEMPLATE)
+            && let Some(template) = t
+                .ctor
+                .children()
+                .iter()
+                .find(|p| p.kind == TEMPLATE && p.find(SECTION).is_none())
         {
             let result = template.children()[0];
             if result.kind != NULL {
@@ -685,20 +702,33 @@ impl Decoder<'_> {
         text
     }
 
-    fn emit_ops(&self, t: &Tree, handles: &[HandleState]) -> Option<Vec<PcodeOp>> {
+    fn emit_ops(
+        &self,
+        root: &Tree,
+        t: &Tree,
+        handles: &[HandleState],
+        section: Option<u64>,
+    ) -> Option<Vec<PcodeOp>> {
         const BUILD: u64 = 60;
         const LABEL: u64 = 65;
-        let Some(template) = t.ctor.children().iter().find(|p| p.kind == TEMPLATE) else {
+        const CROSSBUILD: u64 = 66;
+        let template = t
+            .ctor
+            .children()
+            .iter()
+            .find(|p| p.kind == TEMPLATE && p.find(SECTION) == section);
+        let Some(template) = template else {
+            if let Some(sec) = section {
+                let mut ops = vec![];
+                for o in &t.operands {
+                    if let Some(ref child) = o.tree {
+                        ops.append(&mut self.emit_ops(root, child, handles, Some(sec))?);
+                    }
+                }
+                return Some(ops);
+            }
             return Some(vec![unimplemented_op()]);
         };
-        let mut child_ops: Vec<Option<Vec<PcodeOp>>> = t
-            .operands
-            .iter()
-            .map(|o| match o.tree {
-                Some(ref child) => self.emit_ops(child, handles).map(Some),
-                None => Some(None),
-            })
-            .collect::<Option<Vec<_>>>()?;
         let template = template.children();
         let mut ops = vec![];
         let mut labels = vec![];
@@ -706,16 +736,29 @@ impl Decoder<'_> {
         for op in &template[1..] {
             let fields = op.children();
             let code = op.get(CODE);
-            // BUILD and LABEL are directives, not executable p-code.
+            // BUILD, LABEL, and CROSSBUILD are directives, not executable p-code.
             if code == BUILD || code == LABEL {
                 let id = fields[1].children()[1].get(VAL) as usize;
                 if code == BUILD {
-                    if let Some(mut sub) = child_ops[id].take() {
-                        ops.append(&mut sub);
+                    if let Some(ref child) = t.operands[id].tree {
+                        ops.append(&mut self.emit_ops(root, child, handles, section)?);
                     }
                 } else {
                     labels.resize(labels.len().max(id + 1), 0);
                     labels[id] = ops.len()
+                }
+                continue;
+            }
+            if code == CROSSBUILD {
+                if section.is_some() {
+                    return None;
+                }
+                let (addr, _) = self.location(fields[1], &t.operands, handles);
+                let sec = fields[2].children()[1].get(VAL);
+                if addr.offset == self.pc {
+                    ops.append(&mut self.emit_ops(root, root, handles, Some(sec))?);
+                } else {
+                    return None;
                 }
                 continue;
             }
@@ -731,7 +774,7 @@ impl Decoder<'_> {
             for input in &fields[1..] {
                 let (v, ptr) = self.location(*input, &t.operands, handles);
                 if let Some(ptr) = ptr {
-                    memory(t.ctor, &mut ops, ptr, v, false)
+                    memory(t.ctor, self.unique_offset, &mut ops, ptr, v, false)
                 }
                 if input.children()[1].kind == RELATIVE {
                     refs.push((ops.len(), v.offset as usize))
@@ -750,7 +793,14 @@ impl Decoder<'_> {
                 inputs,
             });
             if let Some(ptr) = store {
-                memory(t.ctor, &mut ops, ptr, output.unwrap(), true)
+                memory(
+                    t.ctor,
+                    self.unique_offset,
+                    &mut ops,
+                    ptr,
+                    output.unwrap(),
+                    true,
+                )
             }
         }
         for (index, label) in refs {
@@ -764,6 +814,7 @@ impl Decoder<'_> {
 
 fn memory(
     ctor: Node,
+    unique_offset: u64,
     ops: &mut Vec<PcodeOp>,
     (pointer, plus): (Pointer, u64),
     data: Varnode,
@@ -771,7 +822,7 @@ fn memory(
 ) {
     let mut ptr = pointer.address;
     if plus != 0 {
-        let temp = var(UNIQUE, ctor.bitrange_temp(), ptr.size);
+        let temp = var(UNIQUE, ctor.bitrange_temp() | unique_offset, ptr.size);
         ops.push(PcodeOp {
             opcode: Opcode::IntAdd,
             output: Some(temp),
@@ -825,11 +876,11 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         // PAIR_INSTRUCTION_FLAG are noflow fields.
         successor.bits = initial.bits & ((1 << 62) | (1 << 35) | (1 << 34));
     }
-    let mut context = initial.bits;
+    let mut context = u128::from(initial.bits) << 64;
     if (arch == Architecture::TiMsp430X && pc <= 0xffff)
         || (arch == Architecture::I8048 && (0x800..=0xfff).contains(&pc))
     {
-        context |= 1 << 63;
+        context |= 1u128 << 127;
     }
     let mut decoder = Decoder {
         bytes,
@@ -839,6 +890,7 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
         target: successor,
         pc,
         next: 0,
+        unique_offset: (pc & arch.unique_mask()) << 8,
         delay_ops: None,
     };
     let mut tree = decoder.resolve(arch.root(), 0, 0)?;
@@ -862,7 +914,7 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
     let mut items = Vec::new();
     decoder.print_list(&tree, true, &mut handles, &mut items);
     let raw_text = decoder.format_items(&items, &handles);
-    let mut ops = decoder.emit_ops(&tree, &handles)?;
+    let mut ops = decoder.emit_ops(&tree, &tree, &handles, None)?;
     // An operand with no export cannot supply a varnode (e.g. indexed
     // USDOT). Ghidra replaces the entire failed expansion with UNIMPLEMENTED.
     if ops

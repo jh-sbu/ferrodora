@@ -148,6 +148,7 @@ impl Architecture {
             Self::Hc12 => include_bytes!("hc12.packed"),
             Self::Hcs12 => include_bytes!("hcs12.packed"),
             Self::Hcs12X | Self::Hcs12Legacy => include_bytes!("hcs12x.packed"),
+            Self::Hexagon => include_bytes!("hexagon.packed"),
         }
     }
 
@@ -274,6 +275,7 @@ impl Architecture {
         static HC12: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hc12));
         static HCS12: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hcs12));
         static HCS12X: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hcs12X));
+        static HEXAGON: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Hexagon));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -395,6 +397,7 @@ impl Architecture {
             Self::Hc12 => &HC12,
             Self::Hcs12 => &HCS12,
             Self::Hcs12X | Self::Hcs12Legacy => &HCS12X,
+            Self::Hexagon => &HEXAGON,
         }
     }
 
@@ -411,7 +414,10 @@ impl Architecture {
             LazyLock::new(|| parse(include_str!("powerpc32_mpc8270.aliases")));
         static PPC64: LazyLock<HashMap<&'static str, &'static str>> =
             LazyLock::new(|| parse(include_str!("powerpc64.aliases")));
+        static HEXAGON: LazyLock<HashMap<&'static str, &'static str>> =
+            LazyLock::new(|| parse(include_str!("hexagon.aliases")));
         match self {
+            Self::Hexagon => HEXAGON.get(name).copied().unwrap_or(name),
             Self::PowerPC32BeMpc8270 => PPC32_MPC8270.get(name).copied().unwrap_or(name),
             Self::PowerPC32
             | Self::PowerPC32Le
@@ -441,6 +447,10 @@ impl Architecture {
 
     pub(super) fn root(self) -> Node {
         self.language().symbols[0]
+    }
+
+    pub(super) fn unique_mask(self) -> u64 {
+        self.language().unique_mask
     }
 
     pub(super) fn space_from_sla(self, sla_id: u64) -> SpaceInfo {
@@ -542,11 +552,13 @@ pub const END_BYTE: u8 = 32;
 pub const START_BYTE: u8 = 33;
 pub const BIG_ENDIAN: u8 = 35;
 const UNIQUE_BASE: u8 = 37;
+const UNIQUE_MASK: u8 = 39;
 const DEFAULT_SPACE: u8 = 41;
 pub const DELAY: u8 = 42;
 const WORDSIZE: u8 = 43;
 const SYMBOL_SIZE: u8 = 46;
 pub const WORD: u8 = 52;
+pub const SECTION: u8 = 54;
 
 #[derive(Clone, Copy, Default)]
 pub struct Node {
@@ -627,6 +639,7 @@ struct Language {
     symbols: Vec<Node>,
     names: Vec<&'static str>,
     unique_base: u64,
+    unique_mask: u64,
     sla_spaces: Vec<SpaceInfo>,
     local_spaces: [SpaceInfo; 21],
     mapped_registers: HashMap<(u32, u64, u32), &'static str>,
@@ -801,6 +814,7 @@ fn parse(arch: Architecture) -> Language {
         symbols,
         names,
         unique_base: root.get(UNIQUE_BASE),
+        unique_mask: root.find(UNIQUE_MASK).unwrap_or(0),
         sla_spaces,
         local_spaces,
         mapped_registers,
