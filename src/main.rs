@@ -995,6 +995,9 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-h6309") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::H6309), rest)
                 }
+                Some("--raw-mcs96") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Mcs96), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

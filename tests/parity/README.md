@@ -242,7 +242,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('m8c', 'M8C', 'm8c'),
                               ('m6805', 'MC6800', '6805'),
                               ('m6809', 'MC6800', '6809'),
-                              ('h6309', 'MC6800', 'H6309')]:
+                              ('h6309', 'MC6800', 'H6309'),
+                              ('mcs96', 'MCS96', 'MCS96')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -703,6 +704,17 @@ and `H6309:BE:16:default`) are covered across `6805.sla`, `6809.sla`, and
 instructions. The live comparison sweeps 2,560 primary opcodes for `6805`, and
 2,560 primary plus 2,560 `0x10`-prefixed and 2,560 `0x11`-prefixed opcodes for
 both `6809` and `H6309`, matching **18,055 inputs** against Ghidra 12.3 DEV.
+
+### Intel MCS-96
+
+The MCS-96 language (`MCS96:LE:16:default`, 16-bit little-endian `RAM` with
+memory-mapped register file) is covered via `MCS96.sla`.
+
+`mcs96.hex` (45 distinct mnemonics at base `0x1000`) covers two- and
+three-operand register-file arithmetic, signed `0xFE`-prefixed multiply/divide,
+indexed/indirect addressing, bit tests, and branches. The live comparison
+sweeps 2,560 primary opcodes plus 2,560 `0xFE`-prefixed opcodes, matching
+**5,165 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

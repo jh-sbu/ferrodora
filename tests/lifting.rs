@@ -21,7 +21,8 @@ fn default_base(arch: Architecture) -> u64 {
         | Architecture::M8C
         | Architecture::M6805
         | Architecture::M6809
-        | Architecture::H6309 => MSP430_BASE,
+        | Architecture::H6309
+        | Architecture::Mcs96 => MSP430_BASE,
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
@@ -1179,6 +1180,7 @@ fn live_ghidra_comparison() {
         "6805" => Architecture::M6805,
         "6809" => Architecture::M6809,
         "h6309" => Architecture::H6309,
+        "mcs96" => Architecture::Mcs96,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1703,6 +1705,15 @@ fn ghidra_mc6800_examples() {
     ] {
         examples(arch, hex, facts);
     }
+}
+
+#[test]
+fn ghidra_mcs96_examples() {
+    examples(
+        Architecture::Mcs96,
+        include_str!("parity/fixtures/mcs96.hex"),
+        include_str!("parity/fixtures/mcs96.facts"),
+    );
 }
 
 #[test]

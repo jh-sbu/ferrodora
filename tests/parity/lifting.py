@@ -239,6 +239,8 @@ M6809_SLA = 'MC6800/data/languages/6809.sla'
 M6809_SHA = '6ee1d84b350e364f45b3645370ab587e765b64849c5a3c78e52f195ee7fec5e4'
 H6309_SLA = 'MC6800/data/languages/H6309.sla'
 H6309_SHA = '4b6cac408fc3c474215514a26109a5a14b12a4e44af27219f13f9ac1e2d55457'
+MCS96_SLA = 'MCS96/data/languages/MCS96.sla'
+MCS96_SHA = '016656b599f17addf4f5735be5a645e8f4134ab8bc7fe6d0e061d3d83ded3320'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -404,6 +406,7 @@ LANGUAGES = {
     '6805': ('6805:BE:16:default', M6805_SLA, '6805', M6805_SHA),
     '6809': ('6809:BE:16:default', M6809_SLA, '6809', M6809_SHA),
     'h6309': ('H6309:BE:16:default', H6309_SLA, 'h6309', H6309_SHA),
+    'mcs96': ('MCS96:LE:16:default', MCS96_SLA, 'mcs96', MCS96_SHA),
 }
 
 
@@ -918,6 +921,17 @@ def batches(arch, root):
             yield 'prefix11', '8f7835a7f8205f755fff85b76fc36f3dd3ac3473bdd0f16d6b26a138db49c45f', (
                 bytes([0x11, i & 0xff]) + rng11.randbytes(14) for i in range(2560))
         return
+    if arch == 'mcs96':
+        examples = (HERE / 'fixtures/mcs96.hex').read_text().split()
+        yield 'examples', '737cdbd04170f4d84fbabe44f163735bf589cacd2f1a7e9b1a18751f6c012cfd', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(8096)
+        yield 'opcodes', '1a9c109855f5e5ace4b7095020f66948ee06571ce1c254bed7cc89ff5bba6870', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(2560))
+        rngfe = random.Random(8097)
+        yield 'prefixfe', '44ae35402c0424f5510de6656f47a702e44a574814820593e164020f773ed813', (
+            bytes([0xfe, i & 0xff]) + rngfe.randbytes(14) for i in range(2560))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1137,6 +1151,7 @@ def compare(headless, arch):
                 '6805': '0x1000',
                 '6809': '0x1000',
                 'h6309': '0x1000',
+                'mcs96': '0x1000',
                 'avr8': '0x1000',
                 'avr8-extended': '0x1000',
                 'avr8-atmega256': '0x1000',
@@ -1175,6 +1190,7 @@ def compare(headless, arch):
                 '6805': '0x1000',
                 '6809': '0x1000',
                 'h6309': '0x1000',
+                'mcs96': '0x1000',
                 'avr8': '0x2000',
                 'avr8-extended': '0x2000',
                 'avr8-atmega256': '0x2000',
