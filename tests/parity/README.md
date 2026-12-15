@@ -238,7 +238,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('loongarch64_f32', 'Loongarch', 'loongarch64_f32'),
                               ('loongarch64_f64', 'Loongarch', 'loongarch64_f64'),
                               ('m16c_60', 'M16C', 'M16C_60'),
-                              ('m16c_80', 'M16C', 'M16C_80')]:
+                              ('m16c_80', 'M16C', 'M16C_80'),
+                              ('m8c', 'M8C', 'm8c')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -678,6 +679,15 @@ Both M16C languages (`M16C/60:LE:16:default` and `M16C/80:LE:16:default`,
 little-endian M16C instructions, addressing modes, bit/string/arithmetic ops,
 and branches. The live comparison sweeps 4,096 1-byte opcodes per variant,
 matching **8,282 inputs** against Ghidra 12.3 DEV.
+
+### Cypress M8C
+
+The M8C language (`M8C:BE:16:default`, 16-bit `CODE` space plus `RAM`, `BANK0`,
+and `BANK1` spaces) is covered via `m8c.sla`.
+
+`m8c.hex` (37 distinct mnemonics at base `0x1000`) covers arithmetic, logic,
+bit/flag, stack, index, and branch/call instructions. The live comparison
+sweeps 2,560 1-byte opcodes, matching **2,597 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

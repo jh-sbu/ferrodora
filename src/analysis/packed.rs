@@ -3,9 +3,9 @@
 //! `slaformat.cc` into Rust constants. The record layout follows `PackedFormat`
 //! in `marshal.hh`. Never parse bytes from an imported program here.
 use super::{
-    Architecture, BITS, CODEBYTE, CONSTANT, CONSTANT_POOL, CSREG, DATA, EBITS, ESFR, EXEC_TABLE,
-    EXTMEM, HWSTACK, IFLASH, INTMEM, IO, IOCSR, LOCAL_VARIABLE_ARRAY, MEM, PACKET, PARAMETER_SPACE,
-    PORT, RAM, REGISTER, SFR, UNIQUE, XRAM,
+    Architecture, BANK0, BANK1, BITS, CODEBYTE, CONSTANT, CONSTANT_POOL, CSREG, DATA, EBITS, ESFR,
+    EXEC_TABLE, EXTMEM, HWSTACK, IFLASH, INTMEM, IO, IOCSR, LOCAL_VARIABLE_ARRAY, MEM, PACKET,
+    PARAMETER_SPACE, PORT, RAM, REGISTER, SFR, UNIQUE, XRAM,
 };
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -157,6 +157,7 @@ impl Architecture {
             Self::LoongArch64Lp64d => include_bytes!("loongarch64_f64.packed"),
             Self::M16C60 => include_bytes!("m16c_60.packed"),
             Self::M16C80 => include_bytes!("m16c_80.packed"),
+            Self::M8C => include_bytes!("m8c.packed"),
         }
     }
 
@@ -295,6 +296,7 @@ impl Architecture {
             LazyLock::new(|| parse(Architecture::LoongArch64Lp64d));
         static M16C60: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M16C60));
         static M16C80: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M16C80));
+        static M8C: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M8C));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -424,6 +426,7 @@ impl Architecture {
             Self::LoongArch64Lp64d => &LOONGARCH64_F64,
             Self::M16C60 => &M16C60,
             Self::M16C80 => &M16C80,
+            Self::M8C => &M8C,
         }
     }
 
@@ -667,7 +670,7 @@ struct Language {
     unique_base: u64,
     unique_mask: u64,
     sla_spaces: Vec<SpaceInfo>,
-    local_spaces: [SpaceInfo; 25],
+    local_spaces: [SpaceInfo; 27],
     mapped_registers: HashMap<(u32, u64, u32), &'static str>,
 }
 
@@ -761,7 +764,7 @@ fn parse(arch: Architecture) -> Language {
     };
     let mut sla_spaces = vec![unknown; 16];
     sla_spaces[0] = const_info;
-    let mut local_spaces = [unknown; 25];
+    let mut local_spaces = [unknown; 27];
     local_spaces[CONSTANT as usize] = const_info;
     for &s in spaces.slice(&arena) {
         let idx = s.get(INDEX) as usize;
@@ -799,6 +802,8 @@ fn parse(arch: Architecture) -> Language {
                 "localVariableArray" => LOCAL_VARIABLE_ARRAY,
                 "parameterSpace" => PARAMETER_SPACE,
                 "iocsr" => IOCSR,
+                "BANK0" => BANK0,
+                "BANK1" => BANK1,
                 _ => u32::MAX,
             }
         };

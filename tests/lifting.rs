@@ -17,7 +17,8 @@ fn default_base(arch: Architecture) -> u64 {
         | Architecture::I8051
         | Architecture::Cip51
         | Architecture::I8085
-        | Architecture::Hc12 => MSP430_BASE,
+        | Architecture::Hc12
+        | Architecture::M8C => MSP430_BASE,
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
@@ -1171,6 +1172,7 @@ fn live_ghidra_comparison() {
         "loongarch64-lp64d" => Architecture::LoongArch64Lp64d,
         "m16c60" => Architecture::M16C60,
         "m16c80" => Architecture::M16C80,
+        "m8c" => Architecture::M8C,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1662,6 +1664,15 @@ fn ghidra_m16c_examples() {
     ] {
         examples(arch, hex, facts);
     }
+}
+
+#[test]
+fn ghidra_m8c_examples() {
+    examples(
+        Architecture::M8C,
+        include_str!("parity/fixtures/m8c.hex"),
+        include_str!("parity/fixtures/m8c.facts"),
+    );
 }
 
 #[test]

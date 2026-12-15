@@ -231,6 +231,8 @@ M16C_60_SLA = 'M16C/data/languages/M16C_60.sla'
 M16C_60_SHA = '759b54687a21e86e8033d5f1bad64297df0dd4d9eebafbe523716a9e55726789'
 M16C_80_SLA = 'M16C/data/languages/M16C_80.sla'
 M16C_80_SHA = '7e17d138085c78136dd29c491bc43b7f51f6a3a426fda00e4c34937823591c27'
+M8C_SLA = 'M8C/data/languages/m8c.sla'
+M8C_SHA = 'd5ca9c249ccb706389ca2ebeed73953a894c98abec3923e815095071aaa3b494'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -392,6 +394,7 @@ LANGUAGES = {
     'loongarch64-lp64d': ('Loongarch:LE:64:lp64d', LOONGARCH64_F64_SLA, 'loongarch64-lp64d', LOONGARCH64_F64_SHA),
     'm16c60': ('M16C/60:LE:16:default', M16C_60_SLA, 'm16c60', M16C_60_SHA),
     'm16c80': ('M16C/80:LE:16:default', M16C_80_SLA, 'm16c80', M16C_80_SHA),
+    'm8c': ('M8C:BE:16:default', M8C_SLA, 'm8c', M8C_SHA),
 }
 
 
@@ -879,6 +882,14 @@ def batches(arch, root):
         yield 'opcodes', 'fe09b5e4d3e7a37a9b2e38e6d663cc89845a81bb689cb10644b8cf85bde360fa', (
             bytes([i & 0xff]) + rng.randbytes(15) for i in range(4096))
         return
+    if arch == 'm8c':
+        examples = (HERE / 'fixtures/m8c.hex').read_text().split()
+        yield 'examples', '631a2c199bf46727d13663a8572e2bf3531fc0e126b9b7f5f54d326cdd11e7b7', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(8800)
+        yield 'opcodes', '61e2360dc5d0c5143f5f349a01510070f54273657f786e454dd41846b752d099', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(2560))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1092,6 +1103,7 @@ def compare(headless, arch):
                 'cip51': '0x1000',
                 '8085': '0x1000',
                 'hc12': '0x1000',
+                'm8c': '0x1000',
                 'avr8': '0x1000',
                 'avr8-extended': '0x1000',
                 'avr8-atmega256': '0x1000',
@@ -1126,6 +1138,7 @@ def compare(headless, arch):
                 'cip51': '0x1000',
                 '8085': '0x1000',
                 'hc12': '0x1000',
+                'm8c': '0x1000',
                 'avr8': '0x2000',
                 'avr8-extended': '0x2000',
                 'avr8-atmega256': '0x2000',

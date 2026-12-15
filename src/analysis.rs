@@ -37,6 +37,8 @@ pub const CONSTANT_POOL: u32 = 21;
 pub const LOCAL_VARIABLE_ARRAY: u32 = 22;
 pub const PARAMETER_SPACE: u32 = 23;
 pub const IOCSR: u32 = 24;
+pub const BANK0: u32 = 25;
+pub const BANK1: u32 = 26;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -236,6 +238,7 @@ pub enum Architecture {
     LoongArch64Lp64d,
     M16C60,
     M16C80,
+    M8C,
 }
 
 impl Architecture {
@@ -573,7 +576,8 @@ impl Architecture {
             | Self::Hc08Mc68Hc908Qy4
             | Self::Hcs08
             | Self::Hcs08Mc9S08Gb60
-            | Self::Hc12 => 2,
+            | Self::Hc12
+            | Self::M8C => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -924,6 +928,7 @@ impl LiftContext {
                         | Architecture::Jvm
                         | Architecture::M16C60
                         | Architecture::M16C80
+                        | Architecture::M8C
                 ) =>
             {
                 1
