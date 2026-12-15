@@ -233,6 +233,12 @@ M16C_80_SLA = 'M16C/data/languages/M16C_80.sla'
 M16C_80_SHA = '7e17d138085c78136dd29c491bc43b7f51f6a3a426fda00e4c34937823591c27'
 M8C_SLA = 'M8C/data/languages/m8c.sla'
 M8C_SHA = 'd5ca9c249ccb706389ca2ebeed73953a894c98abec3923e815095071aaa3b494'
+M6805_SLA = 'MC6800/data/languages/6805.sla'
+M6805_SHA = '28ccf0129d90e42996da0ca54a7bbad7ae2da10a3d1a8b6b2e2f72c8ca1109f1'
+M6809_SLA = 'MC6800/data/languages/6809.sla'
+M6809_SHA = '6ee1d84b350e364f45b3645370ab587e765b64849c5a3c78e52f195ee7fec5e4'
+H6309_SLA = 'MC6800/data/languages/H6309.sla'
+H6309_SHA = '4b6cac408fc3c474215514a26109a5a14b12a4e44af27219f13f9ac1e2d55457'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -395,6 +401,9 @@ LANGUAGES = {
     'm16c60': ('M16C/60:LE:16:default', M16C_60_SLA, 'm16c60', M16C_60_SHA),
     'm16c80': ('M16C/80:LE:16:default', M16C_80_SLA, 'm16c80', M16C_80_SHA),
     'm8c': ('M8C:BE:16:default', M8C_SLA, 'm8c', M8C_SHA),
+    '6805': ('6805:BE:16:default', M6805_SLA, '6805', M6805_SHA),
+    '6809': ('6809:BE:16:default', M6809_SLA, '6809', M6809_SHA),
+    'h6309': ('H6309:BE:16:default', H6309_SLA, 'h6309', H6309_SHA),
 }
 
 
@@ -890,6 +899,25 @@ def batches(arch, root):
         yield 'opcodes', '61e2360dc5d0c5143f5f349a01510070f54273657f786e454dd41846b752d099', (
             bytes([i & 0xff]) + rng.randbytes(15) for i in range(2560))
         return
+    if arch in ('6805', '6809', 'h6309'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = {
+            '6805': '25b042d6b6c3185849ebf6aea98f89eeead52c9284954290db2731560a0d5018',
+            '6809': '12f81b6fa5b0ffacc74025abeb258436472309413e752d0004e82dedc43845fd',
+            'h6309': '208d80ae6ff449e57c2f56f31bbceb352774fc3237489f02f3208541c6bc192b',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(6805)
+        yield 'opcodes', '93a7f9e68161547d60462146e31dad40afefa85de2e3d7cdaaf415b7a89e3d1b', (
+            bytes([i & 0xff]) + rng.randbytes(15) for i in range(2560))
+        if arch != '6805':
+            rng10 = random.Random(6810)
+            yield 'prefix10', '61df9f5781e277f5bd93aca21643c38ace3b45642b4d2d2ef0ead80e0238cb16', (
+                bytes([0x10, i & 0xff]) + rng10.randbytes(14) for i in range(2560))
+            rng11 = random.Random(6811)
+            yield 'prefix11', '8f7835a7f8205f755fff85b76fc36f3dd3ac3473bdd0f16d6b26a138db49c45f', (
+                bytes([0x11, i & 0xff]) + rng11.randbytes(14) for i in range(2560))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1043,6 +1071,8 @@ def compare(headless, arch):
         'loongarch64-lp64d': 'loongarch64_f64',
         'm16c60': 'm16c_60',
         'm16c80': 'm16c_80',
+        '6805': 'm6805',
+        '6809': 'm6809',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -1104,6 +1134,9 @@ def compare(headless, arch):
                 '8085': '0x1000',
                 'hc12': '0x1000',
                 'm8c': '0x1000',
+                '6805': '0x1000',
+                '6809': '0x1000',
+                'h6309': '0x1000',
                 'avr8': '0x1000',
                 'avr8-extended': '0x1000',
                 'avr8-atmega256': '0x1000',
@@ -1139,6 +1172,9 @@ def compare(headless, arch):
                 '8085': '0x1000',
                 'hc12': '0x1000',
                 'm8c': '0x1000',
+                '6805': '0x1000',
+                '6809': '0x1000',
+                'h6309': '0x1000',
                 'avr8': '0x2000',
                 'avr8-extended': '0x2000',
                 'avr8-atmega256': '0x2000',

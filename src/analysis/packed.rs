@@ -158,6 +158,9 @@ impl Architecture {
             Self::M16C60 => include_bytes!("m16c_60.packed"),
             Self::M16C80 => include_bytes!("m16c_80.packed"),
             Self::M8C => include_bytes!("m8c.packed"),
+            Self::M6805 => include_bytes!("m6805.packed"),
+            Self::M6809 => include_bytes!("m6809.packed"),
+            Self::H6309 => include_bytes!("h6309.packed"),
         }
     }
 
@@ -297,6 +300,9 @@ impl Architecture {
         static M16C60: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M16C60));
         static M16C80: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M16C80));
         static M8C: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M8C));
+        static M6805: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M6805));
+        static M6809: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M6809));
+        static H6309: LazyLock<Language> = LazyLock::new(|| parse(Architecture::H6309));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -427,6 +433,9 @@ impl Architecture {
             Self::M16C60 => &M16C60,
             Self::M16C80 => &M16C80,
             Self::M8C => &M8C,
+            Self::M6805 => &M6805,
+            Self::M6809 => &M6809,
+            Self::H6309 => &H6309,
         }
     }
 

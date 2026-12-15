@@ -193,6 +193,7 @@ cargo run -- lift --raw-jvm 0x401000 jvm.bin 0x401000
 cargo run -- lift --raw-loongarch64-f64 0x401000 loongarch64.bin 0x401000
 cargo run -- lift --raw-m16c60 0x401000 m16c60.bin 0x401000
 cargo run -- lift --raw-m8c 0x1000 m8c.bin 0x1000
+cargo run -- lift --raw-6809 0x1000 m6809.bin 0x1000
 cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
 cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
@@ -273,6 +274,7 @@ matched Ghidra on these samples.
 | Loongarch | All 4 `Loongarch:LE:{32,64}:{ilp32f,ilp32d,lp64f,lp64d}` variants | 16,564 |
 | M16C | Both `M16C/60:LE:16:default` and `M16C/80:LE:16:default` (24-bit `RAM`) | 8,282 |
 | M8C | `M8C:BE:16:default` (Cypress M8C 16-bit BE, `CODE`/`RAM`/`BANK0`/`BANK1`) | 2,597 |
+| MC6800 | All 3 variants (`6805:BE:16:default`, `6809:BE:16:default`, `H6309:BE:16:default`) | 18,055 |
 
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -368,8 +370,9 @@ all 4 HCS12 variants (`HC-12`, `HCS-12`, `HCS-12X`, and deprecated `HCS12`),
 Hexagon (`Hexagon:LE:32:default`),
 JVM (`JVM:BE:32:default`),
 all 4 LoongArch variants (`ilp32f`, `ilp32d`, `lp64f`, `lp64d`),
-both M16C variants (`M16C/60`, `M16C/80`), and
-M8C (`M8C:BE:16:default`). Continue extending the
+both M16C variants (`M16C/60`, `M16C/80`),
+M8C (`M8C:BE:16:default`), and
+all 3 MC6800 variants (`6805`, `6809`, `H6309`). Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

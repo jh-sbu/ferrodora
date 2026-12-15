@@ -18,7 +18,10 @@ fn default_base(arch: Architecture) -> u64 {
         | Architecture::Cip51
         | Architecture::I8085
         | Architecture::Hc12
-        | Architecture::M8C => MSP430_BASE,
+        | Architecture::M8C
+        | Architecture::M6805
+        | Architecture::M6809
+        | Architecture::H6309 => MSP430_BASE,
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
@@ -1173,6 +1176,9 @@ fn live_ghidra_comparison() {
         "m16c60" => Architecture::M16C60,
         "m16c80" => Architecture::M16C80,
         "m8c" => Architecture::M8C,
+        "6805" => Architecture::M6805,
+        "6809" => Architecture::M6809,
+        "h6309" => Architecture::H6309,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1673,6 +1679,30 @@ fn ghidra_m8c_examples() {
         include_str!("parity/fixtures/m8c.hex"),
         include_str!("parity/fixtures/m8c.facts"),
     );
+}
+
+#[test]
+fn ghidra_mc6800_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            M6805,
+            include_str!("parity/fixtures/6805.hex"),
+            include_str!("parity/fixtures/6805.facts"),
+        ),
+        (
+            M6809,
+            include_str!("parity/fixtures/6809.hex"),
+            include_str!("parity/fixtures/6809.facts"),
+        ),
+        (
+            H6309,
+            include_str!("parity/fixtures/h6309.hex"),
+            include_str!("parity/fixtures/h6309.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
 }
 
 #[test]

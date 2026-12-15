@@ -239,7 +239,10 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('loongarch64_f64', 'Loongarch', 'loongarch64_f64'),
                               ('m16c_60', 'M16C', 'M16C_60'),
                               ('m16c_80', 'M16C', 'M16C_80'),
-                              ('m8c', 'M8C', 'm8c')]:
+                              ('m8c', 'M8C', 'm8c'),
+                              ('m6805', 'MC6800', '6805'),
+                              ('m6809', 'MC6800', '6809'),
+                              ('h6309', 'MC6800', 'H6309')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -688,6 +691,18 @@ and `BANK1` spaces) is covered via `m8c.sla`.
 `m8c.hex` (37 distinct mnemonics at base `0x1000`) covers arithmetic, logic,
 bit/flag, stack, index, and branch/call instructions. The live comparison
 sweeps 2,560 1-byte opcodes, matching **2,597 inputs** against Ghidra 12.3 DEV.
+
+### Motorola 6805, 6809, and Hitachi 6309 (MC6800)
+
+All three MC6800-module languages (`6805:BE:16:default`, `6809:BE:16:default`,
+and `H6309:BE:16:default`) are covered across `6805.sla`, `6809.sla`, and
+`H6309.sla`.
+
+`6805.hex`, `6809.hex`, and `h6309.hex` (45 distinct mnemonics each at base
+`0x1000`) cover direct, extended, indexed, branch, stack, and transfer/exchange
+instructions. The live comparison sweeps 2,560 primary opcodes for `6805`, and
+2,560 primary plus 2,560 `0x10`-prefixed and 2,560 `0x11`-prefixed opcodes for
+both `6809` and `H6309`, matching **18,055 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

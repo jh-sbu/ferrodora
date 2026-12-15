@@ -239,6 +239,9 @@ pub enum Architecture {
     M16C60,
     M16C80,
     M8C,
+    M6805,
+    M6809,
+    H6309,
 }
 
 impl Architecture {
@@ -577,7 +580,10 @@ impl Architecture {
             | Self::Hcs08
             | Self::Hcs08Mc9S08Gb60
             | Self::Hc12
-            | Self::M8C => 2,
+            | Self::M8C
+            | Self::M6805
+            | Self::M6809
+            | Self::H6309 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -929,6 +935,9 @@ impl LiftContext {
                         | Architecture::M16C60
                         | Architecture::M16C80
                         | Architecture::M8C
+                        | Architecture::M6805
+                        | Architecture::M6809
+                        | Architecture::H6309
                 ) =>
             {
                 1
@@ -983,6 +992,9 @@ impl LiftContext {
                         | Architecture::Bpf
                         | Architecture::Cp1600
                         | Architecture::Cr16C
+                        | Architecture::M6805
+                        | Architecture::M6809
+                        | Architecture::H6309
                 ) =>
             {
                 8
