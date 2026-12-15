@@ -162,6 +162,8 @@ impl Architecture {
             Self::M6809 => include_bytes!("m6809.packed"),
             Self::H6309 => include_bytes!("h6309.packed"),
             Self::Mcs96 => include_bytes!("mcs96.packed"),
+            Self::Nds32Be => include_bytes!("nds32be.packed"),
+            Self::Nds32Le => include_bytes!("nds32le.packed"),
         }
     }
 
@@ -305,6 +307,8 @@ impl Architecture {
         static M6809: LazyLock<Language> = LazyLock::new(|| parse(Architecture::M6809));
         static H6309: LazyLock<Language> = LazyLock::new(|| parse(Architecture::H6309));
         static MCS96: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Mcs96));
+        static NDS32BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Nds32Be));
+        static NDS32LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Nds32Le));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -439,6 +443,8 @@ impl Architecture {
             Self::M6809 => &M6809,
             Self::H6309 => &H6309,
             Self::Mcs96 => &MCS96,
+            Self::Nds32Be => &NDS32BE,
+            Self::Nds32Le => &NDS32LE,
         }
     }
 

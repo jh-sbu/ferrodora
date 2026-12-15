@@ -243,6 +243,8 @@ pub enum Architecture {
     M6809,
     H6309,
     Mcs96,
+    Nds32Be,
+    Nds32Le,
 }
 
 impl Architecture {
@@ -617,7 +619,9 @@ impl Architecture {
             | Self::Hexagon
             | Self::Jvm
             | Self::LoongArch32Ilp32f
-            | Self::LoongArch32Ilp32d => 4,
+            | Self::LoongArch32Ilp32d
+            | Self::Nds32Be
+            | Self::Nds32Le => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -954,7 +958,8 @@ impl LiftContext {
                 || a.is_pic()
                 || a.is_m68k()
                 || a == Architecture::Cp1600
-                || a == Architecture::Cr16C =>
+                || a == Architecture::Cr16C
+                || matches!(a, Architecture::Nds32Be | Architecture::Nds32Le) =>
             {
                 2
             }

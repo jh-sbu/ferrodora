@@ -243,7 +243,9 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('m6805', 'MC6800', '6805'),
                               ('m6809', 'MC6800', '6809'),
                               ('h6309', 'MC6800', 'H6309'),
-                              ('mcs96', 'MCS96', 'MCS96')]:
+                              ('mcs96', 'MCS96', 'MCS96'),
+                              ('nds32be', 'NDS32', 'nds32be'),
+                              ('nds32le', 'NDS32', 'nds32le')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -715,6 +717,18 @@ three-operand register-file arithmetic, signed `0xFE`-prefixed multiply/divide,
 indexed/indirect addressing, bit tests, and branches. The live comparison
 sweeps 2,560 primary opcodes plus 2,560 `0xFE`-prefixed opcodes, matching
 **5,165 inputs** against Ghidra 12.3 DEV.
+
+### Andes NDS32 (BE and LE)
+
+Both NDS32 languages (`NDS32:BE:32:default` and `NDS32:LE:32:default`, 32-bit
+`ram` and `csreg` spaces with big-endian 16- and 32-bit instruction encodings)
+are covered across `nds32be.sla` and `nds32le.sla`.
+
+`nds32-be.hex` and `nds32-le.hex` (45 distinct mnemonics each at base
+`0x401000`) cover 32-bit and 16-bit compressed ALU, load/store, load/store
+multiple, floating-point, system, and branch instructions. The live comparison
+sweeps all 128 top-7-bit opcode prefixes (4,096 inputs per variant), matching
+**8,282 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

@@ -1181,6 +1181,8 @@ fn live_ghidra_comparison() {
         "6809" => Architecture::M6809,
         "h6309" => Architecture::H6309,
         "mcs96" => Architecture::Mcs96,
+        "nds32-be" => Architecture::Nds32Be,
+        "nds32-le" => Architecture::Nds32Le,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1714,6 +1716,25 @@ fn ghidra_mcs96_examples() {
         include_str!("parity/fixtures/mcs96.hex"),
         include_str!("parity/fixtures/mcs96.facts"),
     );
+}
+
+#[test]
+fn ghidra_nds32_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Nds32Be,
+            include_str!("parity/fixtures/nds32-be.hex"),
+            include_str!("parity/fixtures/nds32-be.facts"),
+        ),
+        (
+            Nds32Le,
+            include_str!("parity/fixtures/nds32-le.hex"),
+            include_str!("parity/fixtures/nds32-le.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
 }
 
 #[test]

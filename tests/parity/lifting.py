@@ -241,6 +241,10 @@ H6309_SLA = 'MC6800/data/languages/H6309.sla'
 H6309_SHA = '4b6cac408fc3c474215514a26109a5a14b12a4e44af27219f13f9ac1e2d55457'
 MCS96_SLA = 'MCS96/data/languages/MCS96.sla'
 MCS96_SHA = '016656b599f17addf4f5735be5a645e8f4134ab8bc7fe6d0e061d3d83ded3320'
+NDS32_BE_SLA = 'NDS32/data/languages/nds32be.sla'
+NDS32_BE_SHA = 'fc3d9c1b21b5e9b187ee85c4287f1855481f1142c1d161d2cd542f03b045785d'
+NDS32_LE_SLA = 'NDS32/data/languages/nds32le.sla'
+NDS32_LE_SHA = 'd9733d8d31eac2910f8cce9c9b6496a4bfee955572790bf4aa53ce29c3efe1f5'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -407,6 +411,8 @@ LANGUAGES = {
     '6809': ('6809:BE:16:default', M6809_SLA, '6809', M6809_SHA),
     'h6309': ('H6309:BE:16:default', H6309_SLA, 'h6309', H6309_SHA),
     'mcs96': ('MCS96:LE:16:default', MCS96_SLA, 'mcs96', MCS96_SHA),
+    'nds32-be': ('NDS32:BE:32:default', NDS32_BE_SLA, 'nds32-be', NDS32_BE_SHA),
+    'nds32-le': ('NDS32:LE:32:default', NDS32_LE_SLA, 'nds32-le', NDS32_LE_SHA),
 }
 
 
@@ -932,6 +938,18 @@ def batches(arch, root):
         yield 'prefixfe', '44ae35402c0424f5510de6656f47a702e44a574814820593e164020f773ed813', (
             bytes([0xfe, i & 0xff]) + rngfe.randbytes(14) for i in range(2560))
         return
+    if arch.startswith('nds32-'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = {
+            'nds32-be': '30b7556b7bb0e7a96fa84ffc7ff30f7ac45d2562e5b0898fe7afa3f9d71b1cea',
+            'nds32-le': '7710a56eb12e75983be9bada07db20a8013afb127c27bba69ef32e69e55c166e',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(3232)
+        yield 'opcodes', '9b1c9dd518d6fea0b1b1daacb441a1a3a2dd1641eff88cc14fa15fdaa77d5a96', (
+            (((top << 25) | rng.getrandbits(25)).to_bytes(4, 'big') + b'\0' * 12)
+            for top in range(128) for _ in range(32))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1087,6 +1105,8 @@ def compare(headless, arch):
         'm16c80': 'm16c_80',
         '6805': 'm6805',
         '6809': 'm6809',
+        'nds32-be': 'nds32be',
+        'nds32-le': 'nds32le',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
