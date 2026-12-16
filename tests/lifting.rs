@@ -1184,6 +1184,8 @@ fn live_ghidra_comparison() {
         "nds32-be" => Architecture::Nds32Be,
         "nds32-le" => Architecture::Nds32Le,
         "pa-risc" => Architecture::PaRisc32Be,
+        "sparc32" => Architecture::Sparc32,
+        "sparc64" => Architecture::Sparc64,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1745,6 +1747,25 @@ fn ghidra_pa_risc_examples() {
         include_str!("parity/fixtures/pa-risc.hex"),
         include_str!("parity/fixtures/pa-risc.facts"),
     );
+}
+
+#[test]
+fn ghidra_sparc_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Sparc32,
+            include_str!("parity/fixtures/sparc32.hex"),
+            include_str!("parity/fixtures/sparc32.facts"),
+        ),
+        (
+            Sparc64,
+            include_str!("parity/fixtures/sparc64.hex"),
+            include_str!("parity/fixtures/sparc64.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
 }
 
 #[test]

@@ -246,7 +246,9 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('mcs96', 'MCS96', 'MCS96'),
                               ('nds32be', 'NDS32', 'nds32be'),
                               ('nds32le', 'NDS32', 'nds32le'),
-                              ('pa_risc32be', 'PA-RISC', 'pa-risc32be')]:
+                              ('pa_risc32be', 'PA-RISC', 'pa-risc32be'),
+                              ('sparcv9_32', 'Sparc', 'SparcV9_32'),
+                              ('sparcv9_64', 'Sparc', 'SparcV9_64')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -741,6 +743,19 @@ with 96-bit `contextreg` nullify/branch tracking) is covered via
 arithmetic, load/store, floating-point multiply-add, branch/nullify, and
 coprocessor instructions. The live comparison sweeps all 64 primary 6-bit
 opcodes (4,096 inputs), matching **4,141 inputs** against Ghidra 12.3 DEV.
+
+### SPARC V9 (32-bit and 64-bit BE)
+
+Both SPARC V9 languages (`sparc:BE:32:default` and `sparc:BE:64:default`,
+32-bit and 64-bit big-endian instructions with single delay slots) are covered
+across `SparcV9_32.sla` and `SparcV9_64.sla`.
+
+`sparc32.hex` and `sparc64.hex` (45 distinct mnemonics each at base `0x401000`,
+with `nop` delay slots on control-flow instructions) cover ALU, ASI load/store,
+floating-point, trap, call, and conditional/annulled branch instructions. The
+live comparison sweeps all 4 `op` × 64 `op2`/`op3` combinations with `nop`
+delay slots (4,096 inputs per variant), matching **8,282 inputs** against
+Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

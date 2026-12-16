@@ -197,6 +197,8 @@ cargo run -- lift --raw-6809 0x1000 m6809.bin 0x1000
 cargo run -- lift --raw-mcs96 0x1000 mcs96.bin 0x1000
 cargo run -- lift --raw-nds32-le 0x401000 nds32.bin 0x401000
 cargo run -- lift --raw-pa-risc 0x401000 parisc.bin 0x401000
+cargo run -- lift --raw-sparc32 0x401000 sparc32.bin 0x401000
+cargo run -- lift --raw-sparc64 0x401000 sparc64.bin 0x401000
 cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
 cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
@@ -281,6 +283,7 @@ matched Ghidra on these samples.
 | MCS96 | `MCS96:LE:16:default` (Intel MCS-96 16-bit LE microcontroller) | 5,165 |
 | NDS32 | Both `NDS32:BE:32:default` and `NDS32:LE:32:default` (16/32-bit BE instructions) | 8,282 |
 | PA-RISC | `pa-risc:BE:32:default` (HP PA-RISC 32-bit BE) | 4,141 |
+| Sparc | Both `sparc:BE:32:default` and `sparc:BE:64:default` (SPARC V9 32/64-bit BE) | 8,282 |
 
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -380,8 +383,9 @@ both M16C variants (`M16C/60`, `M16C/80`),
 M8C (`M8C:BE:16:default`),
 all 3 MC6800 variants (`6805`, `6809`, `H6309`),
 MCS96 (`MCS96:LE:16:default`),
-both NDS32 variants (`BE`, `LE`), and
-PA-RISC (`pa-risc:BE:32:default`). Continue extending the
+both NDS32 variants (`BE`, `LE`),
+PA-RISC (`pa-risc:BE:32:default`), and
+both SPARC V9 variants (`32-bit`, `64-bit`). Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

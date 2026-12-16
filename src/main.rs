@@ -1007,6 +1007,12 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-pa-risc") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::PaRisc32Be), rest)
                 }
+                Some("--raw-sparc32") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Sparc32), rest)
+                }
+                Some("--raw-sparc64") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Sparc64), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

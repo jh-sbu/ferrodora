@@ -246,6 +246,8 @@ pub enum Architecture {
     Nds32Be,
     Nds32Le,
     PaRisc32Be,
+    Sparc32,
+    Sparc64,
 }
 
 impl Architecture {
@@ -623,7 +625,8 @@ impl Architecture {
             | Self::LoongArch32Ilp32d
             | Self::Nds32Be
             | Self::Nds32Le
-            | Self::PaRisc32Be => 4,
+            | Self::PaRisc32Be
+            | Self::Sparc32 => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -1006,6 +1009,8 @@ impl LiftContext {
                         | Architecture::M6809
                         | Architecture::H6309
                         | Architecture::Mcs96
+                        | Architecture::Sparc32
+                        | Architecture::Sparc64
                 ) =>
             {
                 8
