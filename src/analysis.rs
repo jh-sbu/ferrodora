@@ -245,6 +245,7 @@ pub enum Architecture {
     Mcs96,
     Nds32Be,
     Nds32Le,
+    PaRisc32Be,
 }
 
 impl Architecture {
@@ -621,7 +622,8 @@ impl Architecture {
             | Self::LoongArch32Ilp32f
             | Self::LoongArch32Ilp32d
             | Self::Nds32Be
-            | Self::Nds32Le => 4,
+            | Self::Nds32Le
+            | Self::PaRisc32Be => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected

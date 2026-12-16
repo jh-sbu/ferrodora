@@ -245,7 +245,8 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('h6309', 'MC6800', 'H6309'),
                               ('mcs96', 'MCS96', 'MCS96'),
                               ('nds32be', 'NDS32', 'nds32be'),
-                              ('nds32le', 'NDS32', 'nds32le')]:
+                              ('nds32le', 'NDS32', 'nds32le'),
+                              ('pa_risc32be', 'PA-RISC', 'pa-risc32be')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -729,6 +730,17 @@ are covered across `nds32be.sla` and `nds32le.sla`.
 multiple, floating-point, system, and branch instructions. The live comparison
 sweeps all 128 top-7-bit opcode prefixes (4,096 inputs per variant), matching
 **8,282 inputs** against Ghidra 12.3 DEV.
+
+### HP PA-RISC (32-bit BE)
+
+PA-RISC (`pa-risc:BE:32:default`, 32-bit big-endian fixed-width instructions
+with 96-bit `contextreg` nullify/branch tracking) is covered via
+`pa-risc32be.sla`.
+
+`pa-risc.hex` (45 distinct mnemonics at base `0x401000`) covers ALU, immediate
+arithmetic, load/store, floating-point multiply-add, branch/nullify, and
+coprocessor instructions. The live comparison sweeps all 64 primary 6-bit
+opcodes (4,096 inputs), matching **4,141 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

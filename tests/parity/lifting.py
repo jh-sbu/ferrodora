@@ -245,6 +245,8 @@ NDS32_BE_SLA = 'NDS32/data/languages/nds32be.sla'
 NDS32_BE_SHA = 'fc3d9c1b21b5e9b187ee85c4287f1855481f1142c1d161d2cd542f03b045785d'
 NDS32_LE_SLA = 'NDS32/data/languages/nds32le.sla'
 NDS32_LE_SHA = 'd9733d8d31eac2910f8cce9c9b6496a4bfee955572790bf4aa53ce29c3efe1f5'
+PA_RISC_SLA = 'PA-RISC/data/languages/pa-risc32be.sla'
+PA_RISC_SHA = '5ceaf3269fdee8fe69d36db0f5ebcb0bbd3c2ee420b7e99a2084347079bd1975'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -413,6 +415,7 @@ LANGUAGES = {
     'mcs96': ('MCS96:LE:16:default', MCS96_SLA, 'mcs96', MCS96_SHA),
     'nds32-be': ('NDS32:BE:32:default', NDS32_BE_SLA, 'nds32-be', NDS32_BE_SHA),
     'nds32-le': ('NDS32:LE:32:default', NDS32_LE_SLA, 'nds32-le', NDS32_LE_SHA),
+    'pa-risc': ('pa-risc:BE:32:default', PA_RISC_SLA, 'pa-risc', PA_RISC_SHA),
 }
 
 
@@ -950,6 +953,15 @@ def batches(arch, root):
             (((top << 25) | rng.getrandbits(25)).to_bytes(4, 'big') + b'\0' * 12)
             for top in range(128) for _ in range(32))
         return
+    if arch == 'pa-risc':
+        examples = (HERE / 'fixtures/pa-risc.hex').read_text().split()
+        yield 'examples', '08bb78e405a9c1fc1aae0143833db774d7f9f70229ad23e833414a890747533c', (
+            bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(6464)
+        yield 'opcodes', '47cdf49f44aa84d047e1e70aec401a3463ba5714f294856e6d5d677c24102ccc', (
+            (((op << 26) | rng.getrandbits(26)).to_bytes(4, 'big') + b'\0' * 12)
+            for op in range(64) for _ in range(64))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1107,6 +1119,7 @@ def compare(headless, arch):
         '6809': 'm6809',
         'nds32-be': 'nds32be',
         'nds32-le': 'nds32le',
+        'pa-risc': 'pa_risc32be',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"

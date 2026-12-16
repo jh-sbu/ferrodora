@@ -1183,6 +1183,7 @@ fn live_ghidra_comparison() {
         "mcs96" => Architecture::Mcs96,
         "nds32-be" => Architecture::Nds32Be,
         "nds32-le" => Architecture::Nds32Le,
+        "pa-risc" => Architecture::PaRisc32Be,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1735,6 +1736,15 @@ fn ghidra_nds32_examples() {
     ] {
         examples(arch, hex, facts);
     }
+}
+
+#[test]
+fn ghidra_pa_risc_examples() {
+    examples(
+        Architecture::PaRisc32Be,
+        include_str!("parity/fixtures/pa-risc.hex"),
+        include_str!("parity/fixtures/pa-risc.facts"),
+    );
 }
 
 #[test]

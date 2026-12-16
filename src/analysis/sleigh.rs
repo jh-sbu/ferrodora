@@ -915,12 +915,13 @@ pub(super) fn decode(initial: LiftContext, bytes: &[u8], pc: u64) -> Option<Deco
     decoder.print_list(&tree, true, &mut handles, &mut items);
     let raw_text = decoder.format_items(&items, &handles);
     let mut ops = decoder.emit_ops(&tree, &tree, &handles, None)?;
-    // An operand with no export cannot supply a varnode (e.g. indexed
-    // USDOT). Ghidra replaces the entire failed expansion with UNIMPLEMENTED.
-    if ops
-        .iter()
-        .any(|op| op.inputs.iter().chain(&op.output).any(|v| v.size == 0))
-    {
+    // An unimplemented constructor/subconstructor or an operand with no export
+    // (e.g. indexed USDOT) aborts p-code emission in Ghidra and replaces the
+    // entire instruction's p-code with a single UNIMPLEMENTED op.
+    if ops.iter().any(|op| {
+        op.opcode == Opcode::Unimplemented
+            || op.inputs.iter().chain(&op.output).any(|v| v.size == 0)
+    }) {
         ops = vec![unimplemented_op()];
     }
     let text = if arch.is_x86() {

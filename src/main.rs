@@ -1004,6 +1004,9 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-nds32-le") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Nds32Le), rest)
                 }
+                Some("--raw-pa-risc") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::PaRisc32Be), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),
