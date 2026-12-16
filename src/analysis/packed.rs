@@ -167,6 +167,9 @@ impl Architecture {
             Self::PaRisc32Be => include_bytes!("pa_risc32be.packed"),
             Self::Sparc32 => include_bytes!("sparcv9_32.packed"),
             Self::Sparc64 => include_bytes!("sparcv9_64.packed"),
+            Self::Sh1 => include_bytes!("sh1.packed"),
+            Self::Sh2 => include_bytes!("sh2.packed"),
+            Self::Sh2a => include_bytes!("sh2a.packed"),
         }
     }
 
@@ -315,6 +318,9 @@ impl Architecture {
         static PARISC32BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::PaRisc32Be));
         static SPARC32: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sparc32));
         static SPARC64: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sparc64));
+        static SH1: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sh1));
+        static SH2: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sh2));
+        static SH2A: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sh2a));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -454,6 +460,9 @@ impl Architecture {
             Self::PaRisc32Be => &PARISC32BE,
             Self::Sparc32 => &SPARC32,
             Self::Sparc64 => &SPARC64,
+            Self::Sh1 => &SH1,
+            Self::Sh2 => &SH2,
+            Self::Sh2a => &SH2A,
         }
     }
 

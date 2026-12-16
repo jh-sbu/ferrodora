@@ -248,7 +248,10 @@ for name, processor, spec in [('x86-64', 'x86', 'x86-64'), ('x86', 'x86', 'x86')
                               ('nds32le', 'NDS32', 'nds32le'),
                               ('pa_risc32be', 'PA-RISC', 'pa-risc32be'),
                               ('sparcv9_32', 'Sparc', 'SparcV9_32'),
-                              ('sparcv9_64', 'Sparc', 'SparcV9_64')]:
+                              ('sparcv9_64', 'Sparc', 'SparcV9_64'),
+                              ('sh1', 'SuperH', 'sh-1'),
+                              ('sh2', 'SuperH', 'sh-2'),
+                              ('sh2a', 'SuperH', 'sh-2a')]:
     sla = (root / f'Ghidra/Processors/{processor}/data/languages/{spec}.sla').read_bytes()
     assert sla[:4] == b'sla\x04'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -756,6 +759,18 @@ floating-point, trap, call, and conditional/annulled branch instructions. The
 live comparison sweeps all 4 `op` × 64 `op2`/`op3` combinations with `nop`
 delay slots (4,096 inputs per variant), matching **8,282 inputs** against
 Ghidra 12.3 DEV.
+
+### Hitachi/Renesas SuperH (SH-1, SH-2, SH-2A)
+
+All three SuperH languages (`SuperH:BE:32:SH-1`, `SuperH:BE:32:SH-2`, and
+`SuperH:BE:32:SH-2A`, 32-bit big-endian 16-bit and SH-2A 32-bit instructions
+with delay slots) are covered across `sh-1.sla`, `sh-2.sla`, and `sh-2a.sla`.
+
+`sh-1.hex`, `sh-2.hex`, and `sh-2a.hex` (45 distinct mnemonics each at base
+`0x401000`, with `nop` delay slots on delayed branches) cover PC-relative
+loads, ALU/multiply, shifts, bit/compare operations, and branches. The live
+comparison sweeps all 16 top-4-bit opcodes with `nop` delay slots (4,096
+inputs per variant), matching **12,423 inputs** against Ghidra 12.3 DEV.
 
 ## Analysis comparisons
 

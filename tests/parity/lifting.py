@@ -251,6 +251,12 @@ SPARC32_SLA = 'Sparc/data/languages/SparcV9_32.sla'
 SPARC32_SHA = '422396d494abb27b607ddae657a7aba9c702eff54328c240af80298f493174b0'
 SPARC64_SLA = 'Sparc/data/languages/SparcV9_64.sla'
 SPARC64_SHA = '96b8ccfebe685747f5891b210d89124f3359c0b650b936a21d67fc5036033132'
+SH1_SLA = 'SuperH/data/languages/sh-1.sla'
+SH1_SHA = '09647ec8ca45923fb42347745a302432019238438391b625d2656ca7812a5986'
+SH2_SLA = 'SuperH/data/languages/sh-2.sla'
+SH2_SHA = '7e2c5f4aed8bdfeb8ea5d87b12e20325da0761c617e95a3db7e6863421c5b37a'
+SH2A_SLA = 'SuperH/data/languages/sh-2a.sla'
+SH2A_SHA = 'faa1297316ca9b3ce9a994014b5995f0136f910b481475c187c59bb4d3067e2f'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -422,6 +428,9 @@ LANGUAGES = {
     'pa-risc': ('pa-risc:BE:32:default', PA_RISC_SLA, 'pa-risc', PA_RISC_SHA),
     'sparc32': ('sparc:BE:32:default', SPARC32_SLA, 'sparc32', SPARC32_SHA),
     'sparc64': ('sparc:BE:64:default', SPARC64_SLA, 'sparc64', SPARC64_SHA),
+    'sh-1': ('SuperH:BE:32:SH-1', SH1_SLA, 'sh-1', SH1_SHA),
+    'sh-2': ('SuperH:BE:32:SH-2', SH2_SLA, 'sh-2', SH2_SHA),
+    'sh-2a': ('SuperH:BE:32:SH-2A', SH2A_SLA, 'sh-2a', SH2A_SHA),
 }
 
 
@@ -978,6 +987,20 @@ def batches(arch, root):
              + b'\x01\x00\x00\x00' + b'\0' * 8)
             for op in range(4) for op2 in range(64) for _ in range(16))
         return
+    if arch in ('sh-1', 'sh-2', 'sh-2a'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        digest = {
+            'sh-1': '335f9662d9b363a01c3521addeadd13830365aa184233de0b0f85d26a1fe58b1',
+            'sh-2': '49b56b4cfbbbb3f6dee868d7530ea2da95c1883c0e4ee4b46cbd198adc007e9b',
+            'sh-2a': '2aa3c53bc2257d8da3f4eea788c55a00d7cdf6fab478d22eb933c144ea1542ef',
+        }[arch]
+        yield 'examples', digest, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(5454)
+        yield 'opcodes', 'cb1255161a1e3e89593185d3ab9dfd1481271b9ba86907f1046c121bf28f19e2', (
+            (((op << 12) | rng.getrandbits(12)).to_bytes(2, 'big')
+             + b'\x00\x09\x00\x09' + b'\0' * 10)
+            for op in range(16) for _ in range(256))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1138,6 +1161,9 @@ def compare(headless, arch):
         'pa-risc': 'pa_risc32be',
         'sparc32': 'sparcv9_32',
         'sparc64': 'sparcv9_64',
+        'sh-1': 'sh1',
+        'sh-2': 'sh2',
+        'sh-2a': 'sh2a',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"

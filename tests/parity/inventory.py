@@ -34,6 +34,7 @@ CHECKS = {
     'Ghidra/Processors/NDS32': 'LiftFacts.java (both variants)',
     'Ghidra/Processors/PA-RISC': 'LiftFacts.java (default variant)',
     'Ghidra/Processors/Sparc': 'LiftFacts.java (both variants)',
+    'Ghidra/Processors/SuperH': 'LiftFacts.java (all 3 variants)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
@@ -213,6 +214,9 @@ LIFTING = {
     'pa-risc:BE:32:default': 'pa-risc.hex, lifting.py',
     'sparc:BE:32:default': 'sparc32.hex, lifting.py',
     'sparc:BE:64:default': 'sparc64.hex, lifting.py',
+    'SuperH:BE:32:SH-1': 'sh-1.hex, lifting.py',
+    'SuperH:BE:32:SH-2': 'sh-2.hex, lifting.py',
+    'SuperH:BE:32:SH-2A': 'sh-2a.hex, lifting.py',
 }
 
 

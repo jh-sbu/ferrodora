@@ -1013,6 +1013,15 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-sparc64") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Sparc64), rest)
                 }
+                Some("--raw-sh1") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Sh1), rest)
+                }
+                Some("--raw-sh2") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Sh2), rest)
+                }
+                Some("--raw-sh2a") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Sh2a), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

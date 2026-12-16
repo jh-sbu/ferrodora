@@ -1186,6 +1186,9 @@ fn live_ghidra_comparison() {
         "pa-risc" => Architecture::PaRisc32Be,
         "sparc32" => Architecture::Sparc32,
         "sparc64" => Architecture::Sparc64,
+        "sh-1" => Architecture::Sh1,
+        "sh-2" => Architecture::Sh2,
+        "sh-2a" => Architecture::Sh2a,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1762,6 +1765,30 @@ fn ghidra_sparc_examples() {
             Sparc64,
             include_str!("parity/fixtures/sparc64.hex"),
             include_str!("parity/fixtures/sparc64.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_superh_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Sh1,
+            include_str!("parity/fixtures/sh-1.hex"),
+            include_str!("parity/fixtures/sh-1.facts"),
+        ),
+        (
+            Sh2,
+            include_str!("parity/fixtures/sh-2.hex"),
+            include_str!("parity/fixtures/sh-2.facts"),
+        ),
+        (
+            Sh2a,
+            include_str!("parity/fixtures/sh-2a.hex"),
+            include_str!("parity/fixtures/sh-2a.facts"),
         ),
     ] {
         examples(arch, hex, facts);
