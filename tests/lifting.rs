@@ -1189,6 +1189,8 @@ fn live_ghidra_comparison() {
         "sh-1" => Architecture::Sh1,
         "sh-2" => Architecture::Sh2,
         "sh-2a" => Architecture::Sh2a,
+        "superh4-be" => Architecture::SuperH4Be,
+        "superh4-le" => Architecture::SuperH4Le,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1789,6 +1791,25 @@ fn ghidra_superh_examples() {
             Sh2a,
             include_str!("parity/fixtures/sh-2a.hex"),
             include_str!("parity/fixtures/sh-2a.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_superh4_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            SuperH4Be,
+            include_str!("parity/fixtures/superh4-be.hex"),
+            include_str!("parity/fixtures/superh4-be.facts"),
+        ),
+        (
+            SuperH4Le,
+            include_str!("parity/fixtures/superh4-le.hex"),
+            include_str!("parity/fixtures/superh4-le.facts"),
         ),
     ] {
         examples(arch, hex, facts);

@@ -170,6 +170,8 @@ impl Architecture {
             Self::Sh1 => include_bytes!("sh1.packed"),
             Self::Sh2 => include_bytes!("sh2.packed"),
             Self::Sh2a => include_bytes!("sh2a.packed"),
+            Self::SuperH4Be => include_bytes!("superh4_be.packed"),
+            Self::SuperH4Le => include_bytes!("superh4_le.packed"),
         }
     }
 
@@ -321,6 +323,8 @@ impl Architecture {
         static SH1: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sh1));
         static SH2: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sh2));
         static SH2A: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sh2a));
+        static SUPERH4_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::SuperH4Be));
+        static SUPERH4_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::SuperH4Le));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -463,6 +467,8 @@ impl Architecture {
             Self::Sh1 => &SH1,
             Self::Sh2 => &SH2,
             Self::Sh2a => &SH2A,
+            Self::SuperH4Be => &SUPERH4_BE,
+            Self::SuperH4Le => &SUPERH4_LE,
         }
     }
 

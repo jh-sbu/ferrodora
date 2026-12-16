@@ -251,6 +251,8 @@ pub enum Architecture {
     Sh1,
     Sh2,
     Sh2a,
+    SuperH4Be,
+    SuperH4Le,
 }
 
 impl Architecture {
@@ -632,7 +634,9 @@ impl Architecture {
             | Self::Sparc32
             | Self::Sh1
             | Self::Sh2
-            | Self::Sh2a => 4,
+            | Self::Sh2a
+            | Self::SuperH4Be
+            | Self::SuperH4Le => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -973,7 +977,13 @@ impl LiftContext {
                 || a.is_m68k()
                 || a == Architecture::Cp1600
                 || a == Architecture::Cr16C
-                || matches!(a, Architecture::Nds32Be | Architecture::Nds32Le) =>
+                || matches!(
+                    a,
+                    Architecture::Nds32Be
+                        | Architecture::Nds32Le
+                        | Architecture::SuperH4Be
+                        | Architecture::SuperH4Le
+                ) =>
             {
                 2
             }
