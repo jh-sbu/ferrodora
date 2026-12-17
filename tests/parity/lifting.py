@@ -277,6 +277,8 @@ Z80_SLA = 'Z80/data/languages/z80.sla'
 Z80_SHA = '3b19c88e6411ed4f76d253f42301bee77e5e13c162c1b14af488dcd7af570d2d'
 Z180_SLA = 'Z80/data/languages/z180.sla'
 Z180_SHA = 'e8f7aa75099f7ba0a512e78419ffcf0c392c1d4c193a0fb9228e67998a9f4184'
+TRICORE_SLA = 'tricore/data/languages/tricore.sla'
+TRICORE_SHA = '0a4b927112c6862cad83b061baf05a23c5369067cd479fe09484f4c5d8cb76af'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -463,6 +465,10 @@ LANGUAGES = {
     'z8401x': ('z8401x:LE:16:default', Z80_SLA, 'z8401x', Z80_SHA),
     'z180': ('z180:LE:16:default', Z180_SLA, 'z180', Z180_SHA),
     'z182': ('z182:LE:16:default', Z180_SLA, 'z182', Z180_SHA),
+    'tricore': ('tricore:LE:32:default', TRICORE_SLA, 'tricore', TRICORE_SHA),
+    'tricore-tc172x': ('tricore:LE:32:tc172x', TRICORE_SLA, 'tricore-tc172x', TRICORE_SHA),
+    'tricore-tc176x': ('tricore:LE:32:tc176x', TRICORE_SLA, 'tricore-tc176x', TRICORE_SHA),
+    'tricore-tc29x': ('tricore:LE:32:tc29x', TRICORE_SLA, 'tricore-tc29x', TRICORE_SHA),
 }
 
 
@@ -1126,6 +1132,24 @@ def batches(arch, root):
             slots.extend(bytes([pfx, 0xCB, rng.getrandbits(8), op]) + b'\0' * 12 for op in range(256))
         yield 'opcodes', op_hash, slots
         return
+    if arch in ('tricore', 'tricore-tc172x', 'tricore-tc176x', 'tricore-tc29x'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        ex_hash, op_hash, seed = {
+            'tricore': ('5aacd18508ff155013fa8dd83a7d393680a36379eea8983aa53a8868c9cb5eda',
+                        '7bfe7ac2407b73251cadc52d3c3e859e5b7d38b4cc59f6245746133ba4dc37ee', 5401),
+            'tricore-tc172x': ('a6ac1adf58f31d533f7ac79e8478b69b8932718a57a5655897feb694e78d8fd3',
+                               'cc62e291326687cf14fb8757f1a1c9ffb71c305f5a5e1ab968b63c9a798b4a33', 5402),
+            'tricore-tc176x': ('3a6bf87cba13f5883eef8567bb4995fcde050ddf2f71a950f57978a424abd785',
+                               '8406b78649925e62692b899e2da06867aaae04f51f5dda49a8911b20997c9f62', 5403),
+            'tricore-tc29x': ('430bd70ff01d73858643041c7c22f4dee1382b418c63693fa4610dc7d84387b3',
+                              '339917c7436abffd97798289bee9a85d7589791c6ea36c221a9b4290905816d9', 5404),
+        }[arch]
+        yield 'examples', ex_hash, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(seed)
+        yield 'opcodes', op_hash, (
+            (bytes([op]) + rng.getrandbits(24).to_bytes(3, 'little') + b'\0' * 12)
+            for op in range(256) for _ in range(16))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1298,6 +1322,9 @@ def compare(headless, arch):
         'xtensa-le': 'xtensa_le',
         'z8401x': 'z80',
         'z182': 'z180',
+        'tricore-tc172x': 'tricore',
+        'tricore-tc176x': 'tricore',
+        'tricore-tc29x': 'tricore',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"

@@ -39,6 +39,7 @@ CHECKS = {
     'Ghidra/Processors/V850': 'LiftFacts.java (both variants)',
     'Ghidra/Processors/Xtensa': 'LiftFacts.java (both variants)',
     'Ghidra/Processors/Z80': 'LiftFacts.java (all 4 variants)',
+    'Ghidra/Processors/tricore': 'LiftFacts.java (all 4 variants)',
     'Ghidra/Processors/eBPF': 'LiftFacts.java (both variants)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
@@ -234,6 +235,10 @@ LIFTING = {
     'z8401x:LE:16:default': 'z8401x.hex, lifting.py',
     'z180:LE:16:default': 'z180.hex, lifting.py',
     'z182:LE:16:default': 'z182.hex, lifting.py',
+    'tricore:LE:32:default': 'tricore.hex, lifting.py',
+    'tricore:LE:32:tc172x': 'tricore-tc172x.hex, lifting.py',
+    'tricore:LE:32:tc176x': 'tricore-tc176x.hex, lifting.py',
+    'tricore:LE:32:tc29x': 'tricore-tc29x.hex, lifting.py',
 }
 
 

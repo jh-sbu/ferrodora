@@ -180,6 +180,9 @@ impl Architecture {
             Self::XtensaLe => include_bytes!("xtensa_le.packed"),
             Self::Z80 | Self::Z8401x => include_bytes!("z80.packed"),
             Self::Z180 | Self::Z182 => include_bytes!("z180.packed"),
+            Self::Tricore | Self::TricoreTc172x | Self::TricoreTc176x | Self::TricoreTc29x => {
+                include_bytes!("tricore.packed")
+            }
         }
     }
 
@@ -341,6 +344,7 @@ impl Architecture {
         static XTENSA_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::XtensaLe));
         static Z80: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Z80));
         static Z180: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Z180));
+        static TRICORE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Tricore));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -493,6 +497,9 @@ impl Architecture {
             Self::XtensaLe => &XTENSA_LE,
             Self::Z80 | Self::Z8401x => &Z80,
             Self::Z180 | Self::Z182 => &Z180,
+            Self::Tricore | Self::TricoreTc172x | Self::TricoreTc176x | Self::TricoreTc29x => {
+                &TRICORE
+            }
         }
     }
 

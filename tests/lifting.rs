@@ -1205,6 +1205,10 @@ fn live_ghidra_comparison() {
         "z8401x" => Architecture::Z8401x,
         "z180" => Architecture::Z180,
         "z182" => Architecture::Z182,
+        "tricore" => Architecture::Tricore,
+        "tricore-tc172x" => Architecture::TricoreTc172x,
+        "tricore-tc176x" => Architecture::TricoreTc176x,
+        "tricore-tc29x" => Architecture::TricoreTc29x,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1910,6 +1914,35 @@ fn ghidra_z80_examples() {
             Z182,
             include_str!("parity/fixtures/z182.hex"),
             include_str!("parity/fixtures/z182.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_tricore_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Tricore,
+            include_str!("parity/fixtures/tricore.hex"),
+            include_str!("parity/fixtures/tricore.facts"),
+        ),
+        (
+            TricoreTc172x,
+            include_str!("parity/fixtures/tricore-tc172x.hex"),
+            include_str!("parity/fixtures/tricore-tc172x.facts"),
+        ),
+        (
+            TricoreTc176x,
+            include_str!("parity/fixtures/tricore-tc176x.hex"),
+            include_str!("parity/fixtures/tricore-tc176x.facts"),
+        ),
+        (
+            TricoreTc29x,
+            include_str!("parity/fixtures/tricore-tc29x.hex"),
+            include_str!("parity/fixtures/tricore-tc29x.facts"),
         ),
     ] {
         examples(arch, hex, facts);

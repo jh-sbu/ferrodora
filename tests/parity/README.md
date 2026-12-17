@@ -832,6 +832,18 @@ at base `0x1000`) cover base, `CB`, `DD`, `ED`, `FD`, `DDCB`, and `FDCB`
 instructions. The live comparison sweeps all 1,792 single-byte and prefixed
 opcodes per variant, matching **7,360 inputs** against Ghidra 12.3 DEV.
 
+### TriCore (`default`, `tc172x`, `tc176x`, `tc29x`)
+
+All four TriCore languages (`tricore:LE:32:default`, `tricore:LE:32:tc172x`,
+`tricore:LE:32:tc176x`, and `tricore:LE:32:tc29x`, 32-bit little-endian 16- and
+32-bit instructions) are covered across `tricore.sla`.
+
+`tricore.hex`, `tricore-tc172x.hex`, `tricore-tc176x.hex`, and
+`tricore-tc29x.hex` (48 distinct mnemonics each at base `0x401000`) cover ALU,
+bit-field, multiply-accumulate, load/store, floating-point, loop, and branch
+instructions. The live comparison sweeps all 256 primary opcodes (4,096 inputs
+per variant), matching **16,576 inputs** against Ghidra 12.3 DEV.
+
 ## Analysis comparisons
 
 Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use

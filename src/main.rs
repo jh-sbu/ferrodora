@@ -1058,6 +1058,20 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-z182") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::Z182), rest)
                 }
+                Some("--raw-tricore") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Tricore), rest)
+                }
+                Some("--raw-tricore-tc172x") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::TricoreTc172x),
+                    rest,
+                ),
+                Some("--raw-tricore-tc176x") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::TricoreTc176x),
+                    rest,
+                ),
+                Some("--raw-tricore-tc29x") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::TricoreTc29x), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

@@ -265,6 +265,10 @@ pub enum Architecture {
     Z8401x,
     Z180,
     Z182,
+    Tricore,
+    TricoreTc172x,
+    TricoreTc176x,
+    TricoreTc29x,
 }
 
 impl Architecture {
@@ -656,7 +660,11 @@ impl Architecture {
             | Self::V850
             | Self::V850e3v5
             | Self::XtensaBe
-            | Self::XtensaLe => 4,
+            | Self::XtensaLe
+            | Self::Tricore
+            | Self::TricoreTc172x
+            | Self::TricoreTc176x
+            | Self::TricoreTc29x => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -1015,6 +1023,10 @@ impl LiftContext {
                         | Architecture::SuperH4Le
                         | Architecture::V850
                         | Architecture::V850e3v5
+                        | Architecture::Tricore
+                        | Architecture::TricoreTc172x
+                        | Architecture::TricoreTc176x
+                        | Architecture::TricoreTc29x
                 ) =>
             {
                 2
