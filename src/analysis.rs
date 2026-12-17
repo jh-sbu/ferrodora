@@ -40,6 +40,7 @@ pub const IOCSR: u32 = 24;
 pub const BANK0: u32 = 25;
 pub const BANK1: u32 = 26;
 pub const SYSCALL: u32 = 27;
+pub const SYSREG: u32 = 28;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -256,6 +257,8 @@ pub enum Architecture {
     SuperH4Le,
     EbpfBe,
     EbpfLe,
+    V850,
+    V850e3v5,
 }
 
 impl Architecture {
@@ -639,7 +642,9 @@ impl Architecture {
             | Self::Sh2
             | Self::Sh2a
             | Self::SuperH4Be
-            | Self::SuperH4Le => 4,
+            | Self::SuperH4Le
+            | Self::V850
+            | Self::V850e3v5 => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -988,6 +993,8 @@ impl LiftContext {
                         | Architecture::Nds32Le
                         | Architecture::SuperH4Be
                         | Architecture::SuperH4Le
+                        | Architecture::V850
+                        | Architecture::V850e3v5
                 ) =>
             {
                 2
@@ -1016,6 +1023,8 @@ impl LiftContext {
                         | Architecture::M16C80
                         | Architecture::EbpfBe
                         | Architecture::EbpfLe
+                        | Architecture::V850
+                        | Architecture::V850e3v5
                 ) =>
             {
                 16

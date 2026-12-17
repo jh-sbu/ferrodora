@@ -202,6 +202,7 @@ cargo run -- lift --raw-sparc64 0x401000 sparc64.bin 0x401000
 cargo run -- lift --raw-sh2a 0x401000 sh2a.bin 0x401000
 cargo run -- lift --raw-superh4-le 0x401000 sh4.bin 0x401000
 cargo run -- lift --raw-ebpf-le 0x401000 ebpf.bin 0x401000
+cargo run -- lift --raw-v850 0x401000 v850.bin 0x401000
 cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
 cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
@@ -290,6 +291,7 @@ matched Ghidra on these samples.
 | SuperH | All 3 variants (`SuperH:BE:32:SH-1`, `SH-2`, `SH-2A`) | 12,423 |
 | SuperH4 | Both `SuperH4:BE:32:default` and `SuperH4:LE:32:default` (SH-4 BE/LE) | 8,282 |
 | eBPF | Both `eBPF:BE:64:default` and `eBPF:LE:64:default` (64-bit BE/LE) | 8,288 |
+| V850 | Both `V850:LE:32:default` and `V850:LE:32:v850e3v5` (32-bit LE) | 8,288 |
 
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -393,8 +395,9 @@ both NDS32 variants (`BE`, `LE`),
 PA-RISC (`pa-risc:BE:32:default`),
 both SPARC V9 variants (`32-bit`, `64-bit`),
 all 3 SuperH variants (`SH-1`, `SH-2`, `SH-2A`),
-both SuperH4 variants (`BE`, `LE`), and
-both eBPF variants (`BE`, `LE`). Continue extending the
+both SuperH4 variants (`BE`, `LE`),
+both eBPF variants (`BE`, `LE`), and
+both V850 variants (`default`, `v850e3v5`). Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

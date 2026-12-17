@@ -265,6 +265,10 @@ EBPF_BE_SLA = 'eBPF/data/languages/eBPF_be.sla'
 EBPF_BE_SHA = 'aa5b31166841ff435d8383b15129b86f629c5020ce98badca38dc9b11cbaad6b'
 EBPF_LE_SLA = 'eBPF/data/languages/eBPF_le.sla'
 EBPF_LE_SHA = '7e7c00ceace981d66c3cc285ffb72a6c013d344f135f3260e0e9cfae9558e346'
+V850_SLA = 'V850/data/languages/V850.sla'
+V850_SHA = '56609ad2858f5690fba25a40f07ac2f2a180d085597d1b0c3b0caf1b03f66df7'
+V850E3_SLA = 'V850/data/languages/V850e3.sla'
+V850E3_SHA = 'e0ca53f60a0d06e32b6bd7686fc24308b3195dd88a97c4240ef76341abccbd11'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -443,6 +447,8 @@ LANGUAGES = {
     'superh4-le': ('SuperH4:LE:32:default', SUPERH4_LE_SLA, 'superh4-le', SUPERH4_LE_SHA),
     'ebpf-be': ('eBPF:BE:64:default', EBPF_BE_SLA, 'ebpf-be', EBPF_BE_SHA),
     'ebpf-le': ('eBPF:LE:64:default', EBPF_LE_SLA, 'ebpf-le', EBPF_LE_SHA),
+    'v850': ('V850:LE:32:default', V850_SLA, 'v850', V850_SHA),
+    'v850e3v5': ('V850:LE:32:v850e3v5', V850E3_SLA, 'v850e3v5', V850E3_SHA),
 }
 
 
@@ -1049,6 +1055,25 @@ def batches(arch, root):
                 bytes([op, rng.getrandbits(8)]) + rng.getrandbits(112).to_bytes(14, 'little')
                 for op in range(256) for _ in range(16))
         return
+    if arch in ('v850', 'v850e3v5'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        if arch == 'v850':
+            yield 'examples', '0971ffd0e6937f659d696e0dccc6914a0b325255422b8f0084f2238612993fc7', (
+                bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+            rng = random.Random(5101)
+            yield 'opcodes', 'bd7473a456979bdf8f17f4600ef32a041c4c633d2084fcabba366a8cfc59b532', (
+                (((op << 5) | (rng.getrandbits(16) & ~0x07e0)).to_bytes(2, 'little')
+                 + rng.getrandbits(112).to_bytes(14, 'little'))
+                for op in range(64) for _ in range(64))
+        else:
+            yield 'examples', '3c16ef454d2847751747912568bae13b8101844dd2da22c1e52c00cc782e6a6a', (
+                bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+            rng = random.Random(5102)
+            yield 'opcodes', '5643ef1c730430653a286da6ae98c27d118b55ee810dd92898eb586758b28126', (
+                (((op << 5) | (rng.getrandbits(16) & ~0x07e0)).to_bytes(2, 'little')
+                 + rng.getrandbits(112).to_bytes(14, 'little'))
+                for op in range(64) for _ in range(64))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1216,6 +1241,7 @@ def compare(headless, arch):
         'superh4-le': 'superh4_le',
         'ebpf-be': 'ebpf_be',
         'ebpf-le': 'ebpf_le',
+        'v850e3v5': 'v850e3',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"

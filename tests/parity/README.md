@@ -797,6 +797,17 @@ cover ALU64, ALU32, load/store/LDDW, atomic, jump, call, and exit instructions.
 The live comparison sweeps all 256 first-byte opcodes (4,096 inputs per
 variant), matching **8,288 inputs** against Ghidra 12.3 DEV.
 
+### V850 (default and v850e3v5)
+
+Both V850 languages (`V850:LE:32:default` and `V850:LE:32:v850e3v5`, 32-bit
+little-endian 16/32/48/64-bit instructions with `sysreg` space) are covered
+across `V850.sla` and `V850e3.sla`.
+
+`v850.hex` and `v850e3v5.hex` (48 distinct mnemonics each at base `0x401000`)
+cover ALU, load/store, bit manipulation, branch, system register, and V850E3v5
+extended instructions. The live comparison sweeps all 64 primary opcodes (4,096
+inputs per variant), matching **8,288 inputs** against Ghidra 12.3 DEV.
+
 ## Analysis comparisons
 
 Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use

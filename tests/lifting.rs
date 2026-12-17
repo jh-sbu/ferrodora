@@ -1193,6 +1193,8 @@ fn live_ghidra_comparison() {
         "superh4-le" => Architecture::SuperH4Le,
         "ebpf-be" => Architecture::EbpfBe,
         "ebpf-le" => Architecture::EbpfLe,
+        "v850" => Architecture::V850,
+        "v850e3v5" => Architecture::V850e3v5,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1831,6 +1833,25 @@ fn ghidra_ebpf_examples() {
             EbpfLe,
             include_str!("parity/fixtures/ebpf-le.hex"),
             include_str!("parity/fixtures/ebpf-le.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_v850_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            V850,
+            include_str!("parity/fixtures/v850.hex"),
+            include_str!("parity/fixtures/v850.facts"),
+        ),
+        (
+            V850e3v5,
+            include_str!("parity/fixtures/v850e3v5.hex"),
+            include_str!("parity/fixtures/v850e3v5.facts"),
         ),
     ] {
         examples(arch, hex, facts);
