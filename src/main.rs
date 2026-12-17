@@ -1028,6 +1028,12 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-superh4-le") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::SuperH4Le), rest)
                 }
+                Some("--raw-ebpf-be") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::EbpfBe), rest)
+                }
+                Some("--raw-ebpf-le") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::EbpfLe), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

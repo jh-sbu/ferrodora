@@ -63,6 +63,7 @@ public class LiftFacts extends GhidraScript {
                                 case "iocsr" -> 24;
                                 case "BANK0" -> 25;
                                 case "BANK1" -> 26;
+                                case "syscall" -> 27;
                                 default -> throw new Exception("Unknown memory space " + space);
                             };
                             out.printf(" const:%x:%d", id, input.getSize());

@@ -786,6 +786,17 @@ loads, ALU, floating-point (`fmov.s`), compare, and branch instructions. The
 live comparison sweeps all 16 top-4-bit opcodes with `nop` delay slots (4,096
 inputs per variant), matching **8,282 inputs** against Ghidra 12.3 DEV.
 
+### eBPF (BE and LE)
+
+Both eBPF languages (`eBPF:BE:64:default` and `eBPF:LE:64:default`, 64-bit
+big-endian and little-endian 8- and 16-byte instructions with `syscall` space)
+are covered across `eBPF_be.sla` and `eBPF_le.sla`.
+
+`ebpf-be.hex` and `ebpf-le.hex` (48 distinct mnemonics each at base `0x401000`)
+cover ALU64, ALU32, load/store/LDDW, atomic, jump, call, and exit instructions.
+The live comparison sweeps all 256 first-byte opcodes (4,096 inputs per
+variant), matching **8,288 inputs** against Ghidra 12.3 DEV.
+
 ## Analysis comparisons
 
 Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use

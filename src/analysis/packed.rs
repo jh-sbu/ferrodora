@@ -5,7 +5,7 @@
 use super::{
     Architecture, BANK0, BANK1, BITS, CODEBYTE, CONSTANT, CONSTANT_POOL, CSREG, DATA, EBITS, ESFR,
     EXEC_TABLE, EXTMEM, HWSTACK, IFLASH, INTMEM, IO, IOCSR, LOCAL_VARIABLE_ARRAY, MEM, PACKET,
-    PARAMETER_SPACE, PORT, RAM, REGISTER, SFR, UNIQUE, XRAM,
+    PARAMETER_SPACE, PORT, RAM, REGISTER, SFR, SYSCALL, UNIQUE, XRAM,
 };
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -172,6 +172,8 @@ impl Architecture {
             Self::Sh2a => include_bytes!("sh2a.packed"),
             Self::SuperH4Be => include_bytes!("superh4_be.packed"),
             Self::SuperH4Le => include_bytes!("superh4_le.packed"),
+            Self::EbpfBe => include_bytes!("ebpf_be.packed"),
+            Self::EbpfLe => include_bytes!("ebpf_le.packed"),
         }
     }
 
@@ -325,6 +327,8 @@ impl Architecture {
         static SH2A: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Sh2a));
         static SUPERH4_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::SuperH4Be));
         static SUPERH4_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::SuperH4Le));
+        static EBPF_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::EbpfBe));
+        static EBPF_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::EbpfLe));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -469,6 +473,8 @@ impl Architecture {
             Self::Sh2a => &SH2A,
             Self::SuperH4Be => &SUPERH4_BE,
             Self::SuperH4Le => &SUPERH4_LE,
+            Self::EbpfBe => &EBPF_BE,
+            Self::EbpfLe => &EBPF_LE,
         }
     }
 
@@ -712,7 +718,7 @@ struct Language {
     unique_base: u64,
     unique_mask: u64,
     sla_spaces: Vec<SpaceInfo>,
-    local_spaces: [SpaceInfo; 27],
+    local_spaces: [SpaceInfo; 28],
     mapped_registers: HashMap<(u32, u64, u32), &'static str>,
 }
 
@@ -806,7 +812,7 @@ fn parse(arch: Architecture) -> Language {
     };
     let mut sla_spaces = vec![unknown; 16];
     sla_spaces[0] = const_info;
-    let mut local_spaces = [unknown; 27];
+    let mut local_spaces = [unknown; 28];
     local_spaces[CONSTANT as usize] = const_info;
     for &s in spaces.slice(&arena) {
         let idx = s.get(INDEX) as usize;
@@ -846,6 +852,7 @@ fn parse(arch: Architecture) -> Language {
                 "iocsr" => IOCSR,
                 "BANK0" => BANK0,
                 "BANK1" => BANK1,
+                "syscall" => SYSCALL,
                 _ => u32::MAX,
             }
         };

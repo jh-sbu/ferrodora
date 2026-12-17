@@ -39,6 +39,7 @@ pub const PARAMETER_SPACE: u32 = 23;
 pub const IOCSR: u32 = 24;
 pub const BANK0: u32 = 25;
 pub const BANK1: u32 = 26;
+pub const SYSCALL: u32 = 27;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {
@@ -253,6 +254,8 @@ pub enum Architecture {
     Sh2a,
     SuperH4Be,
     SuperH4Le,
+    EbpfBe,
+    EbpfLe,
 }
 
 impl Architecture {
@@ -963,6 +966,8 @@ impl LiftContext {
                         | Architecture::Sh1
                         | Architecture::Sh2
                         | Architecture::Sh2a
+                        | Architecture::EbpfBe
+                        | Architecture::EbpfLe
                 ) =>
             {
                 1
@@ -1006,7 +1011,11 @@ impl LiftContext {
             a if a.is_hcs12()
                 || matches!(
                     a,
-                    Architecture::Jvm | Architecture::M16C60 | Architecture::M16C80
+                    Architecture::Jvm
+                        | Architecture::M16C60
+                        | Architecture::M16C80
+                        | Architecture::EbpfBe
+                        | Architecture::EbpfLe
                 ) =>
             {
                 16
