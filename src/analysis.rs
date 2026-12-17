@@ -259,6 +259,8 @@ pub enum Architecture {
     EbpfLe,
     V850,
     V850e3v5,
+    XtensaBe,
+    XtensaLe,
 }
 
 impl Architecture {
@@ -644,7 +646,9 @@ impl Architecture {
             | Self::SuperH4Be
             | Self::SuperH4Le
             | Self::V850
-            | Self::V850e3v5 => 4,
+            | Self::V850e3v5
+            | Self::XtensaBe
+            | Self::XtensaLe => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -973,6 +977,8 @@ impl LiftContext {
                         | Architecture::Sh2a
                         | Architecture::EbpfBe
                         | Architecture::EbpfLe
+                        | Architecture::XtensaBe
+                        | Architecture::XtensaLe
                 ) =>
             {
                 1

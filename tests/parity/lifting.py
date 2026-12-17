@@ -269,6 +269,10 @@ V850_SLA = 'V850/data/languages/V850.sla'
 V850_SHA = '56609ad2858f5690fba25a40f07ac2f2a180d085597d1b0c3b0caf1b03f66df7'
 V850E3_SLA = 'V850/data/languages/V850e3.sla'
 V850E3_SHA = 'e0ca53f60a0d06e32b6bd7686fc24308b3195dd88a97c4240ef76341abccbd11'
+XTENSA_BE_SLA = 'Xtensa/data/languages/xtensa_be.sla'
+XTENSA_BE_SHA = 'fed06f134b3603ea4ace8d37e1e48c803b6fb3f6b8133eaabad3ff52608dae44'
+XTENSA_LE_SLA = 'Xtensa/data/languages/xtensa_le.sla'
+XTENSA_LE_SHA = 'bfdc20636bb83bb0967dbe3dd348c239af8cb349a414abadecc003142e85c54c'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -449,6 +453,8 @@ LANGUAGES = {
     'ebpf-le': ('eBPF:LE:64:default', EBPF_LE_SLA, 'ebpf-le', EBPF_LE_SHA),
     'v850': ('V850:LE:32:default', V850_SLA, 'v850', V850_SHA),
     'v850e3v5': ('V850:LE:32:v850e3v5', V850E3_SLA, 'v850e3v5', V850E3_SHA),
+    'xtensa-be': ('Xtensa:BE:32:default', XTENSA_BE_SLA, 'xtensa-be', XTENSA_BE_SHA),
+    'xtensa-le': ('Xtensa:LE:32:default', XTENSA_LE_SLA, 'xtensa-le', XTENSA_LE_SHA),
 }
 
 
@@ -1074,6 +1080,23 @@ def batches(arch, root):
                  + rng.getrandbits(112).to_bytes(14, 'little'))
                 for op in range(64) for _ in range(64))
         return
+    if arch in ('xtensa-be', 'xtensa-le'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        if arch == 'xtensa-be':
+            yield 'examples', '39a2cf0a0466a9fb826b1b63a64790a4ff05ded2553f25f89499d7097ca982c1', (
+                bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+            rng = random.Random(5201)
+            yield 'opcodes', '9d3a1cd4629707bf7e22349639888e6a281c3a98fb0f741c99addadb00907163', (
+                (bytes([op]) + rng.getrandbits(16).to_bytes(2, 'little') + b'\0' * 13)
+                for op in range(256) for _ in range(16))
+        else:
+            yield 'examples', '297f42fc02c8716df923bf8d8e82813b161ddefe5121fff9ba8891a4346ba2bf', (
+                bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+            rng = random.Random(5202)
+            yield 'opcodes', 'c41c0c6be40f6cd4632e2c07a561467b9b4261525be955091e9bb6b42867639b', (
+                (bytes([op]) + rng.getrandbits(16).to_bytes(2, 'little') + b'\0' * 13)
+                for op in range(256) for _ in range(16))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1242,6 +1265,8 @@ def compare(headless, arch):
         'ebpf-be': 'ebpf_be',
         'ebpf-le': 'ebpf_le',
         'v850e3v5': 'v850e3',
+        'xtensa-be': 'xtensa_be',
+        'xtensa-le': 'xtensa_le',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"

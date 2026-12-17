@@ -808,6 +808,18 @@ cover ALU, load/store, bit manipulation, branch, system register, and V850E3v5
 extended instructions. The live comparison sweeps all 64 primary opcodes (4,096
 inputs per variant), matching **8,288 inputs** against Ghidra 12.3 DEV.
 
+### Xtensa (BE and LE)
+
+Both Xtensa languages (`Xtensa:BE:32:default` and `Xtensa:LE:32:default`,
+32-bit big-endian and little-endian 16- and 24-bit instructions) are covered
+across `xtensa_be.sla` and `xtensa_le.sla`.
+
+`xtensa-be.hex` and `xtensa-le.hex` (48 distinct mnemonics each at base
+`0x401000`) cover ALU, narrow 16-bit, load/store, shift, floating-point,
+branch, and call instructions. The live comparison sweeps all 256 first-byte
+opcodes (4,096 inputs per variant), matching **8,288 inputs** against Ghidra
+12.3 DEV.
+
 ## Analysis comparisons
 
 Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use

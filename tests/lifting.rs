@@ -1195,6 +1195,8 @@ fn live_ghidra_comparison() {
         "ebpf-le" => Architecture::EbpfLe,
         "v850" => Architecture::V850,
         "v850e3v5" => Architecture::V850e3v5,
+        "xtensa-be" => Architecture::XtensaBe,
+        "xtensa-le" => Architecture::XtensaLe,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1852,6 +1854,25 @@ fn ghidra_v850_examples() {
             V850e3v5,
             include_str!("parity/fixtures/v850e3v5.hex"),
             include_str!("parity/fixtures/v850e3v5.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_xtensa_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            XtensaBe,
+            include_str!("parity/fixtures/xtensa-be.hex"),
+            include_str!("parity/fixtures/xtensa-be.facts"),
+        ),
+        (
+            XtensaLe,
+            include_str!("parity/fixtures/xtensa-le.hex"),
+            include_str!("parity/fixtures/xtensa-le.facts"),
         ),
     ] {
         examples(arch, hex, facts);
