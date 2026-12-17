@@ -261,6 +261,10 @@ pub enum Architecture {
     V850e3v5,
     XtensaBe,
     XtensaLe,
+    Z80,
+    Z8401x,
+    Z180,
+    Z182,
 }
 
 impl Architecture {
@@ -603,7 +607,11 @@ impl Architecture {
             | Self::M6805
             | Self::M6809
             | Self::H6309
-            | Self::Mcs96 => 2,
+            | Self::Mcs96
+            | Self::Z80
+            | Self::Z8401x
+            | Self::Z180
+            | Self::Z182 => 2,
             Self::Avr8Extended
             | Self::Avr8Atmega256
             | Self::Avr8Xmega
@@ -769,6 +777,8 @@ impl LiftContext {
             | Architecture::Mips64LeR632Addr => 1 << 34,
             // TI_MSP430.pspec sets ctx_isHi=1 on 0x0000..=0xFFFF (SLA bit 0 -> 63).
             Architecture::TiMsp430 => 1 << 63,
+            // z182.pspec sets assume8bitIOSpace=1 (SLA bit 0 -> 63).
+            Architecture::Z182 => 1 << 63,
             _ => 0,
         };
         Self { arch, bits }
@@ -979,6 +989,10 @@ impl LiftContext {
                         | Architecture::EbpfLe
                         | Architecture::XtensaBe
                         | Architecture::XtensaLe
+                        | Architecture::Z80
+                        | Architecture::Z8401x
+                        | Architecture::Z180
+                        | Architecture::Z182
                 ) =>
             {
                 1

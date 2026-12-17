@@ -820,6 +820,18 @@ branch, and call instructions. The live comparison sweeps all 256 first-byte
 opcodes (4,096 inputs per variant), matching **8,288 inputs** against Ghidra
 12.3 DEV.
 
+### Z80 (`z80`, `z8401x`, `z180`, `z182`)
+
+All four Z80-family languages (`z80:LE:16:default`, `z8401x:LE:16:default`,
+`z180:LE:16:default`, and `z182:LE:16:default`, 16-bit little-endian variable
+1–4-byte instructions with `io` space and Z182 `assume8bitIOSpace=1` context)
+are covered across `z80.sla` and `z180.sla`.
+
+`z80.hex`, `z8401x.hex`, `z180.hex`, and `z182.hex` (48 distinct mnemonics each
+at base `0x1000`) cover base, `CB`, `DD`, `ED`, `FD`, `DDCB`, and `FDCB`
+instructions. The live comparison sweeps all 1,792 single-byte and prefixed
+opcodes per variant, matching **7,360 inputs** against Ghidra 12.3 DEV.
+
 ## Analysis comparisons
 
 Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use

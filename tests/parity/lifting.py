@@ -273,6 +273,10 @@ XTENSA_BE_SLA = 'Xtensa/data/languages/xtensa_be.sla'
 XTENSA_BE_SHA = 'fed06f134b3603ea4ace8d37e1e48c803b6fb3f6b8133eaabad3ff52608dae44'
 XTENSA_LE_SLA = 'Xtensa/data/languages/xtensa_le.sla'
 XTENSA_LE_SHA = 'bfdc20636bb83bb0967dbe3dd348c239af8cb349a414abadecc003142e85c54c'
+Z80_SLA = 'Z80/data/languages/z80.sla'
+Z80_SHA = '3b19c88e6411ed4f76d253f42301bee77e5e13c162c1b14af488dcd7af570d2d'
+Z180_SLA = 'Z80/data/languages/z180.sla'
+Z180_SHA = 'e8f7aa75099f7ba0a512e78419ffcf0c392c1d4c193a0fb9228e67998a9f4184'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -455,6 +459,10 @@ LANGUAGES = {
     'v850e3v5': ('V850:LE:32:v850e3v5', V850E3_SLA, 'v850e3v5', V850E3_SHA),
     'xtensa-be': ('Xtensa:BE:32:default', XTENSA_BE_SLA, 'xtensa-be', XTENSA_BE_SHA),
     'xtensa-le': ('Xtensa:LE:32:default', XTENSA_LE_SLA, 'xtensa-le', XTENSA_LE_SHA),
+    'z80': ('z80:LE:16:default', Z80_SLA, 'z80', Z80_SHA),
+    'z8401x': ('z8401x:LE:16:default', Z80_SLA, 'z8401x', Z80_SHA),
+    'z180': ('z180:LE:16:default', Z180_SLA, 'z180', Z180_SHA),
+    'z182': ('z182:LE:16:default', Z180_SLA, 'z182', Z180_SHA),
 }
 
 
@@ -1097,6 +1105,27 @@ def batches(arch, root):
                 (bytes([op]) + rng.getrandbits(16).to_bytes(2, 'little') + b'\0' * 13)
                 for op in range(256) for _ in range(16))
         return
+    if arch in ('z80', 'z8401x', 'z180', 'z182'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        ex_hash, op_hash, seed = {
+            'z80': ('56db5fe8bd4016d664e6e692351299f5ecabb5cf4ad21c355a20a0ce7db6ade2',
+                    '191cbd693544ad25267439ca813381d645bc3aced15a9949f8a368f002f3fdb5', 5301),
+            'z8401x': ('4d3218ad8c3db66ccd878001e35d2025950a2269fe41e09d2843b05c34646b06',
+                       'be08e3910dc7b5f50906fac8b90f9f0fbf3c0905158a187234a37900c4070c5b', 5302),
+            'z180': ('eb9b7c5faef99d538a2fe74e09d7d152517996599dbb9d5ac3412d0e98255575',
+                     '29c86259293a2b941ac6e8ba33cfab8b13a728574192c5048be1eb3cae942967', 5303),
+            'z182': ('9df6af265e27b0a72e4b031386ff77bc371689c428e504f83ad73757ef74d9de',
+                     '55c99ee21feec3f426af78c1de75fd47ad224d54fa5d4a99319b7be9f652a111', 5304),
+        }[arch]
+        yield 'examples', ex_hash, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(seed)
+        slots = [bytes([op]) + rng.getrandbits(24).to_bytes(3, 'little') + b'\0' * 12 for op in range(256)]
+        for pfx in (0xCB, 0xDD, 0xED, 0xFD):
+            slots.extend(bytes([pfx, op]) + rng.getrandbits(16).to_bytes(2, 'little') + b'\0' * 12 for op in range(256))
+        for pfx in (0xDD, 0xFD):
+            slots.extend(bytes([pfx, 0xCB, rng.getrandbits(8), op]) + b'\0' * 12 for op in range(256))
+        yield 'opcodes', op_hash, slots
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1267,6 +1296,8 @@ def compare(headless, arch):
         'v850e3v5': 'v850e3',
         'xtensa-be': 'xtensa_be',
         'xtensa-le': 'xtensa_le',
+        'z8401x': 'z80',
+        'z182': 'z180',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -1332,6 +1363,10 @@ def compare(headless, arch):
                 '6809': '0x1000',
                 'h6309': '0x1000',
                 'mcs96': '0x1000',
+                'z80': '0x1000',
+                'z8401x': '0x1000',
+                'z180': '0x1000',
+                'z182': '0x1000',
                 'avr8': '0x1000',
                 'avr8-extended': '0x1000',
                 'avr8-atmega256': '0x1000',
@@ -1371,6 +1406,10 @@ def compare(headless, arch):
                 '6809': '0x1000',
                 'h6309': '0x1000',
                 'mcs96': '0x1000',
+                'z80': '0x1000',
+                'z8401x': '0x1000',
+                'z180': '0x1000',
+                'z182': '0x1000',
                 'avr8': '0x2000',
                 'avr8-extended': '0x2000',
                 'avr8-atmega256': '0x2000',

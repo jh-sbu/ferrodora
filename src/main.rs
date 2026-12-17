@@ -1046,6 +1046,18 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-xtensa-le") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::XtensaLe), rest)
                 }
+                Some("--raw-z80") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Z80), rest)
+                }
+                Some("--raw-z8401x") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Z8401x), rest)
+                }
+                Some("--raw-z180") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Z180), rest)
+                }
+                Some("--raw-z182") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::Z182), rest)
+                }
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

@@ -178,6 +178,8 @@ impl Architecture {
             Self::V850e3v5 => include_bytes!("v850e3.packed"),
             Self::XtensaBe => include_bytes!("xtensa_be.packed"),
             Self::XtensaLe => include_bytes!("xtensa_le.packed"),
+            Self::Z80 | Self::Z8401x => include_bytes!("z80.packed"),
+            Self::Z180 | Self::Z182 => include_bytes!("z180.packed"),
         }
     }
 
@@ -337,6 +339,8 @@ impl Architecture {
         static V850E3: LazyLock<Language> = LazyLock::new(|| parse(Architecture::V850e3v5));
         static XTENSA_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::XtensaBe));
         static XTENSA_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::XtensaLe));
+        static Z80: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Z80));
+        static Z180: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Z180));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -487,6 +491,8 @@ impl Architecture {
             Self::V850e3v5 => &V850E3,
             Self::XtensaBe => &XTENSA_BE,
             Self::XtensaLe => &XTENSA_LE,
+            Self::Z80 | Self::Z8401x => &Z80,
+            Self::Z180 | Self::Z182 => &Z180,
         }
     }
 

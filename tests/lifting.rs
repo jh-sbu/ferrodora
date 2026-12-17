@@ -22,7 +22,11 @@ fn default_base(arch: Architecture) -> u64 {
         | Architecture::M6805
         | Architecture::M6809
         | Architecture::H6309
-        | Architecture::Mcs96 => MSP430_BASE,
+        | Architecture::Mcs96
+        | Architecture::Z80
+        | Architecture::Z8401x
+        | Architecture::Z180
+        | Architecture::Z182 => MSP430_BASE,
         Architecture::Avr8
         | Architecture::Avr8Extended
         | Architecture::Avr8Atmega256
@@ -1197,6 +1201,10 @@ fn live_ghidra_comparison() {
         "v850e3v5" => Architecture::V850e3v5,
         "xtensa-be" => Architecture::XtensaBe,
         "xtensa-le" => Architecture::XtensaLe,
+        "z80" => Architecture::Z80,
+        "z8401x" => Architecture::Z8401x,
+        "z180" => Architecture::Z180,
+        "z182" => Architecture::Z182,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1873,6 +1881,35 @@ fn ghidra_xtensa_examples() {
             XtensaLe,
             include_str!("parity/fixtures/xtensa-le.hex"),
             include_str!("parity/fixtures/xtensa-le.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_z80_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            Z80,
+            include_str!("parity/fixtures/z80.hex"),
+            include_str!("parity/fixtures/z80.facts"),
+        ),
+        (
+            Z8401x,
+            include_str!("parity/fixtures/z8401x.hex"),
+            include_str!("parity/fixtures/z8401x.facts"),
+        ),
+        (
+            Z180,
+            include_str!("parity/fixtures/z180.hex"),
+            include_str!("parity/fixtures/z180.facts"),
+        ),
+        (
+            Z182,
+            include_str!("parity/fixtures/z182.hex"),
+            include_str!("parity/fixtures/z182.facts"),
         ),
     ] {
         examples(arch, hex, facts);
