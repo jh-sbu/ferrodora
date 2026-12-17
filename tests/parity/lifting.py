@@ -279,6 +279,32 @@ Z180_SLA = 'Z80/data/languages/z180.sla'
 Z180_SHA = 'e8f7aa75099f7ba0a512e78419ffcf0c392c1d4c193a0fb9228e67998a9f4184'
 TRICORE_SLA = 'tricore/data/languages/tricore.sla'
 TRICORE_SHA = '0a4b927112c6862cad83b061baf05a23c5369067cd479fe09484f4c5d8cb76af'
+TOY_BE_SLA = 'Toy/data/languages/toy_be.sla'
+TOY_BE_SHA = 'cbfd9ec05597c3603f72c2caac330e6cec2908708747777555cba3a0ad8253c5'
+TOY_BE_POS_STACK_SLA = 'Toy/data/languages/toy_be_posStack.sla'
+TOY_BE_POS_STACK_SHA = 'fc16a2b68f29581b2f08b4bc7a8a059929b4006b231b43e07a48547bf8f26b4d'
+TOY_LE_SLA = 'Toy/data/languages/toy_le.sla'
+TOY_LE_SHA = '1f7502e2cb72dfb35980546d9b1ad2f5cfa1efec957ecb8700764cf4ae52c5c4'
+TOY_WSZ_BE_SLA = 'Toy/data/languages/toy_wsz_be.sla'
+TOY_WSZ_BE_SHA = '02012164ec2bac9eaa6b57b492c9de9fcf79671af509da3daed9bea5d592e886'
+TOY_WSZ_LE_SLA = 'Toy/data/languages/toy_wsz_le.sla'
+TOY_WSZ_LE_SHA = 'abdf0b5318eda681ca4b4c7bddbb12c0417848748e5b8c829881e0e3471badab'
+TOY64_BE_SLA = 'Toy/data/languages/toy64_be.sla'
+TOY64_BE_SHA = 'e83a70e4f0e76672dd44cfb0cddcbd9b0fea6ecbe7dfbc141f7360c71ad6166f'
+TOY64_BE_HARVARD_SLA = 'Toy/data/languages/toy64_be_harvard.sla'
+TOY64_BE_HARVARD_SHA = 'e361a87ac35b66304e5c408b17d8b14bd971291b525a4ca157a2e0151fef3e3b'
+TOY64_BE_HARVARD_REV_SLA = 'Toy/data/languages/toy64_be_harvard_rev.sla'
+TOY64_BE_HARVARD_REV_SHA = '56b9aaedb3d022302bb6b2612d34df595dc0cc63db67babf0a89d2a8bc382515'
+TOY64_LE_SLA = 'Toy/data/languages/toy64_le.sla'
+TOY64_LE_SHA = '308c1dd02b2023f249e6944b5b771cde289b347af4917479a335585a5d132f91'
+TOY_BUILDER_BE_SLA = 'Toy/data/languages/toy_builder_be.sla'
+TOY_BUILDER_BE_SHA = '72e15a68fc66e64231489720a90668feb9e37beedc197caf8316e059c704ae1a'
+TOY_BUILDER_LE_SLA = 'Toy/data/languages/toy_builder_le.sla'
+TOY_BUILDER_LE_SHA = 'a5471666dae00de2193b6d79234e40a7d1af0e6a587bef3004d0944625a16208'
+TOY_BUILDER_BE_ALIGN2_SLA = 'Toy/data/languages/toy_builder_be_align2.sla'
+TOY_BUILDER_BE_ALIGN2_SHA = 'da2159d87bf5574d5e3b71cc31226457e7f738d66542be22fb7c29c02cbd5c2d'
+TOY_BUILDER_LE_ALIGN2_SLA = 'Toy/data/languages/toy_builder_le_align2.sla'
+TOY_BUILDER_LE_ALIGN2_SHA = 'a4ccf7dc84d9f6ce2b4f520cc027625511babea2022a72a85044715ed976d44f'
 LANGUAGES = {
     'arm32': ('ARM:LE:32:v8', ARM8_LE_SLA, 'arm32', ARM8_LE_SHA),
     'thumb': ('ARM:LE:32:v8T', ARM8_LE_SLA, 'thumb', ARM8_LE_SHA),
@@ -469,6 +495,19 @@ LANGUAGES = {
     'tricore-tc172x': ('tricore:LE:32:tc172x', TRICORE_SLA, 'tricore-tc172x', TRICORE_SHA),
     'tricore-tc176x': ('tricore:LE:32:tc176x', TRICORE_SLA, 'tricore-tc176x', TRICORE_SHA),
     'tricore-tc29x': ('tricore:LE:32:tc29x', TRICORE_SLA, 'tricore-tc29x', TRICORE_SHA),
+    'toy-be-32': ('Toy:BE:32:default', TOY_BE_SLA, 'toy-be-32', TOY_BE_SHA),
+    'toy-be-32-posstack': ('Toy:BE:32:posStack', TOY_BE_POS_STACK_SLA, 'toy-be-32-posstack', TOY_BE_POS_STACK_SHA),
+    'toy-le-32': ('Toy:LE:32:default', TOY_LE_SLA, 'toy-le-32', TOY_LE_SHA),
+    'toy-be-32-wordsize2': ('Toy:BE:32:wordSize2', TOY_WSZ_BE_SLA, 'toy-be-32-wordsize2', TOY_WSZ_BE_SHA),
+    'toy-le-32-wordsize2': ('Toy:LE:32:wordSize2', TOY_WSZ_LE_SLA, 'toy-le-32-wordsize2', TOY_WSZ_LE_SHA),
+    'toy-be-64': ('Toy:BE:64:default', TOY64_BE_SLA, 'toy-be-64', TOY64_BE_SHA),
+    'toy-be-64-harvard': ('Toy:BE:64:harvard', TOY64_BE_HARVARD_SLA, 'toy-be-64-harvard', TOY64_BE_HARVARD_SHA),
+    'toy-be-64-harvard-rev': ('Toy:BE:64:harvard_rev', TOY64_BE_HARVARD_REV_SLA, 'toy-be-64-harvard-rev', TOY64_BE_HARVARD_REV_SHA),
+    'toy-le-64': ('Toy:LE:64:default', TOY64_LE_SLA, 'toy-le-64', TOY64_LE_SHA),
+    'toy-be-32-builder': ('Toy:BE:32:builder', TOY_BUILDER_BE_SLA, 'toy-be-32-builder', TOY_BUILDER_BE_SHA),
+    'toy-le-32-builder': ('Toy:LE:32:builder', TOY_BUILDER_LE_SLA, 'toy-le-32-builder', TOY_BUILDER_LE_SHA),
+    'toy-be-32-builder-align2': ('Toy:BE:32:builder.align2', TOY_BUILDER_BE_ALIGN2_SLA, 'toy-be-32-builder-align2', TOY_BUILDER_BE_ALIGN2_SHA),
+    'toy-le-32-builder-align2': ('Toy:LE:32:builder.align2', TOY_BUILDER_LE_ALIGN2_SLA, 'toy-le-32-builder-align2', TOY_BUILDER_LE_ALIGN2_SHA),
 }
 
 
@@ -1150,6 +1189,42 @@ def batches(arch, root):
             (bytes([op]) + rng.getrandbits(24).to_bytes(3, 'little') + b'\0' * 12)
             for op in range(256) for _ in range(16))
         return
+    if arch.startswith('toy-'):
+        examples = (HERE / f'fixtures/{arch}.hex').read_text().split()
+        ex_hash, op_hash, endian, seed = {
+            'toy-be-32': ('c259fbfb0b0121b2a8bfcf53372a791e96a3b54c36b0f3282a24dbdb2aa2866b',
+                          'eaa7c43b5e80dfefb6f127938956908ae2ed0f9db84d3186466e131f7b910063', 'big', 5501),
+            'toy-be-32-posstack': ('6d17f58b7fd3bad18b5b7eb2a29876cfa7da6b35fef5d87140be8300f3d4b864',
+                                   '8aa120acf2e6761b12b9bc66bdea8acebc2c4e57314fa07aa4d6041a21359d87', 'big', 5502),
+            'toy-le-32': ('8844c1d73e03040d77d11fe986d73c7f9bc7b3a1066016c6c12825c1b3a3e3ab',
+                          '7081646b26df6bf6c2ad01d61223294d68361b3d1bbe4d4c96cf72f449bc8d1f', 'little', 5503),
+            'toy-be-32-wordsize2': ('12f34f22262bb76203244c2da36af7271501d0e353694fc4a4ad753c012b7a2d',
+                                    'a0c098e8fa27ad33c85e25b93a331b7bc562c532ea5dd0ed3c0e37c6e8c95d11', 'big', 5504),
+            'toy-le-32-wordsize2': ('c3aa2f973f857438c4e940cb738298c9b768a329e577280484abe87307fa3dba',
+                                    'fd5acab6d64c46b9114358206f40c2cc48948116df7485d925717b44c655c47f', 'little', 5505),
+            'toy-be-64': ('75871d982e8e48f8dd9c0b3a5874d8177952a4093468cc02006836e6e3c3ab9e',
+                          '27f286ccb867f651f43492901a990c387c3439d2c6d79afb1c7fad211e407a85', 'big', 5506),
+            'toy-be-64-harvard': ('ee1edb59dc9f9046b9678f59786518a533e3e554cf89f06768475d07139ca68a',
+                                  '367d2820d850b8745d961d0c084df0c3141d27eb1226b928cc252ddcb02f1c27', 'big', 5507),
+            'toy-be-64-harvard-rev': ('887bd113efe8365ee78a2183bba2781ca9027ab0177c296168f29657ea3cfbaa',
+                                      'c981e505cad3f9930d2fc4c5b1ebf82f85f1cda63c912dfeafe8edff1d10df65', 'big', 5508),
+            'toy-le-64': ('dc1acc34233724e65ea911565bb110d59e0c0cc2cee0b7f4203f3d4a97df10bc',
+                          'efdb8e231dc2fa4974c2c753c8d930777f3fbecd6874f7d552aa683aa1fb86c8', 'little', 5509),
+            'toy-be-32-builder': ('ee1012bb5d58c07197d08e5b150250d151a15d33c4f38f8ee72f0bd4573f7645',
+                                  '44b2b0133e727f4b383660f1e769dd58227f07ae96e73609ab53e80426318b06', 'big', 5510),
+            'toy-le-32-builder': ('a8013d50b982fc9e0e651b39ac684b7e3effd61dcd9d5910dae63443f565900a',
+                                  'de5b7a0bd534fa2ee471bbe79a20fc8f0b56111087dca51ccebfbb30884ab673', 'little', 5511),
+            'toy-be-32-builder-align2': ('3b284d5babcde4d921955509a26c9d3616d460c67d1d79ef399d01c5ba6c7346',
+                                         'c4ffa67984cb0d44dbb9791802fdbdf1734298090c2a9ca8f255e4cfd18c0359', 'big', 5512),
+            'toy-le-32-builder-align2': ('669e360a5c3f0db80a522f301b6086459c4c019142a0353cc2d29dd7a262b1b2',
+                                         '568f9c69a60f0c095e350414abc4ff0689c589a2c270b50efbad3ad71fc1efe5', 'little', 5513),
+        }[arch]
+        yield 'examples', ex_hash, (bytes.fromhex(s).ljust(16, b'\0') for s in examples)
+        rng = random.Random(seed)
+        yield 'opcodes', op_hash, (
+            (((op << 12) | rng.getrandbits(12)).to_bytes(2, endian) + b'\0' * 14)
+            for op in range(16) for _ in range(256))
+        return
     fixture = LANGUAGES[arch][2]
     examples = (HERE / f'fixtures/{fixture}.hex').read_text().split()
     digest = {
@@ -1325,6 +1400,19 @@ def compare(headless, arch):
         'tricore-tc172x': 'tricore',
         'tricore-tc176x': 'tricore',
         'tricore-tc29x': 'tricore',
+        'toy-be-32': 'toy_be',
+        'toy-be-32-posstack': 'toy_be_pos_stack',
+        'toy-le-32': 'toy_le',
+        'toy-be-32-wordsize2': 'toy_wsz_be',
+        'toy-le-32-wordsize2': 'toy_wsz_le',
+        'toy-be-64': 'toy64_be',
+        'toy-be-64-harvard': 'toy64_be_harvard',
+        'toy-be-64-harvard-rev': 'toy64_be_harvard_rev',
+        'toy-le-64': 'toy64_le',
+        'toy-be-32-builder': 'toy_builder_be',
+        'toy-le-32-builder': 'toy_builder_le',
+        'toy-be-32-builder-align2': 'toy_builder_be_align2',
+        'toy-le-32-builder-align2': 'toy_builder_le_align2',
     }.get(arch, arch)
     language = ROOT / f'src/analysis/{table}.packed'
     notice = b"Ferrodora removed the SLA v4 header and decompressed Ghidra's SLEIGH payload. See NOTICE.\n"
@@ -1418,6 +1506,8 @@ def compare(headless, arch):
                 'dspic33f': '0x200800',
                 'dspic33e': '0x200800',
                 'dspic33c': '0x200800',
+                'toy-be-32-wordsize2': '0x200800',
+                'toy-le-32-wordsize2': '0x200800',
             }.get(arch, '0x401000')
             script_base = {
                 'x86-16-real': '0x10000',

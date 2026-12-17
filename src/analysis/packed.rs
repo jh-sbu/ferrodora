@@ -183,6 +183,19 @@ impl Architecture {
             Self::Tricore | Self::TricoreTc172x | Self::TricoreTc176x | Self::TricoreTc29x => {
                 include_bytes!("tricore.packed")
             }
+            Self::ToyBe32 => include_bytes!("toy_be.packed"),
+            Self::ToyBe32PosStack => include_bytes!("toy_be_pos_stack.packed"),
+            Self::ToyLe32 => include_bytes!("toy_le.packed"),
+            Self::ToyBe32WordSize2 => include_bytes!("toy_wsz_be.packed"),
+            Self::ToyLe32WordSize2 => include_bytes!("toy_wsz_le.packed"),
+            Self::ToyBe64 => include_bytes!("toy64_be.packed"),
+            Self::ToyBe64Harvard => include_bytes!("toy64_be_harvard.packed"),
+            Self::ToyBe64HarvardRev => include_bytes!("toy64_be_harvard_rev.packed"),
+            Self::ToyLe64 => include_bytes!("toy64_le.packed"),
+            Self::ToyBe32Builder => include_bytes!("toy_builder_be.packed"),
+            Self::ToyLe32Builder => include_bytes!("toy_builder_le.packed"),
+            Self::ToyBe32BuilderAlign2 => include_bytes!("toy_builder_be_align2.packed"),
+            Self::ToyLe32BuilderAlign2 => include_bytes!("toy_builder_le_align2.packed"),
         }
     }
 
@@ -345,6 +358,28 @@ impl Architecture {
         static Z80: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Z80));
         static Z180: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Z180));
         static TRICORE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::Tricore));
+        static TOY_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::ToyBe32));
+        static TOY_BE_POS_STACK: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyBe32PosStack));
+        static TOY_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::ToyLe32));
+        static TOY_WSZ_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyBe32WordSize2));
+        static TOY_WSZ_LE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyLe32WordSize2));
+        static TOY64_BE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::ToyBe64));
+        static TOY64_BE_HARVARD: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyBe64Harvard));
+        static TOY64_BE_HARVARD_REV: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyBe64HarvardRev));
+        static TOY64_LE: LazyLock<Language> = LazyLock::new(|| parse(Architecture::ToyLe64));
+        static TOY_BUILDER_BE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyBe32Builder));
+        static TOY_BUILDER_LE: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyLe32Builder));
+        static TOY_BUILDER_BE_ALIGN2: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyBe32BuilderAlign2));
+        static TOY_BUILDER_LE_ALIGN2: LazyLock<Language> =
+            LazyLock::new(|| parse(Architecture::ToyLe32BuilderAlign2));
         match self {
             Self::X86_64 | Self::X86_64Compat32 => &X86_64,
             Self::X86_32 | Self::X86_32Smm | Self::X86_16Protected | Self::X86_16Real => &X86,
@@ -500,6 +535,19 @@ impl Architecture {
             Self::Tricore | Self::TricoreTc172x | Self::TricoreTc176x | Self::TricoreTc29x => {
                 &TRICORE
             }
+            Self::ToyBe32 => &TOY_BE,
+            Self::ToyBe32PosStack => &TOY_BE_POS_STACK,
+            Self::ToyLe32 => &TOY_LE,
+            Self::ToyBe32WordSize2 => &TOY_WSZ_BE,
+            Self::ToyLe32WordSize2 => &TOY_WSZ_LE,
+            Self::ToyBe64 => &TOY64_BE,
+            Self::ToyBe64Harvard => &TOY64_BE_HARVARD,
+            Self::ToyBe64HarvardRev => &TOY64_BE_HARVARD_REV,
+            Self::ToyLe64 => &TOY64_LE,
+            Self::ToyBe32Builder => &TOY_BUILDER_BE,
+            Self::ToyLe32Builder => &TOY_BUILDER_LE,
+            Self::ToyBe32BuilderAlign2 => &TOY_BUILDER_BE_ALIGN2,
+            Self::ToyLe32BuilderAlign2 => &TOY_BUILDER_LE_ALIGN2,
         }
     }
 
@@ -625,6 +673,7 @@ pub const VALUE_MAP: u8 = 73;
 pub const VAR_LIST: u8 = 76;
 pub const START: u8 = 80;
 pub const NEXT: u8 = 81;
+pub const NEXT2: u8 = 82;
 pub const CUR_SPACE: u8 = 83;
 pub const CUR_SIZE: u8 = 84;
 
@@ -858,7 +907,7 @@ fn parse(arch: Architecture) -> Language {
                 "ExecTable" => EXEC_TABLE,
                 "mem" => MEM,
                 "codebyte" => CODEBYTE,
-                "ram" | "RAM" | "DATA" => DATA,
+                "ram" | "RAM" | "DATA" | "data" => DATA,
                 "HWSTACK" => HWSTACK,
                 "INTMEM" => INTMEM,
                 "EXTMEM" => EXTMEM,

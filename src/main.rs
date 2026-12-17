@@ -1072,6 +1072,54 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-tricore-tc29x") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::TricoreTc29x), rest)
                 }
+                Some("--raw-toy-be-32") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ToyBe32), rest)
+                }
+                Some("--raw-toy-be-32-posstack") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyBe32PosStack),
+                    rest,
+                ),
+                Some("--raw-toy-le-32") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ToyLe32), rest)
+                }
+                Some("--raw-toy-be-32-wordsize2") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyBe32WordSize2),
+                    rest,
+                ),
+                Some("--raw-toy-le-32-wordsize2") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyLe32WordSize2),
+                    rest,
+                ),
+                Some("--raw-toy-be-64") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ToyBe64), rest)
+                }
+                Some("--raw-toy-be-64-harvard") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyBe64Harvard),
+                    rest,
+                ),
+                Some("--raw-toy-be-64-harvard-rev") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyBe64HarvardRev),
+                    rest,
+                ),
+                Some("--raw-toy-le-64") if command == "lift" => {
+                    (Input::Raw(number(value)?, Architecture::ToyLe64), rest)
+                }
+                Some("--raw-toy-be-32-builder") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyBe32Builder),
+                    rest,
+                ),
+                Some("--raw-toy-le-32-builder") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyLe32Builder),
+                    rest,
+                ),
+                Some("--raw-toy-be-32-builder-align2") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyBe32BuilderAlign2),
+                    rest,
+                ),
+                Some("--raw-toy-le-32-builder-align2") if command == "lift" => (
+                    Input::Raw(number(value)?, Architecture::ToyLe32BuilderAlign2),
+                    rest,
+                ),
                 Some("--raw") => (Input::Raw(number(value)?, Architecture::X86_64), rest),
                 Some("--pe-base") => (Input::PeBase(number(value)?), rest),
                 Some("--fixup-base") => (Input::Fixups(number(value)?), rest),

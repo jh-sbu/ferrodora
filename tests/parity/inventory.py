@@ -42,6 +42,7 @@ CHECKS = {
     'Ghidra/Processors/tricore': 'LiftFacts.java (all 4 variants)',
     'Ghidra/Processors/eBPF': 'LiftFacts.java (both variants)',
     'Ghidra/Processors/TI_MSP430': 'msp430.o (ELF image base and placement), LiftFacts.java (all 2 variants)',
+    'Ghidra/Processors/Toy': 'LiftFacts.java (all 13 variants)',
     'Ghidra/Processors/MIPS': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/RISCV': 'LiftFacts.java (all 12 variants)',
     'Ghidra/Processors/PowerPC': 'ppc.o (ELF placement), LiftFacts.java (all 23 variants)',
@@ -239,6 +240,19 @@ LIFTING = {
     'tricore:LE:32:tc172x': 'tricore-tc172x.hex, lifting.py',
     'tricore:LE:32:tc176x': 'tricore-tc176x.hex, lifting.py',
     'tricore:LE:32:tc29x': 'tricore-tc29x.hex, lifting.py',
+    'Toy:BE:32:default': 'toy-be-32.hex, lifting.py',
+    'Toy:BE:32:posStack': 'toy-be-32-posstack.hex, lifting.py',
+    'Toy:LE:32:default': 'toy-le-32.hex, lifting.py',
+    'Toy:BE:32:wordSize2': 'toy-be-32-wordsize2.hex, lifting.py',
+    'Toy:LE:32:wordSize2': 'toy-le-32-wordsize2.hex, lifting.py',
+    'Toy:BE:64:default': 'toy-be-64.hex, lifting.py',
+    'Toy:BE:64:harvard': 'toy-be-64-harvard.hex, lifting.py',
+    'Toy:BE:64:harvard_rev': 'toy-be-64-harvard-rev.hex, lifting.py',
+    'Toy:LE:64:default': 'toy-le-64.hex, lifting.py',
+    'Toy:BE:32:builder': 'toy-be-32-builder.hex, lifting.py',
+    'Toy:LE:32:builder': 'toy-le-32-builder.hex, lifting.py',
+    'Toy:BE:32:builder.align2': 'toy-be-32-builder-align2.hex, lifting.py',
+    'Toy:LE:32:builder.align2': 'toy-le-32-builder-align2.hex, lifting.py',
 }
 
 

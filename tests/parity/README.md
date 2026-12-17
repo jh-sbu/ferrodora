@@ -844,6 +844,22 @@ bit-field, multiply-accumulate, load/store, floating-point, loop, and branch
 instructions. The live comparison sweeps all 256 primary opcodes (4,096 inputs
 per variant), matching **16,576 inputs** against Ghidra 12.3 DEV.
 
+### Toy (all 13 variants)
+
+All 13 Toy languages (`Toy:BE:32:default`, `posStack`, `wordSize2`, `builder`,
+`builder.align2`, `Toy:LE:32:default`, `wordSize2`, `builder`, `builder.align2`,
+`Toy:BE:64:default`, `harvard`, `harvard_rev`, and `Toy:LE:64:default`) are
+covered across all 13 compiled Toy `.sla` tables, including 2-byte word-addressed
+memory (`wordSize2`), Harvard `data` spaces (`harvard`, `harvard_rev`), delay
+slots (`brds`, `callds`), and builder-variant encodings. Because Ghidra's
+release archive omits the test-only `Toy` language directory, copy
+`ref/ghidra/Ghidra/Processors/Toy/Module.manifest` and
+`ref/ghidra/Ghidra/Processors/Toy/data/languages` into the unpacked Ghidra
+distribution before running live comparisons for `toy-*`.
+
+The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
+**53,871 inputs** against Ghidra 12.3 DEV.
+
 ## Analysis comparisons
 
 Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use

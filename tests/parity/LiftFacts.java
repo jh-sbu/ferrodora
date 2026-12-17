@@ -44,7 +44,7 @@ public class LiftFacts extends GhidraScript {
                                 case "csreg" -> 4;
                                 case "mem" -> 6;
                                 case "codebyte" -> 7;
-                                case "ram", "RAM", "DATA" -> 8;
+                                case "ram", "RAM", "DATA", "data" -> 8;
                                 case "HWSTACK" -> 9;
                                 case "INTMEM" -> 10;
                                 case "EXTMEM" -> 11;

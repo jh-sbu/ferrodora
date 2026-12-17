@@ -386,6 +386,7 @@ impl Decoder<'_> {
             SPACE_ID => self.arch.space_from_sla(n.get(SPACE)).local_id.into(),
             START => self.pc,
             NEXT => self.next,
+            NEXT2 => self.next2(),
             CUR_SPACE => RAM.into(),
             CUR_SIZE => u64::from(self.arch.pointer_size()),
             HANDLE => {
@@ -402,6 +403,33 @@ impl Decoder<'_> {
                 }
             }
             _ => unreachable!("constant {}", n.kind),
+        }
+    }
+
+    fn next2(&self) -> u64 {
+        let consumed = self.next.wrapping_sub(self.pc) as usize;
+        let Some(tail) = self.bytes.get(consumed..) else {
+            return 0;
+        };
+        if tail.is_empty() {
+            return 0;
+        }
+        let mut sub = Decoder {
+            bytes: tail,
+            context: self.context,
+            arch: self.arch,
+            fallthrough: self.fallthrough,
+            target: self.target,
+            pc: self.next,
+            next: 0,
+            unique_offset: self.unique_offset,
+            delay_ops: None,
+        };
+        match sub.resolve(self.arch.root(), 0, 0) {
+            Some(t) if t.delay_slots() == 0 => self
+                .arch
+                .truncate_address(self.next.wrapping_add(t.end as u64)),
+            _ => 0,
         }
     }
 

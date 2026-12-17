@@ -206,6 +206,7 @@ cargo run -- lift --raw-v850 0x401000 v850.bin 0x401000
 cargo run -- lift --raw-xtensa-le 0x401000 xtensa.bin 0x401000
 cargo run -- lift --raw-z80 0x1000 z80.bin 0x1000
 cargo run -- lift --raw-tricore 0x401000 tricore.bin 0x401000
+cargo run -- lift --raw-toy-be-32 0x401000 toy.bin 0x401000
 cargo run -- lift --raw-mips32-be-16e 0x1000 mips16e.bin 0x1000
 cargo run -- lift --raw-mips32-be-r6 0x1000 mipsr6.bin 0x1000
 cargo run -- lift --raw-mips64-be 0x1000 mips64.bin 0x1000
@@ -298,6 +299,7 @@ matched Ghidra on these samples.
 | Xtensa | Both `Xtensa:BE:32:default` and `Xtensa:LE:32:default` (32-bit BE/LE) | 8,288 |
 | Z80 | All 4 variants (`z80`, `z8401x`, `z180`, `z182`) | 7,360 |
 | tricore | All 4 variants (`default`, `tc172x`, `tc176x`, `tc29x`) | 16,576 |
+| Toy | All 13 variants (BE/LE 32/64, `posStack`, `wordSize2`, `harvard`, `harvard_rev`, `builder`, `builder.align2`) | 53,871 |
 
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
@@ -405,8 +407,9 @@ both SuperH4 variants (`BE`, `LE`),
 both eBPF variants (`BE`, `LE`),
 both V850 variants (`default`, `v850e3v5`),
 both Xtensa variants (`BE`, `LE`),
-all 4 Z80 variants (`z80`, `z8401x`, `z180`, `z182`), and
-all 4 TriCore variants (`default`, `tc172x`, `tc176x`, `tc29x`). Continue extending the
+all 4 Z80 variants (`z80`, `z8401x`, `z180`, `z182`),
+all 4 TriCore variants (`default`, `tc172x`, `tc176x`, `tc29x`), and
+all 13 Toy variants (`BE`/`LE` 32/64, `posStack`, `wordSize2`, `harvard`, `harvard_rev`, `builder`, `builder.align2`), completing all 39 processor modules (202 languages) in the Ghidra 12.3 DEV mirror. Continue extending the
 interpreter and comparisons to additional languages in the mirror.
 Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program

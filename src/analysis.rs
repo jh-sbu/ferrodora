@@ -269,6 +269,19 @@ pub enum Architecture {
     TricoreTc172x,
     TricoreTc176x,
     TricoreTc29x,
+    ToyBe32,
+    ToyBe32PosStack,
+    ToyLe32,
+    ToyBe32WordSize2,
+    ToyLe32WordSize2,
+    ToyBe64,
+    ToyBe64Harvard,
+    ToyBe64HarvardRev,
+    ToyLe64,
+    ToyBe32Builder,
+    ToyLe32Builder,
+    ToyBe32BuilderAlign2,
+    ToyLe32BuilderAlign2,
 }
 
 impl Architecture {
@@ -664,7 +677,16 @@ impl Architecture {
             | Self::Tricore
             | Self::TricoreTc172x
             | Self::TricoreTc176x
-            | Self::TricoreTc29x => 4,
+            | Self::TricoreTc29x
+            | Self::ToyBe32
+            | Self::ToyBe32PosStack
+            | Self::ToyLe32
+            | Self::ToyBe32WordSize2
+            | Self::ToyLe32WordSize2
+            | Self::ToyBe32Builder
+            | Self::ToyLe32Builder
+            | Self::ToyBe32BuilderAlign2
+            | Self::ToyLe32BuilderAlign2 => 4,
             Self::X86_32
             | Self::X86_32Smm
             | Self::X86_16Protected
@@ -1001,6 +1023,15 @@ impl LiftContext {
                         | Architecture::Z8401x
                         | Architecture::Z180
                         | Architecture::Z182
+                        | Architecture::ToyBe32
+                        | Architecture::ToyBe32PosStack
+                        | Architecture::ToyLe32
+                        | Architecture::ToyBe64
+                        | Architecture::ToyBe64Harvard
+                        | Architecture::ToyBe64HarvardRev
+                        | Architecture::ToyLe64
+                        | Architecture::ToyBe32Builder
+                        | Architecture::ToyLe32Builder
                 ) =>
             {
                 1
@@ -1027,6 +1058,10 @@ impl LiftContext {
                         | Architecture::TricoreTc172x
                         | Architecture::TricoreTc176x
                         | Architecture::TricoreTc29x
+                        | Architecture::ToyBe32WordSize2
+                        | Architecture::ToyLe32WordSize2
+                        | Architecture::ToyBe32BuilderAlign2
+                        | Architecture::ToyLe32BuilderAlign2
                 ) =>
             {
                 2
@@ -1046,7 +1081,18 @@ impl LiftContext {
             })
             .ok_or_else(|| format!("instruction outside executable block at {pc:#x}"))?;
         let limit = match arch {
-            a if a.is_m68k() || a.is_dalvik() => 24,
+            a if a.is_m68k()
+                || a.is_dalvik()
+                || matches!(
+                    a,
+                    Architecture::ToyBe32Builder
+                        | Architecture::ToyLe32Builder
+                        | Architecture::ToyBe32BuilderAlign2
+                        | Architecture::ToyLe32BuilderAlign2
+                ) =>
+            {
+                24
+            }
             a if a.is_hcs12()
                 || matches!(
                     a,
@@ -1057,6 +1103,15 @@ impl LiftContext {
                         | Architecture::EbpfLe
                         | Architecture::V850
                         | Architecture::V850e3v5
+                        | Architecture::ToyBe32
+                        | Architecture::ToyBe32PosStack
+                        | Architecture::ToyLe32
+                        | Architecture::ToyBe32WordSize2
+                        | Architecture::ToyLe32WordSize2
+                        | Architecture::ToyBe64
+                        | Architecture::ToyBe64Harvard
+                        | Architecture::ToyBe64HarvardRev
+                        | Architecture::ToyLe64
                 ) =>
             {
                 16

@@ -1209,6 +1209,19 @@ fn live_ghidra_comparison() {
         "tricore-tc172x" => Architecture::TricoreTc172x,
         "tricore-tc176x" => Architecture::TricoreTc176x,
         "tricore-tc29x" => Architecture::TricoreTc29x,
+        "toy-be-32" => Architecture::ToyBe32,
+        "toy-be-32-posstack" => Architecture::ToyBe32PosStack,
+        "toy-le-32" => Architecture::ToyLe32,
+        "toy-be-32-wordsize2" => Architecture::ToyBe32WordSize2,
+        "toy-le-32-wordsize2" => Architecture::ToyLe32WordSize2,
+        "toy-be-64" => Architecture::ToyBe64,
+        "toy-be-64-harvard" => Architecture::ToyBe64Harvard,
+        "toy-be-64-harvard-rev" => Architecture::ToyBe64HarvardRev,
+        "toy-le-64" => Architecture::ToyLe64,
+        "toy-be-32-builder" => Architecture::ToyBe32Builder,
+        "toy-le-32-builder" => Architecture::ToyLe32Builder,
+        "toy-be-32-builder-align2" => Architecture::ToyBe32BuilderAlign2,
+        "toy-le-32-builder-align2" => Architecture::ToyLe32BuilderAlign2,
         other => panic!("unknown architecture {other}"),
     };
     compare(
@@ -1943,6 +1956,80 @@ fn ghidra_tricore_examples() {
             TricoreTc29x,
             include_str!("parity/fixtures/tricore-tc29x.hex"),
             include_str!("parity/fixtures/tricore-tc29x.facts"),
+        ),
+    ] {
+        examples(arch, hex, facts);
+    }
+}
+
+#[test]
+fn ghidra_toy_examples() {
+    use Architecture::*;
+    for (arch, hex, facts) in [
+        (
+            ToyBe32,
+            include_str!("parity/fixtures/toy-be-32.hex"),
+            include_str!("parity/fixtures/toy-be-32.facts"),
+        ),
+        (
+            ToyBe32PosStack,
+            include_str!("parity/fixtures/toy-be-32-posstack.hex"),
+            include_str!("parity/fixtures/toy-be-32-posstack.facts"),
+        ),
+        (
+            ToyLe32,
+            include_str!("parity/fixtures/toy-le-32.hex"),
+            include_str!("parity/fixtures/toy-le-32.facts"),
+        ),
+        (
+            ToyBe32WordSize2,
+            include_str!("parity/fixtures/toy-be-32-wordsize2.hex"),
+            include_str!("parity/fixtures/toy-be-32-wordsize2.facts"),
+        ),
+        (
+            ToyLe32WordSize2,
+            include_str!("parity/fixtures/toy-le-32-wordsize2.hex"),
+            include_str!("parity/fixtures/toy-le-32-wordsize2.facts"),
+        ),
+        (
+            ToyBe64,
+            include_str!("parity/fixtures/toy-be-64.hex"),
+            include_str!("parity/fixtures/toy-be-64.facts"),
+        ),
+        (
+            ToyBe64Harvard,
+            include_str!("parity/fixtures/toy-be-64-harvard.hex"),
+            include_str!("parity/fixtures/toy-be-64-harvard.facts"),
+        ),
+        (
+            ToyBe64HarvardRev,
+            include_str!("parity/fixtures/toy-be-64-harvard-rev.hex"),
+            include_str!("parity/fixtures/toy-be-64-harvard-rev.facts"),
+        ),
+        (
+            ToyLe64,
+            include_str!("parity/fixtures/toy-le-64.hex"),
+            include_str!("parity/fixtures/toy-le-64.facts"),
+        ),
+        (
+            ToyBe32Builder,
+            include_str!("parity/fixtures/toy-be-32-builder.hex"),
+            include_str!("parity/fixtures/toy-be-32-builder.facts"),
+        ),
+        (
+            ToyLe32Builder,
+            include_str!("parity/fixtures/toy-le-32-builder.hex"),
+            include_str!("parity/fixtures/toy-le-32-builder.facts"),
+        ),
+        (
+            ToyBe32BuilderAlign2,
+            include_str!("parity/fixtures/toy-be-32-builder-align2.hex"),
+            include_str!("parity/fixtures/toy-be-32-builder-align2.facts"),
+        ),
+        (
+            ToyLe32BuilderAlign2,
+            include_str!("parity/fixtures/toy-le-32-builder-align2.hex"),
+            include_str!("parity/fixtures/toy-le-32-builder-align2.facts"),
         ),
     ] {
         examples(arch, hex, facts);
