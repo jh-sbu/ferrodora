@@ -119,12 +119,19 @@ fn callgraph_uses_the_image_entry_or_an_explicit_root() {
 #[test]
 fn callgraph_uses_the_physical_address_of_a_thumb_entry() {
     let mut pe = include_bytes!("parity/fixtures/config32.pe").to_vec();
-    put16(&mut pe, 0x84, 0x1c4); // Thumb, with a tagged entry pointer
-    put32(&mut pe, 0xa8, 0x1001);
-    pe[0x200..0x202].copy_from_slice(&[0x70, 0x47]); // BX lr
-    let out = Fixture::new(&pe).run(&["callgraph", "{file}"]);
-    assert!(out.status.success());
-    assert_eq!(stdout(&out), "root=401000\nfunction:401000=401000-401001\n");
+    // The physical address is halfword-aligned but invalid for A32.
+    pe[0x202..0x204].copy_from_slice(&[0x70, 0x47]); // Thumb BX lr
+    for (machine, rva) in [(0x1c0, 0x1003), (0x1c2, 0x1002), (0x1c4, 0x1003)] {
+        put16(&mut pe, 0x84, machine);
+        put32(&mut pe, 0xa8, rva);
+        let out = Fixture::new(&pe).run(&["callgraph", "{file}"]);
+        assert!(
+            out.status.success(),
+            "{machine:#x}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(stdout(&out), "root=401002\nfunction:401002=401002-401003\n");
+    }
 }
 
 #[test]

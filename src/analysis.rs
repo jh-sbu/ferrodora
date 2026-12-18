@@ -976,7 +976,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
         Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32 => match p.machine {
             0x14c => Some(X86_32),
             0x166 => Some(Mips32Le),
-            0x1c0 => Some(Arm32),
+            0x1c0 => Some(Arm32.arm_with_tmode(p.entry_rva & 1 != 0)),
             0x1c2 | 0x1c4 => Some(Thumb),
             _ => None,
         },

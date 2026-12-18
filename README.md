@@ -232,7 +232,9 @@ The x86-64 limit is 15 bytes.
 
 For little-endian ARM ELF32, the initial mode follows section mapping symbols
 (`$a` for ARM, `$t` for Thumb, `$d` for data), then function symbols, then
-the entry point's low bit. PE32 uses the machine ID (ARM, Thumb or ARMNT).
+the entry point's low bit. For PE32 with machine ID ARM (`0x1c0`), an odd
+entry RVA selects Thumb as the initial mode and an even RVA selects A32.
+Thumb (`0x1c2`) and ARMNT (`0x1c4`) images always start in Thumb mode.
 ARM Mach-O defaults to A32. Supply an aligned instruction address.
 For a tagged function pointer, `analysis::LiftContext::arm_pointer` returns
 the mode and aligned address.
@@ -400,10 +402,12 @@ call:401000:401009=401014
 `call:CALLER:SITE=TARGET` identifies the caller by its entry. An unmapped,
 non-executable or unsupported callee keeps its incoming calls and gets an
 `unresolved:TARGET=REASON` record. The same applies if its body overlaps a
-previously discovered function. DOT output marks these targets with dashed
-boxes and labels every edge with the call site. An invalid root, conflicting
-decode contexts for one entry or more than 65,536 instruction decode attempts
-across the graph fails the command.
+previously discovered function. If the first attempt fails, later calls to
+that address keep the original reason even if they specify a different mode.
+DOT output marks unresolved targets with dashed boxes and labels every edge
+with the call site. The command fails if the root is invalid, calls disagree
+on the decode context of a recovered function, or the graph exceeds 65,536
+instruction decode attempts.
 
 In Rust, `analysis::discover(&program, root)` returns a `CallGraph` with
 `functions` and `unresolved` keyed by address. `CallGraph::calls()` yields

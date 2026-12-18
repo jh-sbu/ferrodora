@@ -159,11 +159,45 @@ fn arm_blx_discovers_a_thumb_body_and_rejects_conflicting_entry_modes() {
     );
 
     // BLX and BL specify different modes at the same physical entry.
+    // Thumb sees BX lr. A32 sees a MOV followed by BX lr.
     image[0x200..0x20c].copy_from_slice(&[1, 0, 0, 0xfa, 0, 0, 0, 0xeb, 0x1e, 0xff, 0x2f, 0xe1]);
+    image[0x20c..0x214].copy_from_slice(&[0x70, 0x47, 0xa0, 0xe1, 0x1e, 0xff, 0x2f, 0xe1]);
     let error = discover(&Program::from_bytes(&image).unwrap(), ENTRY).unwrap_err();
     assert_eq!(
         error.to_string(),
         "conflicting function contexts at 0x40100c"
+    );
+}
+
+#[test]
+fn unresolved_targets_keep_calls_in_different_modes() {
+    let mut image = include_bytes!("parity/fixtures/config32.pe").to_vec();
+    image[0x84..0x86].copy_from_slice(&0x1c0u16.to_le_bytes());
+    let words = [
+        0xfa0003feu32, // BLX 0x402000 (unmapped)
+        0xfafffbfd,    // BLX 0x400000 (non-executable headers)
+        0xebfffbfc,    // BL to the headers while the first call is still queued
+        0xeb000000,    // BL helper
+        0xe12fff1e,    // BX lr
+        0xeb0003f9,    // helper: BL 0x402000 after the first attempt failed
+        0xe12fff1e,    // BX lr
+    ];
+    image[0x200..0x21c].copy_from_slice(&words.map(u32::to_le_bytes).concat());
+    let graph = discover(&Program::from_bytes(&image).unwrap(), ENTRY).unwrap();
+    assert_eq!(graph.unresolved.len(), 2);
+    for target in [0x400000, 0x402000] {
+        assert!(graph.unresolved[&target].contains("outside executable block"));
+    }
+    let helper = ENTRY + 20;
+    assert_eq!(
+        graph.calls().collect::<Vec<_>>(),
+        [
+            (ENTRY, ENTRY, 0x402000),
+            (ENTRY, ENTRY + 4, 0x400000),
+            (ENTRY, ENTRY + 8, 0x400000),
+            (ENTRY, ENTRY + 12, helper),
+            (helper, helper, 0x402000),
+        ]
     );
 }
 

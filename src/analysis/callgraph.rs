@@ -2,7 +2,7 @@
 use super::cfg::{AnalysisState, analyze_in_context};
 use super::{Function, LiftContext, architecture};
 use crate::program::Program;
-use std::collections::{BTreeMap, VecDeque, btree_map::Entry};
+use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::io::{self, Write};
 
@@ -16,21 +16,32 @@ pub struct CallGraph {
 }
 
 /// Follow direct calls breadth first, using each call's destination context.
-/// An invalid root, inconsistent entry contexts or exhaustion of the shared
-/// instruction budget fails discovery. Other callee errors are local to the
-/// target and leave references from its callers intact.
+/// An invalid root, conflicting contexts for a recovered function or exhaustion
+/// of the shared instruction budget fails discovery. Other callee errors are
+/// local to the target and leave references from its callers intact.
 pub fn discover(program: &Program<'_>, root: u64) -> Result<CallGraph, Box<dyn Error>> {
     let context = LiftContext::new(architecture(program, root)?);
-    let mut contexts = BTreeMap::from([(root, context)]);
-    let mut pending = VecDeque::from([root]);
+    let mut pending = VecDeque::from([(root, context)]);
     let mut state = AnalysisState::default();
     let mut graph = CallGraph {
         root,
         functions: BTreeMap::new(),
         unresolved: BTreeMap::new(),
     };
-    while let Some(entry) = pending.pop_front() {
-        let function = match analyze_in_context(program, entry, contexts[&entry], &mut state) {
+    while let Some((entry, context)) = pending.pop_front() {
+        // Check duplicate destinations here so even calls queued together
+        // agree on the result of the first attempt. Only a recovered body
+        // has an entry context that other calls must match.
+        if graph.unresolved.contains_key(&entry) {
+            continue;
+        }
+        if let Some(function) = graph.functions.get(&entry) {
+            if function.instructions[&entry].context != context {
+                return Err(format!("conflicting function contexts at {entry:#x}").into());
+            }
+            continue;
+        }
+        let function = match analyze_in_context(program, entry, context, &mut state) {
             Ok(function) => function,
             Err(error) if entry == root || state.over_budget() => return Err(error),
             Err(error) => {
@@ -46,18 +57,7 @@ pub fn discover(program: &Program<'_>, root: u64) -> Result<CallGraph, Box<dyn E
             let context = ins
                 .target_context
                 .expect("direct call has a target context");
-            // Remember queued entries as well as completed ones. Multiple
-            // sites, shared callees and recursive calls keep all their edges.
-            match contexts.entry(target) {
-                Entry::Vacant(slot) => {
-                    slot.insert(context);
-                    pending.push_back(target);
-                }
-                Entry::Occupied(slot) if *slot.get() != context => {
-                    return Err(format!("conflicting function contexts at {target:#x}").into());
-                }
-                _ => {}
-            }
+            pending.push_back((target, context));
         }
         graph.functions.insert(entry, function);
     }
