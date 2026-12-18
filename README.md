@@ -353,12 +353,27 @@ or external entry. A temporary belongs to one instruction.
 
 Integer arithmetic, bit operations, comparisons, extensions and reads of
 initialized, read-only image bytes can produce constants up to 64 bits.
-Calls invalidate register state. Partial writes invalidate wider aliases.
-Predicated writes and unsupported computations remain unknown. There is no
-memory SSA for mutable data. A constant must agree across incoming paths,
-including loop back edges. The analyzer prints a C return statement when
-all reachable returns agree on a known ABI result (RAX, X0, R0, a0, v0 or r3).
-It does not reconstruct C calls, loops or conditionals.
+Stack pointer offsets relative to function entry propagate through copies,
+frame pointers and arithmetic, including ABI `extrapop` adjustments across
+calls. Demand-driven memory SSA tracks stack slots and mutable global
+addresses across blocks, joins and loops, forwarding store-to-load values
+and sub-width extracts while clobbering globals on unknown stores and
+clobbering stack slots below the call stack pointer (or the whole frame when
+a stack address escapes). Under known calling conventions (SysV AMD64, Win64,
+x86 cdecl, AAPCS64, AAPCS, RISC-V, MIPS and PowerPC), calls preserve
+callee-saved registers and clobber volatile registers; unknown ABIs clobber
+all registers. Partial writes invalidate wider aliases, and predicated writes
+or unsupported computations remain unknown. A constant must agree across
+incoming paths, including loop back edges. The analyzer prints a C return
+statement when all reachable returns agree on a known ABI result (RAX, X0, R0,
+a0, v0 or r3). It does not reconstruct C calls, loops or conditionals.
+
+Use `analyze --frame` (`Function::frame`) to inspect stack bounds, balance,
+escape status and classified stack slots (`local`, `param`, `return-address`,
+`saved-register`). Use `analyze --signature` (`Function::signature`) to
+inspect the selected calling convention, recovered register and stack
+parameters, return presence, preserved callee-saved registers and stack-saved
+register slots.
 
 `Function::indirect` records computed transfers separately from the raw lift.
 SSA constants can resolve register and read-only memory targets, including
@@ -546,9 +561,11 @@ all 13 Toy variants (`BE`/`LE` 32/64, `posStack`, `wordSize2`, `harvard`, `harva
 
 Function analysis covers branches, joins, loops, computed transfers and
 bounded jump tables. Automatic discovery follows direct and resolved
-indirect calls from a root. Register SSA supports def-use queries and
-constant propagation. Single-function snapshots and terminal navigation
-are initial implementations. General decompilation, multi-program projects,
-desktop UI and plugin compatibility remain open. Run
+indirect calls from a root. Register and memory SSA support def-use queries,
+constant propagation, stack-frame recovery, ABI-aware call preservation and
+function signature recovery. Single-function snapshots and terminal navigation
+are initial implementations. General decompilation (structured control flow
+and C emission), multi-program projects, desktop UI and plugin compatibility
+remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
 comparisons and outstanding modules and language IDs.

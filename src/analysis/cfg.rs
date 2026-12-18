@@ -1,6 +1,6 @@
 //! Reachable basic blocks and constant returns for a known function entry.
 use super::{
-    Flow, Indirect, Instruction, LiftContext, architecture,
+    Flow, FunctionSignature, Indirect, Instruction, LiftContext, architecture,
     ssa::{Ssa, StackFrame},
 };
 use crate::address::AddressSet;
@@ -45,6 +45,8 @@ pub struct Function {
     pub ssa: Ssa,
     /// Stack pointer bounds and recovered stack slots.
     pub frame: StackFrame,
+    /// Recovered calling convention, parameters, return presence and preserved registers.
+    pub signature: Option<FunctionSignature>,
     /// A constant shared by all reachable returns, if known.
     pub return_value: Option<u64>,
 }
@@ -96,6 +98,7 @@ pub(super) fn analyze_in_context(
         indirect: BTreeMap::new(),
         ssa: Ssa::default(),
         frame: StackFrame::default(),
+        signature: None,
         return_value: None,
     };
     function.extend(program, state, vec![(entry, context)])?;
@@ -110,9 +113,10 @@ pub(super) fn analyze_in_context(
         function.partition();
         // Release the previous graph before allocating the next one.
         function.ssa = Ssa::default();
-        let (ssa, frame) = Ssa::build(&function, program);
+        let (ssa, frame, signature) = Ssa::build(&function, program);
         function.ssa = ssa;
         function.frame = frame;
+        function.signature = signature;
         let mut candidates = Vec::new();
         let mut unstable = false;
         for (&pc, ins) in &function.instructions {

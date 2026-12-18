@@ -1,12 +1,12 @@
 //! Demand-driven register and memory SSA over the recovered CFG. A join gets a
 //! phi only when a read reaches its entry. Defer the operands until all back
 //! edges have definitions, so neither construction nor propagation needs recursion.
-use super::abi::{Abi, return_register, stack_pointer};
+use super::abi::{Abi, FunctionSignature, return_register, stack_pointer};
 use super::{Architecture, CONSTANT, Flow, Function, RAM, REGISTER, STACK, UNIQUE};
 use crate::binary::Endian;
 use crate::pcode::{Opcode, Varnode};
 use crate::program::{Format, Program};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{self, Write};
 
 mod fold;
@@ -89,17 +89,39 @@ impl Ssa {
         id
     }
 
-    pub(super) fn build(function: &Function, program: &Program<'_>) -> (Self, StackFrame) {
+    pub(super) fn build(
+        function: &Function,
+        program: &Program<'_>,
+    ) -> (Self, StackFrame, Option<FunctionSignature>) {
         let arch = function.instructions[&function.entry]
             .context
             .architecture();
         let abi = Abi::for_program(arch, &program.format);
         let sp = stack_pointer(arch);
+        let mut written_callee_saved = HashSet::new();
+        if let Some(ref abi) = abi {
+            for ins in function.instructions.values() {
+                for op in &ins.ops {
+                    if let Some(out) = op.output
+                        && out.space == REGISTER
+                    {
+                        for reg in abi.callee_saved {
+                            if reg.varnode != abi.stack_pointer.varnode
+                                && overlaps(out, reg.varnode)
+                            {
+                                written_callee_saved.insert(reg.varnode);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let mut builder = Builder {
             big: big_endian(program),
             entry: function.entry,
             abi,
             stack_pointer: sp,
+            written_callee_saved,
             ..Builder::default()
         };
         for (&start, block) in &function.blocks {
@@ -206,6 +228,7 @@ struct Block {
     incoming: HashMap<Varnode, ValueId>,
     writes: HashMap<Varnode, ValueId>,
     clobber: Option<u64>,
+    call_clobber: Option<u64>,
 }
 
 #[derive(Default)]
@@ -214,12 +237,14 @@ struct Builder {
     big: bool,
     abi: Option<Abi>,
     stack_pointer: Option<Varnode>,
+    written_callee_saved: HashSet<Varnode>,
     blocks: BTreeMap<u64, Block>,
     phis: Vec<(u64, Varnode, ValueId)>,
     views: HashMap<(ValueId, Varnode), ValueId>,
     call_sp: BTreeMap<u64, ValueId>,
     call_args: Vec<ValueId>,
     return_sp: BTreeMap<u64, ValueId>,
+    return_callee_saved: HashMap<Varnode, BTreeMap<u64, ValueId>>,
     graph: Ssa,
 }
 
@@ -286,6 +311,11 @@ impl Builder {
             if let Some(pc) = block.clobber {
                 break self.graph.add(Some(v), Definition::Clobber { pc }, vec![]);
             }
+            if let Some(pc) = block.call_clobber
+                && !self.abi.as_ref().is_some_and(|abi| abi.is_callee_saved(v))
+            {
+                break self.graph.add(Some(v), Definition::Clobber { pc }, vec![]);
+            }
             if start != self.entry && block.pred.len() == 1 {
                 start = block.pred[0];
                 continue;
@@ -325,7 +355,12 @@ impl Builder {
             if let Some(&id) = block.incoming.get(&v) {
                 return Some(id);
             }
-            if block.clobber.is_some() || start == self.entry || block.pred.len() != 1 {
+            if block.clobber.is_some()
+                || (block.call_clobber.is_some()
+                    && !self.abi.as_ref().is_some_and(|abi| abi.is_callee_saved(v)))
+                || start == self.entry
+                || block.pred.len() != 1
+            {
                 return None;
             }
             start = block.pred[0];
@@ -403,9 +438,15 @@ impl Builder {
                     None
                 };
                 let block = self.blocks.get_mut(&start).unwrap();
-                block.writes.clear();
-                block.incoming.clear();
-                block.clobber = Some(pc);
+                if let Some(ref abi) = self.abi {
+                    block.writes.retain(|&reg, _| abi.is_callee_saved(reg));
+                    block.incoming.retain(|&reg, _| abi.is_callee_saved(reg));
+                    block.call_clobber = Some(pc);
+                } else {
+                    block.writes.clear();
+                    block.incoming.clear();
+                    block.clobber = Some(pc);
+                }
                 if let Some((sp, post_sp)) = sp_after {
                     block.writes.insert(sp, post_sp);
                 }
@@ -445,10 +486,22 @@ impl Builder {
                 let id = self.register(start, sp);
                 self.return_sp.insert(pc, id);
             }
+            let written: Vec<Varnode> = self.written_callee_saved.iter().copied().collect();
+            for reg in written {
+                let id = self.register(start, reg);
+                self.return_callee_saved
+                    .entry(reg)
+                    .or_default()
+                    .insert(pc, id);
+            }
         }
     }
 
-    fn finish(mut self, function: &Function, program: &Program<'_>) -> (Ssa, StackFrame) {
+    fn finish(
+        mut self,
+        function: &Function,
+        program: &Program<'_>,
+    ) -> (Ssa, StackFrame, Option<FunctionSignature>) {
         while let Some((block, v, id)) = self.phis.pop() {
             let mut inputs = Vec::new();
             if block == self.entry {
@@ -497,7 +550,7 @@ impl Builder {
             known_addrs = next_addrs;
         }
 
-        let frame = memory::recover_frame(
+        let mut frame = memory::recover_frame(
             function,
             &self.graph,
             self.abi.as_ref(),
@@ -505,7 +558,16 @@ impl Builder {
             &self.return_sp,
             escaped,
         );
-        (self.graph, frame)
+        let signature = self.abi.as_ref().map(|abi| {
+            FunctionSignature::recover(
+                abi,
+                &self.graph,
+                &mut frame,
+                &self.written_callee_saved,
+                &self.return_callee_saved,
+            )
+        });
+        (self.graph, frame, signature)
     }
 }
 

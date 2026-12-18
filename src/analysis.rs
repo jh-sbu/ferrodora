@@ -13,7 +13,10 @@ use crate::binary::Endian;
 use crate::elf::Class;
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 use crate::program::{Format, Program};
-pub use abi::{Abi, CallingConvention, NamedRegister};
+pub use abi::{
+    Abi, CallingConvention, FunctionSignature, NamedRegister, Parameter, ParameterLocation,
+    SavedRegister,
+};
 pub use callgraph::{CallGraph, discover};
 pub use cfg::{BasicBlock, Function, analyze};
 pub use indirect::Indirect;

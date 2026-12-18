@@ -1,0 +1,232 @@
+use ferrodora::analysis::{CallingConvention, Function, ParameterLocation, StackSlotKind, analyze};
+use ferrodora::program::Program;
+use std::process::Command;
+
+fn raw(bytes: &[u8]) -> Function {
+    analyze(&Program::from_raw(bytes, 0).unwrap(), 0).unwrap()
+}
+
+#[test]
+fn callee_saved_registers_survive_calls_and_report_saved_slots() {
+    // push rbp
+    // mov rbp, rsp
+    // push rbx
+    // mov ebx, 42
+    // call +0x20
+    // mov eax, ebx
+    // pop rbx
+    // pop rbp
+    // ret
+    let code = [
+        0x55, // push rbp
+        0x48, 0x89, 0xe5, // mov rbp, rsp
+        0x53, // push rbx
+        0xbb, 42, 0, 0, 0, // mov ebx, 42
+        0xe8, 0x20, 0, 0, 0, // call +0x20
+        0x89, 0xd8, // mov eax, ebx
+        0x5b, // pop rbx
+        0x5d, // pop rbp
+        0xc3, // ret
+    ];
+    let f = raw(&code);
+    assert_eq!(f.return_value, Some(42));
+    assert!(f.frame.balanced());
+
+    let sig = f.signature.as_ref().unwrap();
+    assert_eq!(sig.convention, CallingConvention::SysVAmd64);
+    assert!(sig.has_return_value);
+    assert!(sig.preserved.iter().any(|r| r.name == "RBX"));
+    assert!(sig.preserved.iter().any(|r| r.name == "RBP"));
+    assert!(
+        sig.saved_registers
+            .iter()
+            .any(|s| s.name == "RBP" && s.stack_offset == -8)
+    );
+    assert!(
+        sig.saved_registers
+            .iter()
+            .any(|s| s.name == "RBX" && s.stack_offset == -16)
+    );
+    assert!(
+        f.frame
+            .slots
+            .iter()
+            .any(|s| { s.offset == -8 && s.size == 8 && s.kind == StackSlotKind::SavedRegister })
+    );
+    assert!(
+        f.frame
+            .slots
+            .iter()
+            .any(|s| { s.offset == -16 && s.size == 8 && s.kind == StackSlotKind::SavedRegister })
+    );
+
+    // Callee-saved RBX also survives a conditional call on one branch.
+    // mov ebx, 42; jz +5; call +0x20; mov eax, ebx; ret
+    let branch_call = [
+        0xbb, 42, 0, 0, 0, 0x74, 5, 0xe8, 0x20, 0, 0, 0, 0x89, 0xd8, 0xc3,
+    ];
+    let f = raw(&branch_call);
+    assert_eq!(f.return_value, Some(42));
+    // RBX was modified and NOT restored, so it must not be marked preserved.
+    let sig = f.signature.as_ref().unwrap();
+    assert!(!sig.preserved.iter().any(|r| r.name == "RBX"));
+}
+
+#[test]
+fn win64_and_sysv_differ_on_rdi_preservation_and_parameter_registers() {
+    // mov edi, 42; call +0x20; mov eax, edi; ret
+    let rdi_across_call = [0xbf, 42, 0, 0, 0, 0xe8, 0x20, 0, 0, 0, 0x89, 0xf8, 0xc3];
+
+    // Under SysV AMD64 (raw), RDI is volatile (param 0), so CALL clobbers it.
+    let sysv = raw(&rdi_across_call);
+    assert_eq!(sysv.return_value, None);
+    assert_eq!(
+        sysv.signature.as_ref().unwrap().convention,
+        CallingConvention::SysVAmd64
+    );
+
+    // Under Win64 (PE32+), RDI is callee-saved, so it survives CALL.
+    let mut pe64 = include_bytes!("parity/fixtures/config64.pe").to_vec();
+    pe64[0x200..0x200 + rdi_across_call.len()].copy_from_slice(&rdi_across_call);
+    let win = analyze(&Program::from_bytes(&pe64).unwrap(), 0x140001000).unwrap();
+    assert_eq!(win.return_value, Some(42));
+    assert_eq!(
+        win.signature.as_ref().unwrap().convention,
+        CallingConvention::Win64
+    );
+
+    // Parameter order: mov eax, edx; ret -> Win64 has [RCX, RDX], SysV has [RDI, RSI, RDX].
+    let use_edx = [0x89, 0xd0, 0xc3];
+    pe64[0x200..0x200 + use_edx.len()].copy_from_slice(&use_edx);
+    let win_sig = analyze(&Program::from_bytes(&pe64).unwrap(), 0x140001000)
+        .unwrap()
+        .signature
+        .unwrap();
+    let win_names: Vec<_> = win_sig
+        .parameters
+        .iter()
+        .map(|p| match &p.location {
+            ParameterLocation::Register { name, .. } => name.as_str(),
+            _ => "stack",
+        })
+        .collect();
+    assert_eq!(win_names, ["RCX", "RDX"]);
+    assert_eq!(win_sig.parameters[1].size, 4);
+
+    let sysv_sig = raw(&use_edx).signature.unwrap();
+    let sysv_names: Vec<_> = sysv_sig
+        .parameters
+        .iter()
+        .map(|p| match &p.location {
+            ParameterLocation::Register { name, .. } => name.as_str(),
+            _ => "stack",
+        })
+        .collect();
+    assert_eq!(sysv_names, ["RDI", "RSI", "RDX"]);
+}
+
+#[test]
+fn recovers_stack_parameters_void_returns_and_x86_cdecl() {
+    // Void leaf function: push rbp; mov rbp, rsp; pop rbp; ret
+    let void_fn = raw(&[0x55, 0x48, 0x89, 0xe5, 0x5d, 0xc3]);
+    let sig = void_fn.signature.as_ref().unwrap();
+    assert!(!sig.has_return_value);
+    assert!(sig.return_register.is_none());
+    assert!(sig.parameters.is_empty());
+    assert!(sig.preserved.iter().any(|r| r.name == "RBP"));
+    assert!(
+        sig.saved_registers
+            .iter()
+            .any(|s| s.name == "RBP" && s.stack_offset == -8)
+    );
+
+    // SysV stack parameter: mov eax, [rsp + 8]; ret
+    let stack_param = raw(&[0x8b, 0x44, 0x24, 0x08, 0xc3]);
+    let sig = stack_param.signature.as_ref().unwrap();
+    assert!(sig.has_return_value);
+    assert_eq!(sig.parameters.len(), 7);
+    assert_eq!(
+        sig.parameters[6].location,
+        ParameterLocation::Stack { offset: 8, size: 4 }
+    );
+
+    // x86-32 cdecl (PE32): mov eax, [esp + 4]; ret
+    let mut pe32 = include_bytes!("parity/fixtures/config32.pe").to_vec();
+    let cdecl_code = [0x8b, 0x44, 0x24, 0x04, 0xc3];
+    pe32[0x200..0x200 + cdecl_code.len()].copy_from_slice(&cdecl_code);
+    let cdecl = analyze(&Program::from_bytes(&pe32).unwrap(), 0x401000).unwrap();
+    let sig = cdecl.signature.as_ref().unwrap();
+    assert_eq!(sig.convention, CallingConvention::X86Cdecl);
+    assert!(sig.has_return_value);
+    assert_eq!(sig.parameters.len(), 1);
+    assert_eq!(
+        sig.parameters[0].location,
+        ParameterLocation::Stack { offset: 4, size: 4 }
+    );
+}
+
+#[test]
+fn arm_thumb_aapcs_preserves_r4_and_recovers_register_parameters() {
+    let mut image = include_bytes!("parity/fixtures/config32.pe").to_vec();
+    image[0x84..0x86].copy_from_slice(&0x1c4u16.to_le_bytes());
+    // adds r0, r0, r1 (0x1840); bx lr (0x4770)
+    image[0x200..0x204].copy_from_slice(&[0x40, 0x18, 0x70, 0x47]);
+    let f = analyze(&Program::from_bytes(&image).unwrap(), 0x401000).unwrap();
+    let sig = f.signature.as_ref().unwrap();
+    assert_eq!(sig.convention, CallingConvention::Aapcs);
+    assert!(sig.has_return_value);
+    assert_eq!(sig.parameters.len(), 2);
+    assert!(matches!(
+        &sig.parameters[0].location,
+        ParameterLocation::Register { name, .. } if name == "r0"
+    ));
+    assert!(matches!(
+        &sig.parameters[1].location,
+        ParameterLocation::Register { name, .. } if name == "r1"
+    ));
+
+    // movs r4, #42 (0x242a); bl +0x10 (0xf000 0xf808); movs r0, r4 (0x0020); bx lr (0x4770)
+    image[0x200..0x20a]
+        .copy_from_slice(&[0x2a, 0x24, 0x00, 0xf0, 0x08, 0xf8, 0x20, 0x00, 0x70, 0x47]);
+    let f = analyze(&Program::from_bytes(&image).unwrap(), 0x401000).unwrap();
+    assert_eq!(f.return_value, Some(42));
+}
+
+#[test]
+fn cli_analyze_frame_and_signature_are_repeatable() {
+    let bin = env!("CARGO_BIN_EXE_ferrodora");
+    let fixture = "tests/parity/fixtures/loop.elf";
+    for (flag, expected) in [
+        ("--frame", &["min_offset=0x0\n", "balanced=true\n"][..]),
+        (
+            "--signature",
+            &[
+                "convention=sysv-amd64\n",
+                "return=RAX:8\n",
+                "param:0=RDI:4\n",
+            ][..],
+        ),
+    ] {
+        let out1 = Command::new(bin)
+            .args(["analyze", flag, fixture, "0x401000"])
+            .output()
+            .unwrap();
+        assert!(
+            out1.status.success(),
+            "{flag}: {}",
+            String::from_utf8_lossy(&out1.stderr)
+        );
+        let out2 = Command::new(bin)
+            .args(["analyze", flag, fixture, "0x401000"])
+            .output()
+            .unwrap();
+        assert_eq!(out1.stdout, out2.stdout);
+        let text = String::from_utf8(out1.stdout).unwrap();
+        for needle in expected {
+            assert!(
+                text.contains(needle),
+                "{flag} missing {needle:?} in:\n{text}"
+            );
+        }
+    }
+}

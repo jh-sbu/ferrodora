@@ -1,9 +1,12 @@
 //! Calling convention and ABI register metadata grounded in Ghidra's `.cspec`
 //! definitions and SLEIGH register offsets.
-use super::{Architecture, REGISTER};
-use crate::pcode::Varnode;
+use super::ssa::{Definition, Ssa, StackFrame, StackSlotKind, ValueId};
+use super::{Architecture, RAM, REGISTER, STACK};
+use crate::pcode::{Opcode, Varnode};
 use crate::program::Format;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::io::{self, Write};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CallingConvention {
@@ -476,6 +479,291 @@ impl Abi {
                 let end = r.varnode.offset + u64::from(r.varnode.size);
                 v.offset >= r.varnode.offset && v.offset.saturating_add(u64::from(v.size)) <= end
             })
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ParameterLocation {
+    Register { varnode: Varnode, name: String },
+    Stack { offset: i64, size: u32 },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Parameter {
+    pub index: usize,
+    pub location: ParameterLocation,
+    pub size: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SavedRegister {
+    pub varnode: Varnode,
+    pub name: String,
+    pub stack_offset: i64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FunctionSignature {
+    pub convention: CallingConvention,
+    pub parameters: Vec<Parameter>,
+    pub has_return_value: bool,
+    pub return_register: Option<NamedRegister>,
+    /// Callee-saved registers preserved across all reachable returns (excluding SP).
+    pub preserved: Vec<NamedRegister>,
+    /// Callee-saved registers saved to the stack and restored before return.
+    pub saved_registers: Vec<SavedRegister>,
+}
+
+impl FunctionSignature {
+    pub(super) fn recover(
+        abi: &Abi,
+        ssa: &Ssa,
+        frame: &mut StackFrame,
+        written_callee_saved: &HashSet<Varnode>,
+        return_callee_saved: &HashMap<Varnode, BTreeMap<u64, ValueId>>,
+    ) -> Self {
+        let mut reg_sizes: Vec<Option<u32>> = vec![None; abi.param_registers.len()];
+        let mut stack_params: BTreeMap<i64, u32> = BTreeMap::new();
+        for v in &ssa.values {
+            if v.definition != Definition::Input || v.users.is_empty() {
+                continue;
+            }
+            let Some(storage) = v.storage else {
+                continue;
+            };
+            if storage.space == REGISTER {
+                for (i, param) in abi.param_registers.iter().enumerate() {
+                    if reg_overlaps(storage, param.varnode) {
+                        let size = storage.size.min(param.varnode.size);
+                        reg_sizes[i] = Some(reg_sizes[i].map_or(size, |prev| prev.max(size)));
+                    }
+                }
+            } else if storage.space == STACK {
+                let offset = storage.offset as i64;
+                if offset >= abi.stack_param_offset {
+                    stack_params
+                        .entry(offset)
+                        .and_modify(|s| *s = (*s).max(storage.size))
+                        .or_insert(storage.size);
+                }
+            }
+        }
+
+        let reg_count = if !stack_params.is_empty() {
+            abi.param_registers.len()
+        } else if let Some(last) = reg_sizes.iter().rposition(Option::is_some) {
+            last + 1
+        } else {
+            0
+        };
+
+        let mut parameters = Vec::new();
+        for (i, &size_opt) in reg_sizes.iter().take(reg_count).enumerate() {
+            let param = abi.param_registers[i];
+            let size = size_opt.unwrap_or(param.varnode.size);
+            parameters.push(Parameter {
+                index: parameters.len(),
+                location: ParameterLocation::Register {
+                    varnode: Varnode {
+                        space: REGISTER,
+                        offset: param.varnode.offset,
+                        size,
+                    },
+                    name: param.name.to_string(),
+                },
+                size,
+            });
+        }
+        for (offset, size) in stack_params {
+            parameters.push(Parameter {
+                index: parameters.len(),
+                location: ParameterLocation::Stack { offset, size },
+                size,
+            });
+        }
+
+        let has_return_value = !ssa.returns.is_empty()
+            && ssa
+                .returns
+                .values()
+                .any(|&id| !is_unmodified_input(ssa, id, abi.return_register.varnode));
+
+        let mut preserved = Vec::new();
+        let mut saved_registers = Vec::new();
+        let mut saved_offsets: BTreeSet<(i64, u32)> = BTreeSet::new();
+        for &reg in abi.callee_saved {
+            if reg.varnode == abi.stack_pointer.varnode {
+                continue;
+            }
+            if !written_callee_saved.contains(&reg.varnode) {
+                preserved.push(reg);
+                continue;
+            }
+            let Some(ret_vals) = return_callee_saved.get(&reg.varnode) else {
+                continue;
+            };
+            if ret_vals.is_empty() {
+                continue;
+            }
+            let mut all_preserved = true;
+            let mut saved_slot: Option<i64> = None;
+            for &id in ret_vals.values() {
+                let mut visited = BTreeSet::new();
+                let (ok, slot) = traces_to_input(ssa, id, reg.varnode, &mut visited);
+                if !ok {
+                    all_preserved = false;
+                    break;
+                }
+                if let Some(off) = slot {
+                    saved_slot = Some(off);
+                }
+            }
+            if all_preserved {
+                preserved.push(reg);
+                if let Some(off) = saved_slot {
+                    saved_registers.push(SavedRegister {
+                        varnode: reg.varnode,
+                        name: reg.name.to_string(),
+                        stack_offset: off,
+                    });
+                    saved_offsets.insert((off, reg.varnode.size));
+                }
+            }
+        }
+        for slot in &mut frame.slots {
+            if saved_offsets.contains(&(slot.offset, slot.size)) {
+                slot.kind = StackSlotKind::SavedRegister;
+            }
+        }
+
+        Self {
+            convention: abi.convention,
+            parameters,
+            has_return_value,
+            return_register: has_return_value.then_some(abi.return_register),
+            preserved,
+            saved_registers,
+        }
+    }
+
+    pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
+        writeln!(out, "convention={}", self.convention)?;
+        match self.return_register {
+            Some(r) => writeln!(out, "return={}:{}", r.name, r.varnode.size)?,
+            None => writeln!(out, "return=void")?,
+        }
+        for param in &self.parameters {
+            match &param.location {
+                ParameterLocation::Register { name, .. } => {
+                    writeln!(out, "param:{}={name}:{}", param.index, param.size)?;
+                }
+                ParameterLocation::Stack { offset, size } => {
+                    if *offset < 0 {
+                        writeln!(
+                            out,
+                            "param:{}=stack-{:#x}:{size}",
+                            param.index,
+                            offset.unsigned_abs()
+                        )?;
+                    } else {
+                        writeln!(out, "param:{}=stack+{offset:#x}:{size}", param.index)?;
+                    }
+                }
+            }
+        }
+        if !self.preserved.is_empty() {
+            let names = self
+                .preserved
+                .iter()
+                .map(|r| r.name)
+                .collect::<Vec<_>>()
+                .join(",");
+            writeln!(out, "preserved={names}")?;
+        }
+        for saved in &self.saved_registers {
+            if saved.stack_offset < 0 {
+                writeln!(
+                    out,
+                    "saved:{}=-{:#x}",
+                    saved.name,
+                    saved.stack_offset.unsigned_abs()
+                )?;
+            } else {
+                writeln!(out, "saved:{}={:#x}", saved.name, saved.stack_offset)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn reg_overlaps(a: Varnode, b: Varnode) -> bool {
+    a.space == b.space
+        && a.offset <= b.offset.saturating_add(u64::from(b.size.saturating_sub(1)))
+        && b.offset <= a.offset.saturating_add(u64::from(a.size.saturating_sub(1)))
+}
+
+fn is_unmodified_input(ssa: &Ssa, id: ValueId, target: Varnode) -> bool {
+    let mut visited = BTreeSet::new();
+    let (ok, slot) = traces_to_input(ssa, id, target, &mut visited);
+    ok && slot.is_none()
+}
+
+/// Returns `(true, saved_stack_offset)` when `id` is guaranteed to hold the
+/// function-entry `Definition::Input` of `target` (possibly via copies, phis,
+/// or a stack save/restore pair).
+fn traces_to_input(
+    ssa: &Ssa,
+    id: ValueId,
+    target: Varnode,
+    visited: &mut BTreeSet<ValueId>,
+) -> (bool, Option<i64>) {
+    if !visited.insert(id) {
+        return (true, None);
+    }
+    let v = &ssa.values[id];
+    match &v.definition {
+        Definition::Input => (v.storage == Some(target), None),
+        Definition::Op {
+            opcode: Opcode::Copy | Opcode::Cast,
+            ..
+        } => {
+            if let Some(&src) = v.inputs.first() {
+                traces_to_input(ssa, src, target, visited)
+            } else {
+                (false, None)
+            }
+        }
+        Definition::Op {
+            opcode: Opcode::Load,
+            ..
+        } => {
+            if v.inputs.len() >= 3
+                && ssa.values[v.inputs[0]].constant == Some(u64::from(RAM))
+                && let Some(off) = ssa.values[v.inputs[1]].stack_offset
+            {
+                let (ok, inner) = traces_to_input(ssa, v.inputs[2], target, visited);
+                (ok, inner.or(Some(off)))
+            } else {
+                (false, None)
+            }
+        }
+        Definition::Phi { .. } => {
+            if v.inputs.is_empty() {
+                return (false, None);
+            }
+            let mut slot = None;
+            for &input in &v.inputs {
+                let (ok, s) = traces_to_input(ssa, input, target, visited);
+                if !ok {
+                    return (false, None);
+                }
+                if s.is_some() {
+                    slot = s;
+                }
+            }
+            (true, slot)
+        }
+        _ => (false, None),
     }
 }
 
