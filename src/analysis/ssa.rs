@@ -1,14 +1,18 @@
-//! Demand-driven register SSA over the recovered CFG. A join gets a phi only
-//! when a read reaches its entry. Defer the operands until all back edges
-//! have definitions, so neither construction nor propagation needs recursion.
-use super::{Architecture, CONSTANT, Flow, Function, RAM, REGISTER, UNIQUE, cfg::return_register};
+//! Demand-driven register and memory SSA over the recovered CFG. A join gets a
+//! phi only when a read reaches its entry. Defer the operands until all back
+//! edges have definitions, so neither construction nor propagation needs recursion.
+use super::abi::{Abi, return_register, stack_pointer};
+use super::{Architecture, CONSTANT, Flow, Function, RAM, REGISTER, STACK, UNIQUE};
 use crate::binary::Endian;
 use crate::pcode::{Opcode, Varnode};
 use crate::program::{Format, Program};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{self, Write};
 
 mod fold;
+mod memory;
+
+pub use memory::{StackFrame, StackSlot, StackSlotKind};
 
 /// Index into one function's SSA graph.
 pub type ValueId = usize;
@@ -28,9 +32,14 @@ pub enum Definition {
         block: u64,
         predecessors: Vec<Option<u64>>,
     },
-    /// A smaller view of a previously written register.
+    /// A smaller view of a previously written register or memory slot.
     Extract {
         shift: u32,
+    },
+    /// Stack pointer adjustment across a call (ABI extrapop).
+    StackAdjust {
+        pc: u64,
+        delta: i64,
     },
     /// A partial write, predicated assignment or unknown side effect.
     Clobber {
@@ -46,6 +55,8 @@ pub struct Value {
     /// One entry per use, including repeated operands.
     pub users: Vec<ValueId>,
     pub constant: Option<u64>,
+    /// Byte offset relative to the function-entry stack pointer, if known.
+    pub stack_offset: Option<i64>,
 }
 
 #[derive(Debug, Default)]
@@ -60,7 +71,7 @@ pub struct Ssa {
 }
 
 impl Ssa {
-    fn add(
+    pub(super) fn add(
         &mut self,
         storage: Option<Varnode>,
         definition: Definition,
@@ -73,14 +84,22 @@ impl Ssa {
             inputs,
             users: Vec::new(),
             constant: None,
+            stack_offset: None,
         });
         id
     }
 
-    pub(super) fn build(function: &Function, program: &Program<'_>) -> Self {
+    pub(super) fn build(function: &Function, program: &Program<'_>) -> (Self, StackFrame) {
+        let arch = function.instructions[&function.entry]
+            .context
+            .architecture();
+        let abi = Abi::for_program(arch, &program.format);
+        let sp = stack_pointer(arch);
         let mut builder = Builder {
             big: big_endian(program),
             entry: function.entry,
+            abi,
+            stack_pointer: sp,
             ..Builder::default()
         };
         for (&start, block) in &function.blocks {
@@ -92,7 +111,7 @@ impl Ssa {
         // Visit predecessors before single-predecessor children. At joins,
         // reads stop at a phi, even when a predecessor hasn't been visited yet.
         let mut pending = VecDeque::from([function.entry]);
-        let mut visited = std::collections::BTreeSet::new();
+        let mut visited = BTreeSet::new();
         while let Some(start) = pending.pop_front() {
             if !visited.insert(start) {
                 continue;
@@ -103,7 +122,7 @@ impl Ssa {
                 builder.instruction(start, pc, ins);
             }
         }
-        builder.finish(program)
+        builder.finish(function, program)
     }
 
     pub(super) fn constant_return(&self) -> Option<u64> {
@@ -118,7 +137,16 @@ impl Ssa {
         for (id, value) in self.values.iter().enumerate() {
             write!(out, "%{id} ")?;
             if let Some(v) = value.storage {
-                write!(out, "{}:{:x}:{} ", v.space, v.offset, v.size)?;
+                if v.space == STACK {
+                    write!(
+                        out,
+                        "stack:{}:{} ",
+                        memory::format_signed(v.offset as i64),
+                        v.size
+                    )?;
+                } else {
+                    write!(out, "{}:{:x}:{} ", v.space, v.offset, v.size)?;
+                }
             }
             match &value.definition {
                 Definition::Op { pc, index, opcode } => write!(out, "{pc:#x}.{index} {opcode}")?,
@@ -134,6 +162,13 @@ impl Ssa {
                         }
                     }
                 }
+                Definition::StackAdjust { pc, delta } => {
+                    write!(
+                        out,
+                        "{pc:#x} STACK_ADJUST {}",
+                        memory::format_signed(*delta)
+                    )?;
+                }
                 other => write!(out, "{other:?}")?,
             }
             if !matches!(value.definition, Definition::Phi { .. }) {
@@ -143,6 +178,14 @@ impl Ssa {
             }
             if let Some(n) = value.constant {
                 write!(out, " = {n:#x}")?;
+            } else if let Some(off) = value.stack_offset {
+                if off == 0 {
+                    write!(out, " = sp")?;
+                } else if off > 0 {
+                    write!(out, " = sp+{off:#x}")?;
+                } else {
+                    write!(out, " = sp-{:#x}", off.unsigned_abs())?;
+                }
             }
             write!(out, " users")?;
             for user in &value.users {
@@ -169,9 +212,14 @@ struct Block {
 struct Builder {
     entry: u64,
     big: bool,
+    abi: Option<Abi>,
+    stack_pointer: Option<Varnode>,
     blocks: BTreeMap<u64, Block>,
     phis: Vec<(u64, Varnode, ValueId)>,
     views: HashMap<(ValueId, Varnode), ValueId>,
+    call_sp: BTreeMap<u64, ValueId>,
+    call_args: Vec<ValueId>,
+    return_sp: BTreeMap<u64, ValueId>,
     graph: Ssa,
 }
 
@@ -214,7 +262,9 @@ impl Builder {
         }
         // The new write only covers part of the requested view.
         let pc = match source.definition {
-            Definition::Op { pc, .. } | Definition::Clobber { pc } => pc,
+            Definition::Op { pc, .. }
+            | Definition::Clobber { pc }
+            | Definition::StackAdjust { pc, .. } => pc,
             _ => unreachable!("only writes are stored in the register map"),
         };
         self.graph
@@ -264,6 +314,42 @@ impl Builder {
         id
     }
 
+    /// Read-only lookup along single-predecessor chains without creating Input or Phi nodes.
+    fn peek_register(&self, mut start: u64, v: Varnode) -> Option<ValueId> {
+        let mut seen = BTreeSet::new();
+        while seen.insert(start) {
+            let block = &self.blocks[&start];
+            if let Some(id) = last_write(&block.writes, v) {
+                return Some(id);
+            }
+            if let Some(&id) = block.incoming.get(&v) {
+                return Some(id);
+            }
+            if block.clobber.is_some() || start == self.entry || block.pred.len() != 1 {
+                return None;
+            }
+            start = block.pred[0];
+        }
+        None
+    }
+
+    fn record_call_args(&mut self, start: u64) {
+        if let Some(abi) = &self.abi {
+            for param in abi.param_registers {
+                if let Some(id) = self.peek_register(start, param.varnode) {
+                    self.call_args.push(id);
+                }
+            }
+        } else {
+            let block = &self.blocks[&start];
+            for (&reg, &id) in &block.writes {
+                if Some(reg) != self.stack_pointer {
+                    self.call_args.push(id);
+                }
+            }
+        }
+    }
+
     fn instruction(&mut self, start: u64, pc: u64, ins: &super::Instruction) {
         let arch = ins.context.architecture();
         let mut temps = HashMap::new();
@@ -294,10 +380,37 @@ impl Builder {
                 inputs,
             );
             self.graph.operations.insert((pc, index), id);
-            let block = self.blocks.get_mut(&start).unwrap();
-            if matches!(op.opcode, Opcode::Call | Opcode::Callind)
-                || (op.opcode == Opcode::Callother && !mode_change(arch, op))
-            {
+            if matches!(op.opcode, Opcode::Call | Opcode::Callind) {
+                self.record_call_args(start);
+                let sp_after = if let Some(sp) = self.stack_pointer {
+                    let pre_sp = self.register(start, sp);
+                    self.call_sp.insert(pc, pre_sp);
+                    let extrapop = self.abi.as_ref().map_or(0, |a| a.extrapop);
+                    let post_sp = if extrapop != 0 {
+                        self.graph.add(
+                            Some(sp),
+                            Definition::StackAdjust {
+                                pc,
+                                delta: extrapop,
+                            },
+                            vec![pre_sp],
+                        )
+                    } else {
+                        pre_sp
+                    };
+                    Some((sp, post_sp))
+                } else {
+                    None
+                };
+                let block = self.blocks.get_mut(&start).unwrap();
+                block.writes.clear();
+                block.incoming.clear();
+                block.clobber = Some(pc);
+                if let Some((sp, post_sp)) = sp_after {
+                    block.writes.insert(sp, post_sp);
+                }
+            } else if op.opcode == Opcode::Callother && !mode_change(arch, op) {
+                let block = self.blocks.get_mut(&start).unwrap();
                 block.writes.clear();
                 block.incoming.clear();
                 block.clobber = Some(pc);
@@ -310,6 +423,7 @@ impl Builder {
                 } else {
                     id
                 };
+                let block = self.blocks.get_mut(&start).unwrap();
                 match v.space {
                     REGISTER => {
                         block.writes.insert(v, write);
@@ -322,15 +436,19 @@ impl Builder {
             }
             conditional |= matches!(op.opcode, Opcode::Branch | Opcode::Cbranch);
         }
-        if ins.flow == Flow::Return
-            && let Some(v) = return_register(arch)
-        {
-            let id = self.register(start, v);
-            self.graph.returns.insert(pc, id);
+        if ins.flow == Flow::Return {
+            if let Some(v) = return_register(arch) {
+                let id = self.register(start, v);
+                self.graph.returns.insert(pc, id);
+            }
+            if let Some(sp) = self.stack_pointer {
+                let id = self.register(start, sp);
+                self.return_sp.insert(pc, id);
+            }
         }
     }
 
-    fn finish(mut self, program: &Program<'_>) -> Ssa {
+    fn finish(mut self, function: &Function, program: &Program<'_>) -> (Ssa, StackFrame) {
         while let Some((block, v, id)) = self.phis.pop() {
             let mut inputs = Vec::new();
             if block == self.entry {
@@ -352,8 +470,42 @@ impl Builder {
             .into_iter()
             .map(|(pc, b)| (pc, b.pred))
             .collect();
-        fold::propagate(&mut self.graph, program);
-        self.graph
+        fold::propagate(&mut self.graph, program, self.stack_pointer);
+
+        let extrapop = self.abi.as_ref().map_or(0, |a| a.extrapop);
+        let mut escaped = false;
+        let mut known_addrs = memory::known_memory_addresses(&self.graph);
+        for _ in 0..4 {
+            let (resolved, pass_escaped) = memory::build_pass(
+                function,
+                program,
+                &mut self.graph,
+                self.big,
+                extrapop,
+                &self.call_sp,
+                &self.call_args,
+            );
+            escaped |= pass_escaped;
+            if resolved == 0 {
+                break;
+            }
+            fold::propagate(&mut self.graph, program, self.stack_pointer);
+            let next_addrs = memory::known_memory_addresses(&self.graph);
+            if next_addrs == known_addrs {
+                break;
+            }
+            known_addrs = next_addrs;
+        }
+
+        let frame = memory::recover_frame(
+            function,
+            &self.graph,
+            self.abi.as_ref(),
+            self.stack_pointer,
+            &self.return_sp,
+            escaped,
+        );
+        (self.graph, frame)
     }
 }
 

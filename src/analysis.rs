@@ -1,4 +1,5 @@
 //! Native SLEIGH lifting, function control flow and call graphs.
+mod abi;
 mod callgraph;
 mod cfg;
 mod indirect;
@@ -12,9 +13,11 @@ use crate::binary::Endian;
 use crate::elf::Class;
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 use crate::program::{Format, Program};
+pub use abi::{Abi, CallingConvention, NamedRegister};
 pub use callgraph::{CallGraph, discover};
 pub use cfg::{BasicBlock, Function, analyze};
 pub use indirect::Indirect;
+pub use ssa::{StackFrame, StackSlot, StackSlotKind};
 use std::error::Error;
 use std::io::{self, Write};
 pub use table::JumpTable;
@@ -49,6 +52,7 @@ pub const BANK0: u32 = 25;
 pub const BANK1: u32 = 26;
 pub const SYSCALL: u32 = 27;
 pub const SYSREG: u32 = 28;
+pub const STACK: u32 = 29;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Flow {

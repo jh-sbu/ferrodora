@@ -1,9 +1,9 @@
 //! Reachable basic blocks and constant returns for a known function entry.
 use super::{
-    Architecture, Flow, Indirect, Instruction, LiftContext, REGISTER, architecture, ssa::Ssa,
+    Flow, Indirect, Instruction, LiftContext, architecture,
+    ssa::{Ssa, StackFrame},
 };
 use crate::address::AddressSet;
-use crate::pcode::Varnode;
 use crate::program::Program;
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -43,6 +43,8 @@ pub struct Function {
     /// Computed jumps and calls keyed by instruction address.
     pub indirect: BTreeMap<u64, Indirect>,
     pub ssa: Ssa,
+    /// Stack pointer bounds and recovered stack slots.
+    pub frame: StackFrame,
     /// A constant shared by all reachable returns, if known.
     pub return_value: Option<u64>,
 }
@@ -93,6 +95,7 @@ pub(super) fn analyze_in_context(
         blocks: BTreeMap::new(),
         indirect: BTreeMap::new(),
         ssa: Ssa::default(),
+        frame: StackFrame::default(),
         return_value: None,
     };
     function.extend(program, state, vec![(entry, context)])?;
@@ -107,7 +110,9 @@ pub(super) fn analyze_in_context(
         function.partition();
         // Release the previous graph before allocating the next one.
         function.ssa = Ssa::default();
-        function.ssa = Ssa::build(&function, program);
+        let (ssa, frame) = Ssa::build(&function, program);
+        function.ssa = ssa;
+        function.frame = frame;
         let mut candidates = Vec::new();
         let mut unstable = false;
         for (&pc, ins) in &function.instructions {
@@ -473,31 +478,4 @@ impl Function {
         }
         writeln!(out, "}}")
     }
-}
-
-// ABI return registers in the corresponding SLEIGH register spaces. Graph
-// recovery is independent of whether we know the return register.
-pub(super) fn return_register(arch: Architecture) -> Option<Varnode> {
-    let offset = match arch {
-        a if a.is_x86() => 0,
-        a if a.is_aarch64() => 0x4000,
-        a if a.is_arm() => 0x20,
-        a if a.is_powerpc32_gpr() => 0xc,
-        a if a.is_powerpc64_gpr() => 0x18,
-        a if a.is_riscv32() => 0x2028,
-        a if a.is_riscv64() => 0x2050,
-        a if a.is_mips64() => 0x10,
-        a if a.is_mips() => 8,
-        _ => return None,
-    };
-    let size = match arch {
-        Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => 2,
-        a if a.is_aarch64() || a.is_mips64() || a.is_powerpc64_gpr() => 8,
-        _ => arch.pointer_size(),
-    };
-    Some(Varnode {
-        space: REGISTER,
-        offset,
-        size,
-    })
 }

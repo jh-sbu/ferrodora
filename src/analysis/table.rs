@@ -184,7 +184,7 @@ impl Function {
         } else {
             (target, None)
         };
-        let &[space, pointer] = ssa.args(load, Load)? else {
+        let &[space, pointer, ..] = ssa.args(load, Load)? else {
             return None;
         };
         if ssa.values[space].constant? != u64::from(RAM) {

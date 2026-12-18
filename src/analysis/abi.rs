@@ -1,0 +1,515 @@
+//! Calling convention and ABI register metadata grounded in Ghidra's `.cspec`
+//! definitions and SLEIGH register offsets.
+use super::{Architecture, REGISTER};
+use crate::pcode::Varnode;
+use crate::program::Format;
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CallingConvention {
+    SysVAmd64,
+    Win64,
+    X86Cdecl,
+    Aapcs64,
+    Aapcs,
+    Riscv,
+    MipsO32,
+    Mips64,
+    PowerPc32,
+    PowerPc64,
+}
+
+impl fmt::Display for CallingConvention {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::SysVAmd64 => "sysv-amd64",
+            Self::Win64 => "win64",
+            Self::X86Cdecl => "x86-cdecl",
+            Self::Aapcs64 => "aapcs64",
+            Self::Aapcs => "aapcs",
+            Self::Riscv => "riscv",
+            Self::MipsO32 => "mips-o32",
+            Self::Mips64 => "mips64",
+            Self::PowerPc32 => "ppc32",
+            Self::PowerPc64 => "ppc64",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NamedRegister {
+    pub varnode: Varnode,
+    pub name: &'static str,
+}
+
+const fn reg(offset: u64, size: u32, name: &'static str) -> NamedRegister {
+    NamedRegister {
+        varnode: Varnode {
+            space: REGISTER,
+            offset,
+            size,
+        },
+        name,
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Abi {
+    pub convention: CallingConvention,
+    pub stack_pointer: NamedRegister,
+    pub return_register: NamedRegister,
+    pub param_registers: &'static [NamedRegister],
+    pub callee_saved: &'static [NamedRegister],
+    /// Bytes popped from the stack by a callee's return instruction (e.g. 8 on x86-64).
+    pub extrapop: i64,
+    /// First stack parameter offset relative to SP at function entry.
+    pub stack_param_offset: i64,
+    /// Alignment / slot stride for stack parameters.
+    pub stack_param_align: i64,
+}
+
+const SYSV_AMD64_PARAMS: &[NamedRegister] = &[
+    reg(0x38, 8, "RDI"),
+    reg(0x30, 8, "RSI"),
+    reg(0x10, 8, "RDX"),
+    reg(0x08, 8, "RCX"),
+    reg(0x80, 8, "R8"),
+    reg(0x88, 8, "R9"),
+];
+
+const SYSV_AMD64_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x18, 8, "RBX"),
+    reg(0x20, 8, "RSP"),
+    reg(0x28, 8, "RBP"),
+    reg(0xa0, 8, "R12"),
+    reg(0xa8, 8, "R13"),
+    reg(0xb0, 8, "R14"),
+    reg(0xb8, 8, "R15"),
+];
+
+const WIN64_PARAMS: &[NamedRegister] = &[
+    reg(0x08, 8, "RCX"),
+    reg(0x10, 8, "RDX"),
+    reg(0x80, 8, "R8"),
+    reg(0x88, 8, "R9"),
+];
+
+const WIN64_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x18, 8, "RBX"),
+    reg(0x20, 8, "RSP"),
+    reg(0x28, 8, "RBP"),
+    reg(0x30, 8, "RSI"),
+    reg(0x38, 8, "RDI"),
+    reg(0xa0, 8, "R12"),
+    reg(0xa8, 8, "R13"),
+    reg(0xb0, 8, "R14"),
+    reg(0xb8, 8, "R15"),
+];
+
+const X86_32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x0c, 4, "EBX"),
+    reg(0x10, 4, "ESP"),
+    reg(0x14, 4, "EBP"),
+    reg(0x18, 4, "ESI"),
+    reg(0x1c, 4, "EDI"),
+];
+
+const X86_64_COMPAT32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x18, 4, "EBX"),
+    reg(0x20, 4, "ESP"),
+    reg(0x28, 4, "EBP"),
+    reg(0x30, 4, "ESI"),
+    reg(0x38, 4, "EDI"),
+];
+
+const AARCH64_PARAMS: &[NamedRegister] = &[
+    reg(0x4000, 8, "x0"),
+    reg(0x4008, 8, "x1"),
+    reg(0x4010, 8, "x2"),
+    reg(0x4018, 8, "x3"),
+    reg(0x4020, 8, "x4"),
+    reg(0x4028, 8, "x5"),
+    reg(0x4030, 8, "x6"),
+    reg(0x4038, 8, "x7"),
+];
+
+const AARCH64_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "sp"),
+    reg(0x4098, 8, "x19"),
+    reg(0x40a0, 8, "x20"),
+    reg(0x40a8, 8, "x21"),
+    reg(0x40b0, 8, "x22"),
+    reg(0x40b8, 8, "x23"),
+    reg(0x40c0, 8, "x24"),
+    reg(0x40c8, 8, "x25"),
+    reg(0x40d0, 8, "x26"),
+    reg(0x40d8, 8, "x27"),
+    reg(0x40e0, 8, "x28"),
+    reg(0x40e8, 8, "x29"),
+];
+
+const ARM_PARAMS: &[NamedRegister] = &[
+    reg(0x20, 4, "r0"),
+    reg(0x24, 4, "r1"),
+    reg(0x28, 4, "r2"),
+    reg(0x2c, 4, "r3"),
+];
+
+const ARM_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x30, 4, "r4"),
+    reg(0x34, 4, "r5"),
+    reg(0x38, 4, "r6"),
+    reg(0x3c, 4, "r7"),
+    reg(0x40, 4, "r8"),
+    reg(0x44, 4, "r9"),
+    reg(0x48, 4, "r10"),
+    reg(0x4c, 4, "r11"),
+    reg(0x54, 4, "sp"),
+];
+
+const RISCV32_PARAMS: &[NamedRegister] = &[
+    reg(0x2028, 4, "a0"),
+    reg(0x202c, 4, "a1"),
+    reg(0x2030, 4, "a2"),
+    reg(0x2034, 4, "a3"),
+    reg(0x2038, 4, "a4"),
+    reg(0x203c, 4, "a5"),
+    reg(0x2040, 4, "a6"),
+    reg(0x2044, 4, "a7"),
+];
+
+const RISCV32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x2008, 4, "sp"),
+    reg(0x200c, 4, "gp"),
+    reg(0x2010, 4, "tp"),
+    reg(0x2020, 4, "s0"),
+    reg(0x2024, 4, "s1"),
+    reg(0x2048, 4, "s2"),
+    reg(0x204c, 4, "s3"),
+    reg(0x2050, 4, "s4"),
+    reg(0x2054, 4, "s5"),
+    reg(0x2058, 4, "s6"),
+    reg(0x205c, 4, "s7"),
+    reg(0x2060, 4, "s8"),
+    reg(0x2064, 4, "s9"),
+    reg(0x2068, 4, "s10"),
+    reg(0x206c, 4, "s11"),
+];
+
+const RISCV64_PARAMS: &[NamedRegister] = &[
+    reg(0x2050, 8, "a0"),
+    reg(0x2058, 8, "a1"),
+    reg(0x2060, 8, "a2"),
+    reg(0x2068, 8, "a3"),
+    reg(0x2070, 8, "a4"),
+    reg(0x2078, 8, "a5"),
+    reg(0x2080, 8, "a6"),
+    reg(0x2088, 8, "a7"),
+];
+
+const RISCV64_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x2010, 8, "sp"),
+    reg(0x2018, 8, "gp"),
+    reg(0x2020, 8, "tp"),
+    reg(0x2040, 8, "s0"),
+    reg(0x2048, 8, "s1"),
+    reg(0x2090, 8, "s2"),
+    reg(0x2098, 8, "s3"),
+    reg(0x20a0, 8, "s4"),
+    reg(0x20a8, 8, "s5"),
+    reg(0x20b0, 8, "s6"),
+    reg(0x20b8, 8, "s7"),
+    reg(0x20c0, 8, "s8"),
+    reg(0x20c8, 8, "s9"),
+    reg(0x20d0, 8, "s10"),
+    reg(0x20d8, 8, "s11"),
+];
+
+const MIPS32_PARAMS: &[NamedRegister] = &[
+    reg(0x10, 4, "a0"),
+    reg(0x14, 4, "a1"),
+    reg(0x18, 4, "a2"),
+    reg(0x1c, 4, "a3"),
+];
+
+const MIPS32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x40, 4, "s0"),
+    reg(0x44, 4, "s1"),
+    reg(0x48, 4, "s2"),
+    reg(0x4c, 4, "s3"),
+    reg(0x50, 4, "s4"),
+    reg(0x54, 4, "s5"),
+    reg(0x58, 4, "s6"),
+    reg(0x5c, 4, "s7"),
+    reg(0x70, 4, "gp"),
+    reg(0x74, 4, "sp"),
+    reg(0x78, 4, "s8"),
+];
+
+const MIPS64_PARAMS: &[NamedRegister] = &[
+    reg(0x20, 8, "a0"),
+    reg(0x28, 8, "a1"),
+    reg(0x30, 8, "a2"),
+    reg(0x38, 8, "a3"),
+    reg(0x40, 8, "t0"),
+    reg(0x48, 8, "t1"),
+    reg(0x50, 8, "t2"),
+    reg(0x58, 8, "t3"),
+];
+
+const MIPS64_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x80, 8, "s0"),
+    reg(0x88, 8, "s1"),
+    reg(0x90, 8, "s2"),
+    reg(0x98, 8, "s3"),
+    reg(0xa0, 8, "s4"),
+    reg(0xa8, 8, "s5"),
+    reg(0xb0, 8, "s6"),
+    reg(0xb8, 8, "s7"),
+    reg(0xe0, 8, "gp"),
+    reg(0xe8, 8, "sp"),
+    reg(0xf0, 8, "s8"),
+];
+
+const PPC32_PARAMS: &[NamedRegister] = &[
+    reg(0x0c, 4, "r3"),
+    reg(0x10, 4, "r4"),
+    reg(0x14, 4, "r5"),
+    reg(0x18, 4, "r6"),
+    reg(0x1c, 4, "r7"),
+    reg(0x20, 4, "r8"),
+    reg(0x24, 4, "r9"),
+    reg(0x28, 4, "r10"),
+];
+
+const PPC32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x04, 4, "r1"),
+    reg(0x08, 4, "r2"),
+    reg(0x34, 4, "r13"),
+    reg(0x38, 4, "r14"),
+    reg(0x3c, 4, "r15"),
+    reg(0x40, 4, "r16"),
+    reg(0x44, 4, "r17"),
+    reg(0x48, 4, "r18"),
+    reg(0x4c, 4, "r19"),
+    reg(0x50, 4, "r20"),
+    reg(0x54, 4, "r21"),
+    reg(0x58, 4, "r22"),
+    reg(0x5c, 4, "r23"),
+    reg(0x60, 4, "r24"),
+    reg(0x64, 4, "r25"),
+    reg(0x68, 4, "r26"),
+    reg(0x6c, 4, "r27"),
+    reg(0x70, 4, "r28"),
+    reg(0x74, 4, "r29"),
+    reg(0x78, 4, "r30"),
+    reg(0x7c, 4, "r31"),
+];
+
+const PPC64_PARAMS: &[NamedRegister] = &[
+    reg(0x18, 8, "r3"),
+    reg(0x20, 8, "r4"),
+    reg(0x28, 8, "r5"),
+    reg(0x30, 8, "r6"),
+    reg(0x38, 8, "r7"),
+    reg(0x40, 8, "r8"),
+    reg(0x48, 8, "r9"),
+    reg(0x50, 8, "r10"),
+];
+
+const PPC64_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "r1"),
+    reg(0x10, 8, "r2"),
+    reg(0x70, 8, "r14"),
+    reg(0x78, 8, "r15"),
+    reg(0x80, 8, "r16"),
+    reg(0x88, 8, "r17"),
+    reg(0x90, 8, "r18"),
+    reg(0x98, 8, "r19"),
+    reg(0xa0, 8, "r20"),
+    reg(0xa8, 8, "r21"),
+    reg(0xb0, 8, "r22"),
+    reg(0xb8, 8, "r23"),
+    reg(0xc0, 8, "r24"),
+    reg(0xc8, 8, "r25"),
+    reg(0xd0, 8, "r26"),
+    reg(0xd8, 8, "r27"),
+    reg(0xe0, 8, "r28"),
+    reg(0xe8, 8, "r29"),
+    reg(0xf0, 8, "r30"),
+    reg(0xf8, 8, "r31"),
+];
+
+impl Abi {
+    pub fn for_program(arch: Architecture, format: &Format<'_>) -> Option<Self> {
+        Some(match arch {
+            Architecture::X86_64 => match format {
+                Format::Pe(_) => Self {
+                    convention: CallingConvention::Win64,
+                    stack_pointer: reg(0x20, 8, "RSP"),
+                    return_register: reg(0, 8, "RAX"),
+                    param_registers: WIN64_PARAMS,
+                    callee_saved: WIN64_CALLEE_SAVED,
+                    extrapop: 8,
+                    stack_param_offset: 40,
+                    stack_param_align: 8,
+                },
+                _ => Self {
+                    convention: CallingConvention::SysVAmd64,
+                    stack_pointer: reg(0x20, 8, "RSP"),
+                    return_register: reg(0, 8, "RAX"),
+                    param_registers: SYSV_AMD64_PARAMS,
+                    callee_saved: SYSV_AMD64_CALLEE_SAVED,
+                    extrapop: 8,
+                    stack_param_offset: 8,
+                    stack_param_align: 8,
+                },
+            },
+            Architecture::X86_64Compat32 => Self {
+                convention: CallingConvention::X86Cdecl,
+                stack_pointer: reg(0x20, 4, "ESP"),
+                return_register: reg(0, 4, "EAX"),
+                param_registers: &[],
+                callee_saved: X86_64_COMPAT32_CALLEE_SAVED,
+                extrapop: 4,
+                stack_param_offset: 4,
+                stack_param_align: 4,
+            },
+            Architecture::X86_32 => Self {
+                convention: CallingConvention::X86Cdecl,
+                stack_pointer: reg(0x10, 4, "ESP"),
+                return_register: reg(0, 4, "EAX"),
+                param_registers: &[],
+                callee_saved: X86_32_CALLEE_SAVED,
+                extrapop: 4,
+                stack_param_offset: 4,
+                stack_param_align: 4,
+            },
+            a if a.is_aarch64() => Self {
+                convention: CallingConvention::Aapcs64,
+                stack_pointer: reg(0x08, 8, "sp"),
+                return_register: reg(0x4000, 8, "x0"),
+                param_registers: AARCH64_PARAMS,
+                callee_saved: AARCH64_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 8,
+            },
+            a if a.is_arm() => Self {
+                convention: CallingConvention::Aapcs,
+                stack_pointer: reg(0x54, 4, "sp"),
+                return_register: reg(0x20, 4, "r0"),
+                param_registers: ARM_PARAMS,
+                callee_saved: ARM_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            a if a.is_riscv32() => Self {
+                convention: CallingConvention::Riscv,
+                stack_pointer: reg(0x2008, 4, "sp"),
+                return_register: reg(0x2028, 4, "a0"),
+                param_registers: RISCV32_PARAMS,
+                callee_saved: RISCV32_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            a if a.is_riscv64() => Self {
+                convention: CallingConvention::Riscv,
+                stack_pointer: reg(0x2010, 8, "sp"),
+                return_register: reg(0x2050, 8, "a0"),
+                param_registers: RISCV64_PARAMS,
+                callee_saved: RISCV64_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 8,
+            },
+            a if a.is_mips64() => Self {
+                convention: CallingConvention::Mips64,
+                stack_pointer: reg(0xe8, 8, "sp"),
+                return_register: reg(0x10, 8, "v0"),
+                param_registers: MIPS64_PARAMS,
+                callee_saved: MIPS64_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 8,
+            },
+            a if a.is_mips() => Self {
+                convention: CallingConvention::MipsO32,
+                stack_pointer: reg(0x74, 4, "sp"),
+                return_register: reg(0x08, 4, "v0"),
+                param_registers: MIPS32_PARAMS,
+                callee_saved: MIPS32_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 16,
+                stack_param_align: 4,
+            },
+            a if a.is_powerpc64_gpr() => Self {
+                convention: CallingConvention::PowerPc64,
+                stack_pointer: reg(0x08, 8, "r1"),
+                return_register: reg(0x18, 8, "r3"),
+                param_registers: PPC64_PARAMS,
+                callee_saved: PPC64_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 112,
+                stack_param_align: 8,
+            },
+            a if a.is_powerpc32_gpr() => Self {
+                convention: CallingConvention::PowerPc32,
+                stack_pointer: reg(0x04, 4, "r1"),
+                return_register: reg(0x0c, 4, "r3"),
+                param_registers: PPC32_PARAMS,
+                callee_saved: PPC32_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 8,
+                stack_param_align: 4,
+            },
+            _ => return None,
+        })
+    }
+
+    /// True if `v` lies wholly within a callee-saved register.
+    pub fn is_callee_saved(&self, v: Varnode) -> bool {
+        v.space == REGISTER
+            && self.callee_saved.iter().any(|r| {
+                let end = r.varnode.offset + u64::from(r.varnode.size);
+                v.offset >= r.varnode.offset && v.offset.saturating_add(u64::from(v.size)) <= end
+            })
+    }
+}
+
+/// ABI return register for constant return analysis, including 16-bit x86 modes
+/// that do not yet have full calling convention descriptors.
+pub(super) fn return_register(arch: Architecture) -> Option<Varnode> {
+    if let Some(abi) = Abi::for_program(arch, &Format::Raw) {
+        return Some(abi.return_register.varnode);
+    }
+    match arch {
+        Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => {
+            Some(Varnode {
+                space: REGISTER,
+                offset: 0,
+                size: 2,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Stack pointer register for stack-offset tracking.
+pub(super) fn stack_pointer(arch: Architecture) -> Option<Varnode> {
+    if let Some(abi) = Abi::for_program(arch, &Format::Raw) {
+        return Some(abi.stack_pointer.varnode);
+    }
+    match arch {
+        Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => {
+            Some(Varnode {
+                space: REGISTER,
+                offset: 0x10,
+                size: 2,
+            })
+        }
+        _ => None,
+    }
+}

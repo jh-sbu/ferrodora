@@ -1,6 +1,6 @@
 use super::{Definition, Ssa, Value, read_constant};
 use crate::analysis::RAM;
-use crate::pcode::Opcode;
+use crate::pcode::{Opcode, Varnode};
 use crate::program::Program;
 use std::collections::VecDeque;
 
@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 enum Fact {
     Pending,
     Known(u64),
+    Stack(i64),
     Unknown,
 }
 use Fact::*;
@@ -17,6 +18,7 @@ impl Fact {
         match (self, other) {
             (Pending, x) | (x, Pending) => x,
             (Known(a), Known(b)) if a == b => self,
+            (Stack(a), Stack(b)) if a == b => self,
             _ => Unknown,
         }
     }
@@ -24,12 +26,12 @@ impl Fact {
 
 // Each value can change at most twice, including loop-carried operands.
 // Accumulate phi inputs incrementally to keep large joins linear.
-pub(super) fn propagate(graph: &mut Ssa, program: &Program<'_>) {
+pub(super) fn propagate(graph: &mut Ssa, program: &Program<'_>, stack_pointer: Option<Varnode>) {
     let mut facts = vec![Pending; graph.values.len()];
     let mut work = VecDeque::new();
     for (id, v) in graph.values.iter().enumerate() {
         if v.inputs.is_empty() {
-            facts[id] = evaluate(v, graph, &facts, program);
+            facts[id] = evaluate(v, graph, &facts, program, stack_pointer);
             work.push_back(id);
         }
     }
@@ -42,7 +44,7 @@ pub(super) fn propagate(graph: &mut Ssa, program: &Program<'_>) {
             let next = if matches!(value.definition, Definition::Phi { .. }) {
                 facts[id]
             } else {
-                evaluate(value, graph, &facts, program)
+                evaluate(value, graph, &facts, program, stack_pointer)
             };
             let merged = facts[user].merge(next);
             if merged != facts[user] {
@@ -52,13 +54,30 @@ pub(super) fn propagate(graph: &mut Ssa, program: &Program<'_>) {
         }
     }
     for (v, fact) in graph.values.iter_mut().zip(facts) {
-        if let Known(n) = fact {
-            v.constant = Some(n);
+        match fact {
+            Known(n) => {
+                v.constant = Some(n);
+                v.stack_offset = None;
+            }
+            Stack(off) => {
+                v.constant = None;
+                v.stack_offset = Some(off);
+            }
+            Pending | Unknown => {
+                v.constant = None;
+                v.stack_offset = None;
+            }
         }
     }
 }
 
-fn evaluate(v: &Value, graph: &Ssa, facts: &[Fact], program: &Program<'_>) -> Fact {
+fn evaluate(
+    v: &Value,
+    graph: &Ssa,
+    facts: &[Fact],
+    program: &Program<'_>,
+    stack_pointer: Option<Varnode>,
+) -> Fact {
     let Some(dst) = v.storage.filter(|v| (1..=8).contains(&v.size)) else {
         return Unknown;
     };
@@ -68,13 +87,24 @@ fn evaluate(v: &Value, graph: &Ssa, facts: &[Fact], program: &Program<'_>) -> Fa
         Definition::Input if dst.space == RAM => {
             return read_constant(program, dst.offset, dst.size).map_or(Unknown, Known);
         }
+        Definition::Input if Some(dst) == stack_pointer => return Stack(0),
         // A direct transfer names a RAM address. Its varnode size can
         // describe a single byte at that address even on a wider machine.
         Definition::Literal if dst.space == RAM => return Known(dst.offset),
         Definition::Literal => return known(dst.offset),
         Definition::Extract { shift } => {
+            let src = graph.values[v.inputs[0]].storage;
             return match facts[v.inputs[0]] {
                 Known(n) => known(n >> shift),
+                Stack(off) if shift == 0 && src.is_some_and(|s| s.size == dst.size) => Stack(off),
+                Pending => Pending,
+                _ => Unknown,
+            };
+        }
+        Definition::StackAdjust { delta, .. } => {
+            return match facts[v.inputs[0]] {
+                Stack(off) => Stack(off.wrapping_add(delta)),
+                Known(n) => known(n.wrapping_add_signed(delta)),
                 other => other,
             };
         }
@@ -82,6 +112,13 @@ fn evaluate(v: &Value, graph: &Ssa, facts: &[Fact], program: &Program<'_>) -> Fa
         _ => return Unknown,
     };
     use Opcode::*;
+    if opcode == Load && v.inputs.len() >= 3 {
+        return match facts[v.inputs[2]] {
+            Known(n) => known(n),
+            Stack(off) => Stack(off),
+            other => other,
+        };
+    }
     let Some(&first) = v.inputs.first() else {
         return Unknown;
     };
@@ -98,6 +135,34 @@ fn evaluate(v: &Value, graph: &Ssa, facts: &[Fact], program: &Program<'_>) -> Fa
             _ => {}
         }
     }
+    let bits = src.size * 8;
+    let signed = |n: u64| ((n << (64 - bits)) as i64) >> (64 - bits);
+    if matches!(facts[first], Stack(_))
+        || v.inputs
+            .get(1)
+            .is_some_and(|&id| matches!(facts[id], Stack(_)))
+    {
+        if v.inputs.iter().any(|&id| facts[id] == Unknown) {
+            return Unknown;
+        }
+        if v.inputs.iter().any(|&id| facts[id] == Pending) {
+            return Pending;
+        }
+        let second = v.inputs.get(1).map(|&id| facts[id]);
+        return match (opcode, facts[first], second) {
+            (Copy | Cast | IntZext | IntSext, Stack(off), None) if dst.size == src.size => {
+                Stack(off)
+            }
+            (IntAdd, Stack(off), Some(Known(k))) | (IntAdd, Known(k), Some(Stack(off))) => {
+                Stack(off.wrapping_add(signed(k)))
+            }
+            (IntSub, Stack(off), Some(Known(k))) => Stack(off.wrapping_sub(signed(k))),
+            (IntSub, Stack(a), Some(Stack(b))) => known(a.wrapping_sub(b) as u64),
+            (IntEqual, Stack(a), Some(Stack(b))) => Known(u64::from(a == b)),
+            (IntNotequal, Stack(a), Some(Stack(b))) => Known(u64::from(a != b)),
+            _ => Unknown,
+        };
+    }
     if v.inputs.iter().any(|&id| facts[id] == Unknown) {
         return Unknown;
     }
@@ -111,8 +176,6 @@ fn evaluate(v: &Value, graph: &Ssa, facts: &[Fact], program: &Program<'_>) -> Fa
         },
         None => 0,
     };
-    let bits = src.size * 8;
-    let signed = |n: u64| ((n << (64 - bits)) as i64) >> (64 - bits);
     let shift = b.min(64) as u32;
     known(match opcode {
         Copy | Cast | IntZext => a,
