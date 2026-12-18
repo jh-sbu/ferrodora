@@ -2079,12 +2079,7 @@ fn flow_separates_local_pcode_from_external_transfers() {
 
 #[test]
 fn return_value_invalidated_by_aliases_and_non_constant_copies() {
-    for middle in [
-        &[0xb4, 0xff][..],
-        &[0x48, 0x89, 0xd8],
-        &[0x31, 0xc0],
-        &[0x48, 0x8b, 0x03],
-    ] {
+    for middle in [&[0xb4, 0xff][..], &[0x48, 0x89, 0xd8], &[0x48, 0x8b, 0x03]] {
         let code = [&[0xb8, 42, 0, 0, 0][..], middle, &[0xc3]].concat();
         assert_eq!(
             analyze(&Program::from_raw(&code, 0).unwrap(), 0)

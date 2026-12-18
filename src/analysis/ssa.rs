@@ -1,0 +1,395 @@
+//! Demand-driven register SSA over the recovered CFG. A join gets a phi only
+//! when a read reaches its entry. Defer the operands until all back edges
+//! have definitions, so neither construction nor propagation needs recursion.
+use super::{Architecture, CONSTANT, Flow, Function, RAM, REGISTER, UNIQUE, cfg::return_register};
+use crate::binary::Endian;
+use crate::pcode::{Opcode, Varnode};
+use crate::program::{Format, Program};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::io::{self, Write};
+
+mod fold;
+
+/// Index into one function's SSA graph.
+pub type ValueId = usize;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Definition {
+    Input,
+    Literal,
+    /// Includes operations without outputs, so stores and transfers are users too.
+    Op {
+        pc: u64,
+        index: usize,
+        opcode: Opcode,
+    },
+    /// Predecessor starts in operand order. None is the external function entry.
+    Phi {
+        block: u64,
+        predecessors: Vec<Option<u64>>,
+    },
+    /// A smaller view of a previously written register.
+    Extract {
+        shift: u32,
+    },
+    /// A partial write, predicated assignment or unknown side effect.
+    Clobber {
+        pc: u64,
+    },
+}
+
+#[derive(Debug)]
+pub struct Value {
+    pub storage: Option<Varnode>,
+    pub definition: Definition,
+    pub inputs: Vec<ValueId>,
+    /// One entry per use, including repeated operands.
+    pub users: Vec<ValueId>,
+    pub constant: Option<u64>,
+}
+
+#[derive(Debug, Default)]
+pub struct Ssa {
+    pub values: Vec<Value>,
+    /// Map instruction and p-code index to the corresponding SSA operation.
+    pub operations: BTreeMap<(u64, usize), ValueId>,
+    /// ABI result read at each return site, when the ABI is known.
+    pub returns: BTreeMap<u64, ValueId>,
+}
+
+impl Ssa {
+    fn add(
+        &mut self,
+        storage: Option<Varnode>,
+        definition: Definition,
+        inputs: Vec<ValueId>,
+    ) -> ValueId {
+        let id = self.values.len();
+        self.values.push(Value {
+            storage,
+            definition,
+            inputs,
+            users: Vec::new(),
+            constant: None,
+        });
+        id
+    }
+
+    pub(super) fn build(function: &Function, program: &Program<'_>) -> Self {
+        let mut builder = Builder {
+            big: big_endian(program),
+            entry: function.entry,
+            ..Builder::default()
+        };
+        for (&start, block) in &function.blocks {
+            for next in block.successors() {
+                builder.blocks.entry(next).or_default().pred.push(start);
+            }
+        }
+        builder.blocks.entry(function.entry).or_default();
+        // Visit predecessors before single-predecessor children. At joins,
+        // reads stop at a phi, even when a predecessor hasn't been visited yet.
+        let mut pending = VecDeque::from([function.entry]);
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(start) = pending.pop_front() {
+            if !visited.insert(start) {
+                continue;
+            }
+            let block = &function.blocks[&start];
+            pending.extend(block.successors());
+            for (&pc, ins) in function.instructions.range(start..=block.end) {
+                builder.instruction(start, pc, ins);
+            }
+        }
+        builder.finish(program)
+    }
+
+    pub(super) fn constant_return(&self) -> Option<u64> {
+        let result = self.values[*self.returns.values().next()?].constant?;
+        self.returns
+            .values()
+            .all(|&id| self.values[id].constant == Some(result))
+            .then_some(result)
+    }
+
+    pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
+        for (id, value) in self.values.iter().enumerate() {
+            write!(out, "%{id} ")?;
+            if let Some(v) = value.storage {
+                write!(out, "{}:{:x}:{} ", v.space, v.offset, v.size)?;
+            }
+            match &value.definition {
+                Definition::Op { pc, index, opcode } => write!(out, "{pc:#x}.{index} {opcode}")?,
+                Definition::Phi {
+                    block,
+                    predecessors,
+                } => {
+                    write!(out, "{block:#x} PHI")?;
+                    for (pred, input) in predecessors.iter().zip(&value.inputs) {
+                        match pred {
+                            Some(p) => write!(out, " [{p:#x}: %{input}]")?,
+                            None => write!(out, " [entry: %{input}]")?,
+                        }
+                    }
+                }
+                other => write!(out, "{other:?}")?,
+            }
+            if !matches!(value.definition, Definition::Phi { .. }) {
+                for input in &value.inputs {
+                    write!(out, " %{input}")?;
+                }
+            }
+            if let Some(n) = value.constant {
+                write!(out, " = {n:#x}")?;
+            }
+            write!(out, " users")?;
+            for user in &value.users {
+                write!(out, " %{user}")?;
+            }
+            writeln!(out)?;
+        }
+        for (pc, id) in &self.returns {
+            writeln!(out, "{pc:#x} return %{id}")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Block {
+    pred: Vec<u64>,
+    incoming: HashMap<Varnode, ValueId>,
+    writes: HashMap<Varnode, ValueId>,
+    clobber: Option<u64>,
+}
+
+#[derive(Default)]
+struct Builder {
+    entry: u64,
+    big: bool,
+    blocks: BTreeMap<u64, Block>,
+    phis: Vec<(u64, Varnode, ValueId)>,
+    views: HashMap<(ValueId, Varnode), ValueId>,
+    graph: Ssa,
+}
+
+fn overlaps(a: Varnode, b: Varnode) -> bool {
+    a.space == b.space
+        && a.offset <= b.offset.saturating_add(u64::from(b.size.saturating_sub(1)))
+        && b.offset <= a.offset.saturating_add(u64::from(a.size.saturating_sub(1)))
+}
+
+impl Builder {
+    fn view(&mut self, v: Varnode, id: ValueId) -> ValueId {
+        if let Some(&view) = self.views.get(&(id, v)) {
+            return view;
+        }
+        let view = self.extract(v, id);
+        if view != id {
+            self.views.insert((id, v), view);
+        }
+        view
+    }
+
+    fn extract(&mut self, v: Varnode, id: ValueId) -> ValueId {
+        let source = &self.graph.values[id];
+        let written = source.storage.unwrap();
+        if written == v {
+            return id;
+        }
+        if let Some(offset) = v.offset.checked_sub(written.offset)
+            && written.size <= 8
+            && offset + u64::from(v.size) <= u64::from(written.size)
+        {
+            let bytes = if self.big {
+                written.size - v.size - offset as u32
+            } else {
+                offset as u32
+            };
+            return self
+                .graph
+                .add(Some(v), Definition::Extract { shift: 8 * bytes }, vec![id]);
+        }
+        // The new write only covers part of the requested view.
+        let pc = match source.definition {
+            Definition::Op { pc, .. } | Definition::Clobber { pc } => pc,
+            _ => unreachable!("only writes are stored in the register map"),
+        };
+        self.graph
+            .add(Some(v), Definition::Clobber { pc }, vec![id])
+    }
+
+    fn register(&mut self, mut start: u64, v: Varnode) -> ValueId {
+        let mut path = Vec::new();
+        let id = loop {
+            let block = &self.blocks[&start];
+            // Later overlapping definitions have larger IDs within a block.
+            if let Some(id) = last_write(&block.writes, v) {
+                break self.view(v, id);
+            }
+            if let Some(&id) = block.incoming.get(&v) {
+                break id;
+            }
+            path.push(start);
+            if let Some(pc) = block.clobber {
+                break self.graph.add(Some(v), Definition::Clobber { pc }, vec![]);
+            }
+            if start != self.entry && block.pred.len() == 1 {
+                start = block.pred[0];
+                continue;
+            }
+            if block.pred.is_empty() {
+                break self.graph.add(Some(v), Definition::Input, vec![]);
+            }
+            let mut predecessors: Vec<_> = block.pred.iter().copied().map(Some).collect();
+            if start == self.entry {
+                predecessors.insert(0, None);
+            }
+            let id = self.graph.add(
+                Some(v),
+                Definition::Phi {
+                    block: start,
+                    predecessors,
+                },
+                vec![],
+            );
+            self.phis.push((start, v, id));
+            break id;
+        };
+        for block in path {
+            self.blocks.get_mut(&block).unwrap().incoming.insert(v, id);
+        }
+        id
+    }
+
+    fn instruction(&mut self, start: u64, pc: u64, ins: &super::Instruction) {
+        let arch = ins.context.architecture();
+        let mut temps = HashMap::new();
+        let mut conditional = false;
+        for (index, op) in ins.ops.iter().enumerate() {
+            let mut inputs = Vec::with_capacity(op.inputs.len());
+            for &v in &op.inputs {
+                let id = match v.space {
+                    REGISTER => self.register(start, v),
+                    UNIQUE if let Some(id) = last_write(&temps, v) => self.view(v, id),
+                    CONSTANT => self.graph.add(Some(v), Definition::Literal, vec![]),
+                    RAM if matches!(op.opcode, Opcode::Call | Opcode::Branch | Opcode::Cbranch) => {
+                        self.graph.add(Some(v), Definition::Literal, vec![])
+                    }
+                    _ => self.graph.add(Some(v), Definition::Input, vec![]),
+                };
+                inputs.push(id);
+            }
+            let id = self.graph.add(
+                op.output,
+                Definition::Op {
+                    pc,
+                    index,
+                    opcode: op.opcode,
+                },
+                inputs,
+            );
+            self.graph.operations.insert((pc, index), id);
+            let block = self.blocks.get_mut(&start).unwrap();
+            if matches!(op.opcode, Opcode::Call | Opcode::Callind)
+                || (op.opcode == Opcode::Callother && !mode_change(arch, op))
+            {
+                block.writes.clear();
+                block.incoming.clear();
+                block.clobber = Some(pc);
+            }
+            if let Some(v) = op.output {
+                // Local p-code branches can bypass later writes in this instruction.
+                let write = if conditional {
+                    self.graph
+                        .add(Some(v), Definition::Clobber { pc }, vec![id])
+                } else {
+                    id
+                };
+                match v.space {
+                    REGISTER => {
+                        block.writes.insert(v, write);
+                    }
+                    UNIQUE => {
+                        temps.insert(v, write);
+                    }
+                    _ => {}
+                }
+            }
+            conditional |= matches!(op.opcode, Opcode::Branch | Opcode::Cbranch);
+        }
+        if ins.flow == Flow::Return
+            && let Some(v) = return_register(arch)
+        {
+            let id = self.register(start, v);
+            self.graph.returns.insert(pc, id);
+        }
+    }
+
+    fn finish(mut self, program: &Program<'_>) -> Ssa {
+        while let Some((block, v, id)) = self.phis.pop() {
+            let mut inputs = Vec::new();
+            if block == self.entry {
+                inputs.push(self.graph.add(Some(v), Definition::Input, vec![]));
+            }
+            for pred in self.blocks[&block].pred.clone() {
+                inputs.push(self.register(pred, v));
+            }
+            self.graph.values[id].inputs = inputs;
+        }
+        for id in 0..self.graph.values.len() {
+            for index in 0..self.graph.values[id].inputs.len() {
+                let input = self.graph.values[id].inputs[index];
+                self.graph.values[input].users.push(id);
+            }
+        }
+        fold::propagate(&mut self.graph, program);
+        self.graph
+    }
+}
+
+fn last_write(writes: &HashMap<Varnode, ValueId>, v: Varnode) -> Option<ValueId> {
+    writes
+        .iter()
+        .filter_map(|(&w, &id)| overlaps(w, v).then_some(id))
+        .max()
+}
+
+pub(super) fn mode_change(arch: Architecture, op: &crate::pcode::PcodeOp) -> bool {
+    op.opcode == Opcode::Callother
+        && op.inputs.first().is_some_and(|v| {
+            v.space == CONSTANT
+                && ((arch.is_arm() && v.offset == 0x3e) || (arch.is_mips() && v.offset == 0))
+        })
+}
+
+fn big_endian(program: &Program<'_>) -> bool {
+    match &program.format {
+        Format::Elf(e) => e.header.endian == Endian::Big,
+        Format::MachO(m) => m.endian == Endian::Big,
+        _ => false,
+    }
+}
+
+pub(super) fn read_constant(program: &Program<'_>, address: u64, size: u32) -> Option<u64> {
+    if !(1..=8).contains(&size) {
+        return None;
+    }
+    let end = address.checked_add(u64::from(size) - 1)?;
+    let block = program
+        .memory
+        .blocks()
+        .iter()
+        .find(|b| b.range.contains(address))?;
+    if !block.permissions.read
+        || block.permissions.write
+        || end - block.range.start() >= block.file_size() as u64
+    {
+        return None;
+    }
+    let mut bytes = program.memory.read(address, size as usize).ok()?;
+    if big_endian(program) {
+        bytes.reverse();
+    }
+    Some(bytes.iter().rev().fold(0, |n, &b| (n << 8) | u64::from(b)))
+}

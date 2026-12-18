@@ -1,11 +1,9 @@
 //! Reachable basic blocks and constant returns for a known function entry.
-use super::{
-    Architecture, CONSTANT, Flow, Instruction, LiftContext, REGISTER, UNIQUE, architecture,
-};
+use super::{Architecture, Flow, Instruction, LiftContext, REGISTER, architecture, ssa::Ssa};
 use crate::address::AddressSet;
-use crate::pcode::{Opcode, Varnode};
+use crate::pcode::Varnode;
 use crate::program::Program;
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::io::{self, Write};
 
@@ -37,6 +35,7 @@ pub struct Function {
     pub body: AddressSet,
     /// Reachable basic blocks keyed by start address.
     pub blocks: BTreeMap<u64, BasicBlock>,
+    pub ssa: Ssa,
     /// A constant shared by all reachable returns, if known.
     pub return_value: Option<u64>,
 }
@@ -77,7 +76,6 @@ pub(super) fn analyze_in_context(
     context: LiftContext,
     state: &mut AnalysisState,
 ) -> Result<Function, Box<dyn Error>> {
-    let arch = context.architecture();
     let mut instructions = BTreeMap::<u64, Instruction>::new();
     let mut leaders = BTreeSet::from([entry]);
     let mut pending = vec![(entry, context)];
@@ -164,9 +162,11 @@ pub(super) fn analyze_in_context(
         instructions,
         body,
         blocks,
+        ssa: Ssa::default(),
         return_value: None,
     };
-    function.return_value = function.constant_return(arch);
+    function.ssa = Ssa::build(&function, program);
+    function.return_value = function.ssa.constant_return();
     Ok(function)
 }
 
@@ -177,43 +177,6 @@ impl Function {
         self.instructions
             .iter()
             .filter_map(|(&pc, ins)| Some((pc, ins.flow.call_target()?)))
-    }
-
-    fn constant_return(&self, arch: Architecture) -> Option<u64> {
-        let register = return_register(arch)?;
-        let mut result = None;
-        let mut inputs = BTreeMap::new();
-        let mut pending = vec![(self.entry, None)];
-        while let Some((start, mut value)) = pending.pop() {
-            // Absence means unvisited. Once incoming constants disagree, the
-            // input is unknown forever, so even loops need at most two passes.
-            match inputs.entry(start) {
-                Entry::Vacant(slot) => {
-                    slot.insert(value);
-                }
-                Entry::Occupied(mut slot) => {
-                    if slot.get().is_none() || *slot.get() == value {
-                        continue;
-                    }
-                    slot.insert(None);
-                    value = None;
-                }
-            }
-            let block = self.blocks[&start];
-            for (_, ins) in self.instructions.range(start..=block.end) {
-                value = update_return(ins, register, value);
-            }
-            if block.jump.is_none() && block.fallthrough.is_none() {
-                let returned = value?;
-                if result.is_some_and(|previous| previous != returned) {
-                    return None;
-                }
-                result = Some(returned);
-            } else {
-                pending.extend(block.successors().map(|next| (next, value)));
-            }
-        }
-        result
     }
 
     pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
@@ -281,7 +244,7 @@ impl Function {
 
 // ABI return registers in the corresponding SLEIGH register spaces. Graph
 // recovery is independent of whether we know the return register.
-fn return_register(arch: Architecture) -> Option<Varnode> {
+pub(super) fn return_register(arch: Architecture) -> Option<Varnode> {
     let offset = match arch {
         a if a.is_x86() => 0,
         a if a.is_aarch64() => 0x4000,
@@ -304,54 +267,4 @@ fn return_register(arch: Architecture) -> Option<Varnode> {
         offset,
         size,
     })
-}
-
-fn update_return(ins: &Instruction, register: Varnode, mut value: Option<u64>) -> Option<u64> {
-    // A callee can overwrite the return register after any delay slot executes.
-    if matches!(ins.flow, Flow::Call { .. }) {
-        return None;
-    }
-    let arch = ins.context.architecture();
-    let mut conditional = false;
-    // RISC-V li copies an immediate through a unique temporary. Follow only
-    // consecutive copies, since temporary storage can be reused.
-    let mut temporary = None;
-    for op in &ins.ops {
-        let copied = match (op.opcode, op.inputs.as_slice()) {
-            (Opcode::Copy, [src]) if src.space == CONSTANT => Some(src.offset),
-            (Opcode::Copy, [src]) if src.space == UNIQUE => {
-                temporary.filter(|(v, _)| v == src).map(|(_, value)| value)
-            }
-            _ => None,
-        };
-        temporary = op.output.filter(|v| v.space == UNIQUE).zip(copied);
-        if let Some(v) = op.output
-            && v.space == REGISTER
-            && v.offset < register.offset + u64::from(register.size)
-            && register.offset < v.offset.saturating_add(u64::from(v.size))
-        {
-            value = if !conditional && v == register {
-                copied
-            } else {
-                None
-            };
-        }
-        conditional |= matches!(op.opcode, Opcode::Cbranch | Opcode::Branch);
-        // SetThumbMode and setISAMode update ISA state on a return
-        // without changing the ABI return register.
-        if op.opcode == Opcode::Callother {
-            let set_mode = op.inputs.first().is_some_and(|v| {
-                v.space == CONSTANT
-                    && match arch {
-                        a if a.is_arm() => v.offset == 0x3e,
-                        a if a.is_mips() => v.offset == 0,
-                        _ => false,
-                    }
-            });
-            if !set_mode {
-                value = None;
-            }
-        }
-    }
-    value
 }

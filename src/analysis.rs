@@ -4,6 +4,7 @@ mod cfg;
 mod packed;
 mod riscv_csr;
 mod sleigh;
+pub mod ssa;
 use crate::address::AddressRange;
 use crate::binary::Endian;
 use crate::elf::Class;

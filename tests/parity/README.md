@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **272 facts across
-35 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **314 facts across
+36 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -48,6 +48,7 @@ cannot pass as a shorter set of facts.
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
 | `diamond.elf` | x86-64 conditional jump, unreachable padding, two paths joining at a shared constant return |
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
+| `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
 | `calls.elf` | x86-64 caller with two direct references to one helper, a branch around the second call and a shared constant return. The call graph also checks the helper's body and both sites. |
 | `recursive.elf` | Stripped x86-64 image with four functions, six call sites, a shared callee, self-recursion and mutual recursion |
 | `fixups.o` | 16 relocated bytes covering R_X86_64_64, PC32 and 32 |
@@ -867,7 +868,7 @@ The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
 ## Analysis comparisons
 
 The runner enables Ghidra automatic analysis at the known entry `0x401000`
-for `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf` and `calls.elf`.
+for `arithmetic.elf`, `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf` and `calls.elf`.
 It requires byte-identical output from repeated Ferrodora runs and compares
 facts by key, ignoring line order and rejecting duplicate keys. Function
 body ranges and basic block endpoints are inclusive. Jump and call references,
@@ -882,7 +883,7 @@ Operand offsets are hexadecimal and sizes are bytes. LOAD and STORE space
 identifiers are normalized to zero only after checking that Ghidra selected
 default RAM.
 
-For `flow.elf`, `width.elf` and `diamond.elf`, the runner compares the complete
+For `arithmetic.elf`, `flow.elf`, `width.elf` and `diamond.elf`, the runner compares the complete
 decompiled body inside the outer braces after trimming and collapsing
 whitespace. Function signatures, calling conventions and names are excluded.
 Ghidra also reconstructs a loop in `loop.elf` and a conditional and two calls
@@ -910,6 +911,8 @@ as --64 -o /tmp/ferrodiamond.o diamond.s
 ld --build-id=none -e diamond -o diamond.elf /tmp/ferrodiamond.o
 as --64 -o /tmp/ferroloop.o loop.s
 ld --build-id=none -e countdown -o loop.elf /tmp/ferroloop.o
+as --64 -o /tmp/ferroarithmetic.o arithmetic.s
+ld --build-id=none -e root -o arithmetic.elf /tmp/ferroarithmetic.o
 as --64 -o /tmp/ferrocalls.o calls.s
 ld --build-id=none -e caller -o calls.elf /tmp/ferrocalls.o
 as --64 -o /tmp/ferrorecursive.o recursive.s

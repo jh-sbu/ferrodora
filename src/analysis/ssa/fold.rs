@@ -1,0 +1,153 @@
+use super::{Definition, Ssa, Value, read_constant};
+use crate::analysis::RAM;
+use crate::pcode::Opcode;
+use crate::program::Program;
+use std::collections::VecDeque;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Fact {
+    Pending,
+    Known(u64),
+    Unknown,
+}
+use Fact::*;
+
+impl Fact {
+    fn merge(self, other: Self) -> Self {
+        match (self, other) {
+            (Pending, x) | (x, Pending) => x,
+            (Known(a), Known(b)) if a == b => self,
+            _ => Unknown,
+        }
+    }
+}
+
+// Each value can change at most twice, including loop-carried operands.
+// Accumulate phi inputs incrementally to keep large joins linear.
+pub(super) fn propagate(graph: &mut Ssa, program: &Program<'_>) {
+    let mut facts = vec![Pending; graph.values.len()];
+    let mut work = VecDeque::new();
+    for (id, v) in graph.values.iter().enumerate() {
+        if v.inputs.is_empty() {
+            facts[id] = evaluate(v, graph, &facts, program);
+            work.push_back(id);
+        }
+    }
+    while let Some(id) = work.pop_front() {
+        for &user in &graph.values[id].users {
+            if facts[user] == Unknown {
+                continue;
+            }
+            let value = &graph.values[user];
+            let next = if matches!(value.definition, Definition::Phi { .. }) {
+                facts[id]
+            } else {
+                evaluate(value, graph, &facts, program)
+            };
+            let merged = facts[user].merge(next);
+            if merged != facts[user] {
+                facts[user] = merged;
+                work.push_back(user);
+            }
+        }
+    }
+    for (v, fact) in graph.values.iter_mut().zip(facts) {
+        if let Known(n) = fact {
+            v.constant = Some(n);
+        }
+    }
+}
+
+fn evaluate(v: &Value, graph: &Ssa, facts: &[Fact], program: &Program<'_>) -> Fact {
+    let Some(dst) = v.storage.filter(|v| (1..=8).contains(&v.size)) else {
+        return Unknown;
+    };
+    let mask = u64::MAX >> (64 - dst.size * 8);
+    let known = |n| Known(n & mask);
+    let opcode = match v.definition {
+        Definition::Input if dst.space == RAM => {
+            return read_constant(program, dst.offset, dst.size).map_or(Unknown, Known);
+        }
+        Definition::Literal => return known(dst.offset),
+        Definition::Extract { shift } => {
+            return match facts[v.inputs[0]] {
+                Known(n) => known(n >> shift),
+                other => other,
+            };
+        }
+        Definition::Op { opcode, .. } => opcode,
+        _ => return Unknown,
+    };
+    use Opcode::*;
+    let Some(&first) = v.inputs.first() else {
+        return Unknown;
+    };
+    let Some(src) = graph.values[first]
+        .storage
+        .filter(|s| (1..=8).contains(&s.size))
+    else {
+        return Unknown;
+    };
+    if v.inputs.get(1) == Some(&first) {
+        match opcode {
+            IntXor | IntSub | IntNotequal | IntLess | IntSless => return Known(0),
+            IntEqual | IntLessequal | IntSlessequal => return Known(1),
+            _ => {}
+        }
+    }
+    if v.inputs.iter().any(|&id| facts[id] == Unknown) {
+        return Unknown;
+    }
+    let Known(a) = facts[first] else {
+        return Pending;
+    };
+    let b = match v.inputs.get(1) {
+        Some(&id) => match facts[id] {
+            Known(b) => b,
+            _ => return Pending,
+        },
+        None => 0,
+    };
+    let bits = src.size * 8;
+    let signed = |n: u64| ((n << (64 - bits)) as i64) >> (64 - bits);
+    let shift = b.min(64) as u32;
+    known(match opcode {
+        Copy | Cast | IntZext => a,
+        IntSext => signed(a) as u64,
+        IntAdd => a.wrapping_add(b),
+        IntSub => a.wrapping_sub(b),
+        IntMult => a.wrapping_mul(b),
+        IntDiv if b != 0 => a / b,
+        IntRem if b != 0 => a % b,
+        IntSdiv if signed(b) != 0 => signed(a).wrapping_div(signed(b)) as u64,
+        IntSrem if signed(b) != 0 => signed(a).wrapping_rem(signed(b)) as u64,
+        Int2Comp => a.wrapping_neg(),
+        IntNegate => !a,
+        IntXor | BoolXor => a ^ b,
+        IntAnd | BoolAnd => a & b,
+        IntOr | BoolOr => a | b,
+        BoolNegate => u64::from(a == 0),
+        IntLeft => a.checked_shl(shift).unwrap_or(0),
+        IntRight => a.checked_shr(shift).unwrap_or(0),
+        IntSright => (signed(a) >> shift.min(63)) as u64,
+        IntEqual => u64::from(a == b),
+        IntNotequal => u64::from(a != b),
+        IntLess => u64::from(a < b),
+        IntLessequal => u64::from(a <= b),
+        IntSless => u64::from(signed(a) < signed(b)),
+        IntSlessequal => u64::from(signed(a) <= signed(b)),
+        IntCarry => u64::from(a as u128 + b as u128 >= (1u128 << bits)),
+        IntScarry => u64::from(signed(a).checked_add(signed(b)) != Some(signed(a.wrapping_add(b)))),
+        IntSborrow => {
+            u64::from(signed(a).checked_sub(signed(b)) != Some(signed(a.wrapping_sub(b))))
+        }
+        Popcount => u64::from(a.count_ones()),
+        Lzcount => u64::from(a.leading_zeros() - (64 - bits)),
+        Subpiece => a.checked_shr(shift * 8).unwrap_or(0),
+        Piece if dst.size > src.size => (a << (8 * (dst.size - src.size))) | b,
+        Load if a == u64::from(RAM) => {
+            return read_constant(program, b, dst.size).map_or(Unknown, Known);
+        }
+        _ => return Unknown,
+    })
+}

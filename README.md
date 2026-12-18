@@ -342,13 +342,21 @@ control flow within the caller. Call targets may be unmapped.
 Use [`callgraph`](#discover-functions-and-export-a-call-graph) to follow
 direct calls, or `analyze` with a callee's entry to inspect its instructions.
 
-Analysis tracks constants copied to the ABI return register (RAX, X0, R0,
-a0, v0 or r3), including consecutive copies through temporary storage within
-one instruction. Calls and writes to aliases such as AH invalidate the result.
-Incoming values must agree at a join to retain a constant. A later assignment can
-establish a new constant. The analyzer prints a C return statement only when
-all reachable returns agree on a known value. It does not reconstruct C calls,
-loops or conditionals.
+Use `cargo run -- analyze --ssa tests/parity/fixtures/arithmetic.elf 0x401000`
+to inspect register and temporary definitions, operands, users and folded
+values. Storage uses the numeric space ID, hexadecimal offset and byte size.
+`Function::ssa` exposes the same graph in Rust. Each operation has a value ID,
+including stores and transfers. Phi operands identify the incoming block
+or external entry. A temporary belongs to one instruction.
+
+Integer arithmetic, bit operations, comparisons, extensions and reads of
+initialized, read-only image bytes can produce constants up to 64 bits.
+Calls invalidate register state. Partial writes invalidate wider aliases.
+Predicated writes and unsupported computations remain unknown. There is no
+memory SSA for mutable data. A constant must agree across incoming paths,
+including loop back edges. The analyzer prints a C return statement when
+all reachable returns agree on a known ABI result (RAX, X0, R0, a0, v0 or r3).
+It does not reconstruct C calls, loops or conditionals.
 
 Analysis rejects indirect calls and jumps, complex flow, overlapping
 instructions, conflicting decode contexts at one address and functions
@@ -430,13 +438,13 @@ callback addresses, debug records, HIGHLOW relocations, resource paths and data 
 AMD64 runtime functions, load configuration fields, certificate records and
 recovery of truncated and oversized sections. Additional cases cover CLR
 streams, nested load configuration tables, a partial section table, PE
-rebasing and x86-64 ELF object fixups. Five x86-64 programs compare lifting,
+rebasing and x86-64 ELF object fixups. Six x86-64 programs compare lifting,
 control flow and constant returns, including a branch with a shared return,
-a countdown loop and two direct calls to one helper. Call graph checks cover
+a countdown loop, integer arithmetic and two direct calls to one helper. Call graph checks cover
 that caller and helper along with a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 272 facts matched across 35 cases** against the local Ghidra 12.3 DEV
+**All 314 facts matched across 36 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -496,7 +504,8 @@ all 13 Toy variants (`BE`/`LE` 32/64, `posStack`, `wordSize2`, `harvard`, `harva
 
 Function analysis covers direct conditional and unconditional branches,
 joins and loops. Automatic discovery builds call graphs from direct calls
-reachable from a root. Constant propagation, single-function snapshots and
+reachable from a root. Register SSA supports def-use queries and constant propagation.
+Single-function snapshots and
 terminal navigation are initial implementations. Indirect control flow,
 general decompilation, multi-program projects, desktop UI and plugin
 compatibility remain open. Run
