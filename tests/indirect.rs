@@ -127,3 +127,21 @@ fn computed_arm_blx_uses_the_target_mode() {
     );
     assert_eq!(callee.return_value, Some(42));
 }
+
+#[test]
+fn pruning_an_unstable_jump_releases_an_overlapping_target() {
+    let f = raw(&[
+        0x74, 7, // JE 9
+        0xb8, 16, 0, 0, 0, // MOV EAX,16
+        0xff, 0xe0, // 7: JMP RAX
+        0xb9, 17, 0, 0, 0, // 9: MOV ECX,17
+        0xff, 0xe1, // 14: JMP RCX
+        0xb8, 0xc3, 0, 0, 0, // 16: MOV EAX,195 (RET at 17)
+        0xeb, 0xf0, // JMP 7 invalidates the first jump
+    ]);
+    assert_eq!(f.indirect[&7], Indirect::Unknown);
+    assert!(!f.body.contains(16));
+    assert_eq!(f.indirect[&14].target(), Some(17));
+    assert_eq!(f.blocks[&9].jump, Some(17));
+    assert_eq!(f.instructions[&17].flow, Flow::Return);
+}

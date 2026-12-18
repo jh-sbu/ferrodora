@@ -12,7 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
-    'relative.elf': 'aae78b747268b0d9b902770a7678be55fc1503869028a38e68c875622cf0e6c5',
+    'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
     'switch.elf': '0bb5898c7b276fdd586eae2a9890a7d0a614d5ef2784fe3912bce86af76c830d',
     'indirect.elf': '51cb87974445fc8806f0016470be6abb267489fd94fc6bebc10a062242ab42ea',
     'arithmetic.elf': '6cfdf192a6988796a3d24d8e0a44465be18476bef7dae56eda99f3f178ed267a',

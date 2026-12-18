@@ -96,7 +96,8 @@ pub(super) fn analyze_in_context(
         return_value: None,
     };
     function.extend(program, state, vec![(entry, context)])?;
-    let mut rejected = BTreeSet::new();
+    let mut unstable_sites = BTreeSet::new();
+    let mut failed = BTreeSet::new();
     loop {
         // Bound the cost of rebuilding SSA for long chains of computed jumps.
         state.visits += function.instructions.len();
@@ -121,7 +122,9 @@ pub(super) fn analyze_in_context(
             }
             if matches!(ins.flow, Flow::Call { .. }) {
                 function.indirect.insert(pc, computed);
-            } else if rejected.contains(&pc) {
+            } else if unstable_sites.contains(&pc) {
+                function.indirect.insert(pc, Indirect::Unknown);
+            } else if failed.contains(&pc) {
                 if let Some(Indirect::InvalidJump(address)) = function.indirect.get(&pc)
                     && computed.target() != Some(*address)
                 {
@@ -134,7 +137,7 @@ pub(super) fn analyze_in_context(
                 // A new back edge can disprove a previously constant target.
                 if *previous != computed {
                     function.indirect.insert(pc, Indirect::Unknown);
-                    rejected.insert(pc);
+                    unstable_sites.insert(pc);
                     unstable = true;
                 }
             } else if computed == Indirect::Unknown {
@@ -145,6 +148,11 @@ pub(super) fn analyze_in_context(
         }
         if unstable {
             function.prune();
+            // A failed decode may have overlapped a now-pruned body. Retry
+            // those candidates, keeping disproven edges disabled to converge.
+            for site in std::mem::take(&mut failed) {
+                function.indirect.remove(&site);
+            }
             continue;
         }
         let mut changed = false;
@@ -168,7 +176,7 @@ pub(super) fn analyze_in_context(
                 }
                 Err(e) if state.over_budget() => return Err(e),
                 Err(_) => {
-                    rejected.insert(pc);
+                    failed.insert(pc);
                     function.indirect.insert(
                         pc,
                         computed
@@ -434,20 +442,22 @@ impl Function {
                 write!(out, "{pc:#x}  {text}<BR ALIGN=\"LEFT\"/>")?;
             }
             writeln!(out, ">];")?;
-            if let Some(Indirect::Table(table)) = self.indirect.get(&start) {
-                for (index, target) in table.targets.iter().enumerate() {
-                    writeln!(out, "  b{start:x} -> b{target:x} [label=\"case {index}\"];")?;
-                }
-            } else if let Some((&pc, ins)) = self.instructions.range(start..=block.end).next_back()
+            if let Some((&pc, ins)) = self.instructions.range(start..=block.end).next_back()
                 && ins.flow == Flow::Indirect
                 && block.jump.is_none()
             {
-                let label = match self.indirect[&pc] {
-                    Indirect::InvalidJump(target) => format!("{target:#x} (unresolved)"),
-                    _ => "unknown jump".into(),
-                };
-                writeln!(out, "  u{pc:x} [style=dashed, label=\"{label}\"];")?;
-                writeln!(out, "  b{start:x} -> u{pc:x} [style=dashed];")?;
+                if let Indirect::Table(table) = &self.indirect[&pc] {
+                    for (index, target) in table.targets.iter().enumerate() {
+                        writeln!(out, "  b{start:x} -> b{target:x} [label=\"case {index}\"];")?;
+                    }
+                } else {
+                    let label = match self.indirect[&pc] {
+                        Indirect::InvalidJump(target) => format!("{target:#x} (unresolved)"),
+                        _ => "unknown jump".into(),
+                    };
+                    writeln!(out, "  u{pc:x} [style=dashed, label=\"{label}\"];")?;
+                    writeln!(out, "  b{start:x} -> u{pc:x} [style=dashed];")?;
+                }
             }
             if let Some(target) = block.jump {
                 let label = if block.fallthrough.is_some() {

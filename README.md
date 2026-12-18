@@ -386,8 +386,10 @@ case:401007:3=40101a
 
 The table record gives the hexadecimal base, entry width in bytes and entry
 count. DOT labels each case edge. Recovery recognizes dense absolute pointer
-tables and signed offsets added to a constant base. The SSA index must have
-an unsigned range guard or a low-bit mask. The analyzer reads at most 4,096
+tables and signed offsets added to a constant base. Relative targets wrap
+at the addition's width. The analyzer uses the tightest bound it can prove
+from a low-bit mask and unsigned guards on the SSA index. It stops looking
+for earlier guards at a control-flow join. The analyzer reads at most 4,096
 initialized, read-only entries per table and accepts the dispatch only if
 every destination decodes. Other patterns remain unresolved. Tests cover
 x86-64 ELF and PE32 x86. The same p-code matcher also runs for AArch64

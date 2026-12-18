@@ -162,3 +162,91 @@ fn zero_extended_index_before_guard_and_taken_dispatch_edge() {
     let f = analyze(&Program::from_bytes(&image).unwrap(), ENTRY).unwrap();
     assert_eq!(f.blocks[&(ENTRY + 6)].switch, [ENTRY + 13, ENTRY + 14]);
 }
+
+#[test]
+fn use_the_tightest_bound_across_masks_and_guards() {
+    for (mask, limit, count) in [(7, 3, 4), (1, 3, 2)] {
+        let mut code = vec![
+            0x83, 0xe0, mask, // AND EAX,mask
+            0x83, 0xf8, limit, // CMP EAX,limit
+            0x77, 11, // JA default
+            0xff, 0x24, 0xc5, 24, 0, 0, 0, // JMP [RAX*8+24]
+        ];
+        code.resize(24, 0xc3);
+        for target in 15u64..19 {
+            code.extend(target.to_le_bytes());
+        }
+        assert_eq!(raw(&code).blocks[&8].switch.len(), count);
+    }
+}
+
+#[test]
+fn earlier_guard_survives_unrelated_or_looser_condition() {
+    for compare in [0xf9, 0xf8] {
+        // CMP ECX,7 or CMP EAX,7
+        let mut code = vec![
+            0x89, 0xf8, // MOV EAX,EDI
+            0x83, 0xf8, 3, 0x77, 12, // CMP EAX,3 / JA default
+            0x83, compare, 7, 0x77, 7, // CMP / JA default
+            0xff, 0x24, 0xc5, 24, 0, 0, 0,
+        ];
+        code.resize(24, 0xc3);
+        for target in 20u64..24 {
+            code.extend(target.to_le_bytes());
+        }
+        assert_eq!(raw(&code).blocks[&12].switch, [20, 21, 22, 23]);
+    }
+}
+
+#[test]
+fn relative_offsets_wrap_at_the_width_of_the_addition() {
+    for base in [0x401020u32, 0xfffffff0] {
+        let mut image = include_bytes!("parity/fixtures/config32.pe").to_vec();
+        image[0x200..0x211].copy_from_slice(&[
+            0x83, 0xe0, 1, // AND EAX,1
+            0x8b, 0x04, 0x85, 0x20, 0x10, 0x40, 0, // MOV EAX,[EAX*4+0x401020]
+            0x05, 0, 0, 0, 0, // ADD EAX,base
+            0xff, 0xe0, // JMP EAX
+        ]);
+        image[0x20b..0x20f].copy_from_slice(&base.to_le_bytes());
+        image[0x218..0x21a].fill(0xc3);
+        let entries = [0x401018u32, 0x401019].map(|target| target.wrapping_sub(base).to_le_bytes());
+        image[0x220..0x228].copy_from_slice(&entries.concat());
+        let f = analyze(&Program::from_bytes(&image).unwrap(), ENTRY).unwrap();
+        let Indirect::Table(table) = &f.indirect[&(ENTRY + 15)] else {
+            panic!("missing relative table")
+        };
+        assert_eq!(table.relative_base, Some(u64::from(base)));
+        assert_eq!(table.targets, [ENTRY + 24, ENTRY + 25]);
+    }
+}
+
+#[test]
+fn copied_relative_target_after_a_zero_extended_shift() {
+    let mut code = vec![
+        0x83, 0xe0, 1, // AND EAX,1
+        0xc1, 0xe0, 2, // SHL EAX,2
+        0xba, 32, 0, 0, 0, // MOV EDX,32
+        0x48, 0x89, 0xc1, // MOV RCX,RAX
+        0x48, 0x63, 0x04, 0x0a, // MOVSXD RAX,[RDX+RCX]
+        0x48, 0x01, 0xd0, // ADD RAX,RDX
+        0x48, 0x89, 0xc1, // MOV RCX,RAX
+        0xff, 0xe1, // JMP RCX
+    ];
+    code.resize(32, 0xc3);
+    code.extend((-6i32).to_le_bytes());
+    code.extend((-5i32).to_le_bytes());
+    assert_eq!(raw(&code).blocks[&24].switch, [26, 27]);
+}
+
+#[test]
+fn dot_uses_the_dispatch_instruction_even_in_a_longer_block() {
+    let mut f = raw(&masked());
+    let dispatch = f.blocks.remove(&3).unwrap();
+    f.blocks.insert(0, dispatch);
+    let mut dot = vec![];
+    f.write_dot(&mut dot).unwrap();
+    let dot = String::from_utf8(dot).unwrap();
+    assert!(dot.contains("b0 -> ba [label=\"case 0\"]"));
+    assert!(!dot.contains("unknown jump"));
+}

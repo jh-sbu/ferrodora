@@ -68,6 +68,9 @@ fn evaluate(v: &Value, graph: &Ssa, facts: &[Fact], program: &Program<'_>) -> Fa
         Definition::Input if dst.space == RAM => {
             return read_constant(program, dst.offset, dst.size).map_or(Unknown, Known);
         }
+        // A direct transfer names a RAM address. Its varnode size can
+        // describe a single byte at that address even on a wider machine.
+        Definition::Literal if dst.space == RAM => return Known(dst.offset),
         Definition::Literal => return known(dst.offset),
         Definition::Extract { shift } => {
             return match facts[v.inputs[0]] {

@@ -25,10 +25,22 @@ impl Ssa {
         }
     }
 
-    // Both COPY and zero extension preserve the unsigned integer value.
+    fn skip_copies(&self, mut id: ValueId) -> ValueId {
+        while let Some(&[input]) = self.args(id, Copy) {
+            id = input;
+        }
+        id
+    }
+
+    // Look through operations that preserve the unsigned integer value.
     fn unsigned(&self, mut id: ValueId) -> ValueId {
         loop {
             if let Some(&[input]) = self.args(id, Copy).or_else(|| self.args(id, IntZext)) {
+                id = input;
+                continue;
+            }
+            // x86 SIB addressing can multiply an already scaled index by one.
+            if let Some((input, 1)) = self.with_constant(id, IntMult) {
                 id = input;
                 continue;
             }
@@ -104,36 +116,39 @@ impl Ssa {
 }
 
 impl Function {
+    fn guard_bound(&self, pred: u64, successor: u64, index: ValueId) -> Option<u64> {
+        let block = &self.blocks[&pred];
+        let taken = block.jump?;
+        if taken == block.fallthrough? {
+            return None;
+        }
+        let (&site, ins) = self.instructions.range(pred..=block.end).next_back()?;
+        let op = ins.ops.iter().position(|op| op.opcode == Cbranch)?;
+        let branch = self.ssa.operations[&(site, op)];
+        let condition = *self.ssa.values[branch].inputs.get(1)?;
+        self.ssa.bound(condition, taken == successor, index)
+    }
+
     fn table_count(&self, pc: u64, index: ValueId) -> Option<u64> {
         let ssa = &self.ssa;
         let index = ssa.unsigned(index);
-        if let Some((_, mask)) = ssa.with_constant(index, IntAnd)
-            && let Some(count) = mask.checked_add(1)
-            && count.is_power_of_two()
-        {
-            return Some(count);
-        }
+        let mut count = ssa
+            .with_constant(index, IntAnd)
+            .and_then(|(_, mask)| mask.checked_add(1))
+            .filter(|n| n.is_power_of_two());
         let mut start = *self.blocks.range(..=pc).next_back()?.0;
-        // Walk through straight-line blocks, including a split at the switch.
-        // A second incoming edge could bypass the bound.
+        // Every guard on this chain dominates the dispatch. Keep any
+        // tighter bound, stopping at a join where a guard could be bypassed.
         while start != self.entry {
-            let &[pred] = ssa.predecessors.get(&start)?.as_slice() else {
-                return None;
+            let &[pred] = ssa.predecessors[&start].as_slice() else {
+                break;
             };
-            let block = &self.blocks[&pred];
-            if let (Some(taken), Some(next)) = (block.jump, block.fallthrough) {
-                if taken == next {
-                    return None;
-                }
-                let (&site, ins) = self.instructions.range(pred..=block.end).next_back()?;
-                let op = ins.ops.iter().position(|op| op.opcode == Cbranch)?;
-                let branch = ssa.operations[&(site, op)];
-                let condition = *ssa.values[branch].inputs.get(1)?;
-                return ssa.bound(condition, taken == start, index);
+            if let Some(bound) = self.guard_bound(pred, start, index) {
+                count = Some(count.map_or(bound, |n| n.min(bound)));
             }
             start = pred;
         }
-        None
+        count
     }
 
     pub(super) fn jump_table(
@@ -149,14 +164,25 @@ impl Function {
         if !(arch.is_x86() || arch.is_aarch64() || arch.is_riscv()) {
             return None;
         }
+        let target = ssa.unsigned(target);
+        let width = ssa.values[target].storage?.size;
+        if !(1..=8).contains(&width) {
+            return None;
+        }
         let (load, relative_base) = if let Some((offset, base)) = ssa.with_constant(target, IntAdd)
         {
-            let &[load] = ssa.args(offset, IntSext)? else {
-                return None;
+            // An entry as wide as the addition needs no sign extension.
+            // Preserve the distinction between signed and zero-extended
+            // narrow offsets when following copies.
+            let offset = ssa.skip_copies(offset);
+            let load = match ssa.args(offset, IntSext) {
+                Some(&[input]) => ssa.skip_copies(input),
+                None if ssa.values[offset].storage?.size == width => offset,
+                _ => return None,
             };
             (load, Some(base))
         } else {
-            (ssa.unsigned(target), None)
+            (target, None)
         };
         let &[space, pointer] = ssa.args(load, Load)? else {
             return None;
@@ -168,7 +194,8 @@ impl Function {
         if !matches!(size, 1 | 2 | 4 | 8) {
             return None;
         }
-        let (scaled, address) = ssa.with_constant(pointer, IntAdd)?;
+        let (scaled, address) = ssa.with_constant(ssa.unsigned(pointer), IntAdd)?;
+        let scaled = ssa.unsigned(scaled);
         let index = if let Some((index, stride)) = ssa.with_constant(scaled, IntMult) {
             if stride != u64::from(size) {
                 return None;
@@ -202,6 +229,9 @@ impl Function {
         {
             return None;
         }
+        // INT_ADD wraps at its output width, including PE32 offsets whose
+        // sum crosses the address-space boundary.
+        let mask = u64::MAX >> (64 - 8 * width);
         let mut targets = Vec::with_capacity(count as usize);
         for i in 0..count {
             let bits = read_constant(program, address + i * u64::from(size), size)?;
@@ -209,7 +239,7 @@ impl Function {
                 Some(base) => {
                     let shift = 64 - 8 * size;
                     let offset = ((bits << shift) as i64) >> shift;
-                    base.checked_add_signed(offset)?
+                    base.wrapping_add_signed(offset) & mask
                 }
                 None => bits,
             };

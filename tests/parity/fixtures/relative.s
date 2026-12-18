@@ -2,9 +2,9 @@
 .type root,@function
 .text
 root:
-    cmp $4, %edi
-    jae .Ldefault
     mov %edi, %eax
+    cmp $4, %eax
+    jae .Ldefault
     lea .Ltable(%rip), %rdx
     movslq (%rdx,%rax,4), %rax
     add %rdx, %rax

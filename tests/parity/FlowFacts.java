@@ -2,6 +2,7 @@
 // @category Ferrodora
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
+import ghidra.program.model.address.Address;
 import ghidra.program.model.block.BasicBlockModel;
 import ghidra.program.model.pcode.PcodeOp;
 import java.io.PrintWriter;
@@ -10,6 +11,28 @@ public class FlowFacts extends GhidraScript {
     private String operand(ghidra.program.model.pcode.Varnode v) {
         if (v == null) return "-";
         return String.format("%s:%x:%d", v.getAddress().getAddressSpace().getName(), v.getOffset(), v.getSize());
+    }
+
+    // Follow the dispatch's unique predecessor chain. The guard's other
+    // successor must be the default reported by the decompiler.
+    private boolean hasDefaultEdge(BasicBlockModel model, Address site, Address target) throws Exception {
+        var block = model.getFirstCodeBlockContaining(site, monitor);
+        var seen = new java.util.HashSet<Address>();
+        while (block != null && seen.add(block.getMinAddress())) {
+            var sources = block.getSources(monitor);
+            if (!sources.hasNext()) break;
+            var incoming = sources.next();
+            if (sources.hasNext() || incoming.getFlowType().isCall()) break;
+            block = incoming.getSourceBlock();
+            if (block == null || !block.getFlowType().isConditional()) continue;
+            var edges = block.getDestinations(monitor);
+            while (edges.hasNext()) {
+                var edge = edges.next();
+                if (!edge.getFlowType().isCall() && edge.getDestinationAddress().equals(target)
+                    && !target.equals(incoming.getDestinationAddress())) return true;
+            }
+        }
+        return false;
     }
 
     public void run() throws Exception {
@@ -42,7 +65,8 @@ public class FlowFacts extends GhidraScript {
                         out.printf("call:%x=%x%n", pc, ref.getToAddress().getOffset());
                 }
             }
-            var blocks = new BasicBlockModel(currentProgram).getCodeBlocksContaining(body, monitor);
+            var model = new BasicBlockModel(currentProgram);
+            var blocks = model.getCodeBlocksContaining(body, monitor);
             while (blocks.hasNext()) {
                 var block = blocks.next();
                 long start = block.getMinAddress().getOffset();
@@ -83,9 +107,9 @@ public class FlowFacts extends GhidraScript {
                         long site = table.getSwitchAddress().getOffset();
                         var cases = table.getCases();
                         var labels = table.getLabelValues();
-                        // The trailing, unlabeled default is the guard's taken edge.
+                        // The trailing case is the unlabeled default.
                         if (cases.length != labels.length + 1 ||
-                            !cases[labels.length].equals(getInstructionAt(toAddr(0x401003)).getFlows()[0]))
+                            !hasDefaultEdge(model, table.getSwitchAddress(), cases[labels.length]))
                             throw new Exception("Expected the switch default at the guard destination");
                         for (int i = 0; i < labels.length; i++)
                             out.printf("case:%x:%d=%x%n", site, labels[i], cases[i].getOffset());

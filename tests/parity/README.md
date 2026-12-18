@@ -897,7 +897,9 @@ control-flow graph, references and p-code checks still apply.
 
 For `switch.elf` and `relative.elf`, `FlowFacts.java` records the decompiler's
 jump table base, entry width, count, case labels and destinations. The
-unlabeled default must agree with the guard's taken edge. The basic block
+unlabeled default must agree with the guard's other edge. The exporter
+walks backward from the dispatch through blocks with one predecessor.
+The fixtures place the guard at different addresses. The basic block
 model independently supplies the sorted set of distinct switch successors.
 Both switches have four slots and three destinations. The comparison
 includes all local CFG and p-code facts and excludes the reconstructed C

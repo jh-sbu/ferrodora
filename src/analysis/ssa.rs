@@ -270,12 +270,14 @@ impl Builder {
         let mut conditional = false;
         for (index, op) in ins.ops.iter().enumerate() {
             let mut inputs = Vec::with_capacity(op.inputs.len());
-            for &v in &op.inputs {
+            for (slot, &v) in op.inputs.iter().enumerate() {
                 let id = match v.space {
                     REGISTER => self.register(start, v),
                     UNIQUE if let Some(id) = last_write(&temps, v) => self.view(v, id),
                     CONSTANT => self.graph.add(Some(v), Definition::Literal, vec![]),
-                    RAM if matches!(op.opcode, Opcode::Call | Opcode::Branch | Opcode::Cbranch) => {
+                    RAM if slot == 0
+                        && matches!(op.opcode, Opcode::Call | Opcode::Branch | Opcode::Cbranch) =>
+                    {
                         self.graph.add(Some(v), Definition::Literal, vec![])
                     }
                     _ => self.graph.add(Some(v), Definition::Input, vec![]),
@@ -394,9 +396,44 @@ pub(super) fn read_constant(program: &Program<'_>, address: u64, size: u32) -> O
     {
         return None;
     }
-    let mut bytes = program.memory.read(address, size as usize).ok()?;
-    if big_endian(program) {
-        bytes.reverse();
+    let bytes = program.memory.read(address, size as usize).ok()?;
+    let append = |n, &b| (n << 8) | u64::from(b);
+    Some(if big_endian(program) {
+        bytes.iter().fold(0, append)
+    } else {
+        bytes.iter().rev().fold(0, append)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analysis::{
+        LiftContext,
+        cfg::{AnalysisState, analyze_in_context},
+    };
+
+    #[test]
+    fn branch_address_is_independent_of_operand_size() {
+        let program = Program::from_raw(&[0x20, 1, 0xc9, 0xc9], 0x1000).unwrap(); // Z80 JR NZ,+1 / RET / RET
+        let f = analyze_in_context(
+            &program,
+            0x1000,
+            LiftContext::new(Architecture::Z80),
+            &mut AnalysisState::default(),
+        )
+        .unwrap();
+        let branch = f.ssa.operations[&(0x1000, 3)];
+        let target = &f.ssa.values[f.ssa.values[branch].inputs[0]];
+        assert_eq!(target.storage.unwrap().size, 1);
+        assert_eq!(target.constant, Some(0x1003));
     }
-    Some(bytes.iter().rev().fold(0, |n, &b| (n << 8) | u64::from(b)))
+
+    #[test]
+    fn reads_big_endian_image_constants() {
+        let program =
+            Program::from_bytes(include_bytes!("../../tests/parity/fixtures/mips-delay.o"))
+                .unwrap();
+        assert_eq!(read_constant(&program, 0x10000, 4), Some(0x2402002a));
+    }
 }
