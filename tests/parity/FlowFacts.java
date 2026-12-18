@@ -36,7 +36,7 @@ public class FlowFacts extends GhidraScript {
                     out.println();
                 }
                 for (var ref : ins.getReferencesFrom()) {
-                    if (ref.getReferenceType().isJump())
+                    if (ref.getReferenceType().isJump() && !ins.getFlowType().isComputed())
                         out.printf("jump:%x=%x%n", pc, ref.getToAddress().getOffset());
                     else if (ref.getReferenceType().isCall())
                         out.printf("call:%x=%x%n", pc, ref.getToAddress().getOffset());
@@ -48,22 +48,51 @@ public class FlowFacts extends GhidraScript {
                 long start = block.getMinAddress().getOffset();
                 out.printf("block:%x=%x%n", start, block.getMaxAddress().getOffset());
                 var edges = block.getDestinations(monitor);
+                var targets = new java.util.TreeSet<Long>();
                 while (edges.hasNext()) {
                     var edge = edges.next();
                     // Calls are keyed by instruction above, outside the local CFG.
                     if (edge.getFlowType().isCall()) continue;
+                    if (block.getFlowType().isComputed()) {
+                        targets.add(edge.getDestinationAddress().getOffset());
+                        continue;
+                    }
                     String suffix = "";
                     if (block.getFlowType().isConditional())
                         suffix = edge.getFlowType().isFallthrough() ? ":fallthrough" : ":taken";
                     out.printf("edge:%x%s=%x%n", start, suffix, edge.getDestinationAddress().getOffset());
                 }
+                if (!targets.isEmpty()) {
+                    var list = new java.util.StringJoiner(",");
+                    for (long target : targets) list.add(Long.toHexString(target));
+                    out.printf("edge:%x:switch=%s%n", start, list);
+                }
             }
             var decompiler = new DecompInterface();
             try {
+                decompiler.toggleJumpLoads(true);
                 decompiler.openProgram(currentProgram);
-                String code = decompiler.decompileFunction(function, 30, monitor).getDecompiledFunction().getC();
-                String statement = code.substring(code.indexOf('{') + 1, code.lastIndexOf('}')).trim();
-                out.println("statement=" + statement.replaceAll("\\s+", " "));
+                var result = decompiler.decompileFunction(function, 30, monitor);
+                var tables = result.getHighFunction().getJumpTables();
+                if (tables == null || tables.length == 0) {
+                    String code = result.getDecompiledFunction().getC();
+                    String statement = code.substring(code.indexOf('{') + 1, code.lastIndexOf('}')).trim();
+                    out.println("statement=" + statement.replaceAll("\\s+", " "));
+                } else {
+                    for (var table : tables) {
+                        long site = table.getSwitchAddress().getOffset();
+                        var cases = table.getCases();
+                        var labels = table.getLabelValues();
+                        // The trailing, unlabeled default is the guard's taken edge.
+                        if (cases.length != labels.length + 1 ||
+                            !cases[labels.length].equals(getInstructionAt(toAddr(0x401003)).getFlows()[0]))
+                            throw new Exception("Expected the switch default at the guard destination");
+                        for (int i = 0; i < labels.length; i++)
+                            out.printf("case:%x:%d=%x%n", site, labels[i], cases[i].getOffset());
+                        for (var load : table.getLoadTables())
+                            out.printf("table:%x=%x:%d:%d%n",site, load.getAddress().getOffset(), load.getSize(), load.getNum());
+                    }
+                }
             } finally {
                 decompiler.dispose();
             }

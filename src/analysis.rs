@@ -6,6 +6,7 @@ mod packed;
 mod riscv_csr;
 mod sleigh;
 pub mod ssa;
+mod table;
 use crate::address::AddressRange;
 use crate::binary::Endian;
 use crate::elf::Class;
@@ -16,6 +17,7 @@ pub use cfg::{BasicBlock, Function, analyze};
 pub use indirect::Indirect;
 use std::error::Error;
 use std::io::{self, Write};
+pub use table::JumpTable;
 
 // LOAD and STORE use these local space IDs as their first constant operand.
 pub const RAM: u32 = 0;

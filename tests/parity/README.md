@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **318 facts across
-37 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **463 facts across
+39 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -50,6 +50,8 @@ cannot pass as a shorter set of facts.
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
 | `calls.elf` | x86-64 caller with two direct references to one helper, a branch around the second call and a shared constant return. The call graph also checks the helper's body and both sites. |
+| `switch.elf` | x86-64 guarded switch with four absolute pointers, three distinct targets and a default |
+| `relative.elf` | x86-64 guarded switch with four negative 32-bit offsets relative to the table base |
 | `indirect.elf` | x86-64 RIP-relative LEA followed by a register call to a helper |
 | `recursive.elf` | Stripped x86-64 image with four functions, six call sites, a shared callee, self-recursion and mutual recursion |
 | `fixups.o` | 16 relocated bytes covering R_X86_64_64, PC32 and 32 |
@@ -869,7 +871,8 @@ The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
 ## Analysis comparisons
 
 The runner enables Ghidra automatic analysis at the known entry `0x401000`
-for `arithmetic.elf`, `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf` and `calls.elf`.
+for `arithmetic.elf`, `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf`,
+`calls.elf`, `switch.elf` and `relative.elf`.
 It requires byte-identical output from repeated Ferrodora runs and compares
 facts by key, ignoring line order and rejecting duplicate keys. Function
 body ranges and basic block endpoints are inclusive. Jump and call references,
@@ -884,16 +887,24 @@ Operand offsets are hexadecimal and sizes are bytes. LOAD and STORE space
 identifiers are normalized to zero only after checking that Ghidra selected
 default RAM.
 
-For `arithmetic.elf`, `flow.elf`, `width.elf` and `diamond.elf`, the runner compares the complete
-decompiled body inside the outer braces after trimming and collapsing
+For `arithmetic.elf`, `flow.elf`, `width.elf` and `diamond.elf`, the runner
+compares the complete decompiled body inside the outer braces after trimming and collapsing
 whitespace. Function signatures, calling conventions and names are excluded.
 Ghidra also reconstructs a loop in `loop.elf` and a conditional and two calls
 in `calls.elf`. For these fixtures, the C comparison requires one terminal
 hexadecimal constant return and compares that statement only. The full local
 control-flow graph, references and p-code checks still apply.
 
-The `calls-graph`, `recursive` and `indirect` cases run `callgraph` twice using the ELF
-entry point. After automatic analysis, `CallGraphFacts.java` enumerates
+For `switch.elf` and `relative.elf`, `FlowFacts.java` records the decompiler's
+jump table base, entry width, count, case labels and destinations. The
+unlabeled default must agree with the guard's taken edge. The basic block
+model independently supplies the sorted set of distinct switch successors.
+Both switches have four slots and three destinations. The comparison
+includes all local CFG and p-code facts and excludes the reconstructed C
+switch body.
+
+The `calls-graph`, `recursive` and `indirect` cases run `callgraph` twice
+using the ELF entry point. After automatic analysis, `CallGraphFacts.java` enumerates
 Ghidra's function table and the call references in each body. These fixtures
 contain only functions reachable from `0x401000`. The root, complete set of
 function entries, inclusive body ranges and every caller, site and target
@@ -922,6 +933,10 @@ as --64 -o /tmp/ferroarithmetic.o arithmetic.s
 ld --build-id=none -e root -o arithmetic.elf /tmp/ferroarithmetic.o
 as --64 -o /tmp/ferrocalls.o calls.s
 ld --build-id=none -e caller -o calls.elf /tmp/ferrocalls.o
+as --64 -o /tmp/ferroswitch.o switch.s
+ld --build-id=none -e root -o switch.elf /tmp/ferroswitch.o
+as --64 -o /tmp/ferrorelative.o relative.s
+ld --build-id=none -e root -o relative.elf /tmp/ferrorelative.o
 as --64 -o /tmp/ferroindirect.o indirect.s
 ld --build-id=none -e root -o indirect.elf /tmp/ferroindirect.o
 as --64 -o /tmp/ferrorecursive.o recursive.s

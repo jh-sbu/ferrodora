@@ -1,5 +1,5 @@
 //! Self-contained single-function snapshots and a line-oriented navigation interface.
-use crate::analysis::{Flow, Function, Instruction, analyze};
+use crate::analysis::{Flow, Function, Indirect, Instruction, analyze};
 use crate::program::Program;
 use std::error::Error;
 use std::io::{BufRead, Write};
@@ -108,9 +108,12 @@ impl Project {
                     Flow::Conditional { fallthrough, .. } | Flow::Call { fallthrough, .. } => {
                         self.go(fallthrough)
                     }
-                    Flow::Indirect => match self.function.indirect[&self.cursor].target() {
-                        Some(target) => self.go(target),
-                        None => Err("unresolved jump".into()),
+                    Flow::Indirect => match &self.function.indirect[&self.cursor] {
+                        Indirect::Target { address, .. } => self.go(*address),
+                        Indirect::Table(_) => {
+                            Err("select a switch destination with case INDEX".into())
+                        }
+                        _ => Err("unresolved jump".into()),
                     },
                     _ => Err("end of function".into()),
                 },
@@ -118,6 +121,19 @@ impl Project {
                     Flow::Conditional { target, .. } => self.go(target),
                     _ => Err("current instruction is not a conditional branch".into()),
                 },
+                _ if command.starts_with("case ") => {
+                    match self.function.indirect.get(&self.cursor) {
+                        Some(Indirect::Table(table)) => command[5..]
+                            .trim()
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|index| table.targets.get(index))
+                            .copied()
+                            .ok_or_else(|| "invalid switch index".into())
+                            .and_then(|address| self.go(address)),
+                        _ => Err("current instruction has no jump table".into()),
+                    }
+                }
                 _ if command.starts_with("go ") => {
                     let n = command[3..].trim();
                     let parsed = match n.strip_prefix("0x") {

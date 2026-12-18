@@ -312,6 +312,8 @@ operation and function analysis stops.
 cargo run -- analyze tests/parity/fixtures/flow.elf 0x401000
 cargo run -- analyze tests/parity/fixtures/diamond.elf 0x401000
 cargo run -- analyze tests/parity/fixtures/calls.elf 0x401000
+cargo run -- analyze tests/parity/fixtures/switch.elf 0x401000
+cargo run -- analyze --dot tests/parity/fixtures/relative.elf 0x401000 > switch.dot
 cargo run -- analyze --dot tests/parity/fixtures/loop.elf 0x401000 > loop.dot
 cargo run -- project tests/parity/fixtures/diamond.elf 0x401000 diamond.frd
 printf 'next\ntaken\nshow\n' | cargo run -- open diamond.frd at-target.frd
@@ -330,7 +332,7 @@ With Graphviz installed, `dot -Tsvg loop.dot -o loop.svg` renders the example.
 The default output uses `edge:START:taken=TARGET` and
 `edge:START:fallthrough=NEXT` for conditional blocks. Single edges keep the
 `edge:START=DESTINATION` form. In Rust, `Function::blocks` maps each start
-address to a `BasicBlock` with `end`, `jump` and `fallthrough` fields.
+address to a `BasicBlock` with `end`, `jump`, `fallthrough` and `switch` fields.
 `BasicBlock::successors()` yields distinct destinations in jump-first order.
 
 Each known call produces a `call:SITE=TARGET` reference. In Rust,
@@ -368,18 +370,41 @@ and withdraws the edge if incoming values disagree. An unknown call prints
 `unresolved-jump:SITE=TARGET`. Either unresolved jump suppresses the
 function's constant return. `next` follows a resolved jump.
 
-Analysis rejects complex flow, overlapping
-instructions, conflicting decode contexts at one address and functions
-exceeding 65,536 decode attempts or 1,048,576 instruction visits across
-analysis passes. Use `lift` to inspect individual
-instructions independently of these limits.
+For a switch, `Indirect::Table` retains one target per zero-based table slot.
+The dispatch instruction starts a block. `BasicBlock::switch` lists distinct
+destinations in ascending order, and the default path stays on the range
+guard. In `switch.elf`, slots 0 and 2 share a destination.
+
+```text
+edge:401007:switch=40100e,401014,40101a
+table:401007=402000:8:4
+case:401007:0=40100e
+case:401007:1=401014
+case:401007:2=40100e
+case:401007:3=40101a
+```
+
+The table record gives the hexadecimal base, entry width in bytes and entry
+count. DOT labels each case edge. Recovery recognizes dense absolute pointer
+tables and signed offsets added to a constant base. The SSA index must have
+an unsigned range guard or a low-bit mask. The analyzer reads at most 4,096
+initialized, read-only entries per table and accepts the dispatch only if
+every destination decodes. Other patterns remain unresolved. Tests cover
+x86-64 ELF and PE32 x86. The same p-code matcher also runs for AArch64
+and RISC-V.
+
+Analysis rejects complex flow, overlapping instructions and conflicting
+decode contexts at one address. It limits each run to 65,536 decode attempts
+and 1,048,576 visits to instructions and table entries across analysis passes.
+Use `lift` to inspect individual instructions independently of these limits.
 
 `project` saves a self-contained image and entry. `open` recomputes the analysis
 and restores the cursor. Use `show` for the current instruction, `list` for the
 function and `next` to follow the sequential instruction or an unconditional
 jump. At a call, `next` steps over the call to its return site.
 At a conditional branch, `next` follows fallthrough and `taken` follows
-the jump. Use `go ADDRESS` for a reachable instruction, `home` to return to
+the jump. At a switch, `case INDEX` follows a decimal table slot.
+Use `go ADDRESS` for a reachable instruction, `home` to return to
 the entry and `quit` to exit. Piped scripts stop on errors.
 Rust callers can extend the commands through `Project::navigate`.
 Supply a new output path to `open` to save the cursor. Both commands refuse
@@ -400,8 +425,8 @@ executables, ELF shared objects and PE images with a nonzero entry point.
 Supply a physical instruction address to choose another root or to analyze
 a relocatable ELF object or thin Mach-O image.
 
-Discovery follows direct and resolved indirect calls breadth first, carrying the target decode
-context across calls such as ARM BLX to Thumb. It analyzes each entry once
+Discovery follows direct and resolved indirect calls breadth first, carrying
+the target decode context across calls such as ARM BLX to Thumb. It analyzes each entry once
 and retains each call site, including repeated and recursive calls. Jumps
 stay within the current function. Discovery does not scan for unreferenced
 functions. Calls with an unknown address appear as `call:CALLER:SITE=?`
@@ -453,11 +478,13 @@ recovery of truncated and oversized sections. Additional cases cover CLR
 streams, nested load configuration tables, a partial section table, PE
 rebasing and x86-64 ELF object fixups. Six x86-64 programs compare lifting,
 control flow and constant returns, including a branch with a shared return,
-a countdown loop, integer arithmetic and two direct calls to one helper. Call graph checks cover
-that caller and helper, an indirect call through a register and a stripped x86-64 program containing
+a countdown loop, integer arithmetic and two direct calls to one helper.
+Two more programs compare absolute and relative jump tables, including
+duplicate destinations. Call graph checks cover that caller and helper,
+an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 318 facts matched across 37 cases** against the local Ghidra 12.3 DEV
+**All 463 facts matched across 39 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -515,12 +542,11 @@ all 4 Z80 variants (`z80`, `z8401x`, `z180`, `z182`),
 all 4 TriCore variants (`default`, `tc172x`, `tc176x`, `tc29x`), and
 all 13 Toy variants (`BE`/`LE` 32/64, `posStack`, `wordSize2`, `harvard`, `harvard_rev`, `builder`, `builder.align2`), completing all 39 processor modules (202 languages) in the Ghidra 12.3 DEV mirror.
 
-Function analysis covers direct conditional and unconditional branches,
-joins and loops. Automatic discovery builds call graphs from direct and
-resolved indirect calls reachable from a root. Register SSA supports def-use queries and constant propagation.
-Single-function snapshots and
-terminal navigation are initial implementations. Jump tables,
-general decompilation, multi-program projects, desktop UI and plugin
-compatibility remain open. Run
+Function analysis covers branches, joins, loops, computed transfers and
+bounded jump tables. Automatic discovery follows direct and resolved
+indirect calls from a root. Register SSA supports def-use queries and
+constant propagation. Single-function snapshots and terminal navigation
+are initial implementations. General decompilation, multi-program projects,
+desktop UI and plugin compatibility remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
 comparisons and outstanding modules and language IDs.

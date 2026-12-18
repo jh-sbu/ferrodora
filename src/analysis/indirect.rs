@@ -1,11 +1,12 @@
 //! Resolve computed transfers from the SSA operands of CALLIND and BRANCHIND.
 //! Raw instruction flow stays intact for callers inspecting the lift.
-use super::{Flow, Function, Instruction, LiftContext, ssa};
+use super::{Flow, Function, Instruction, JumpTable, LiftContext, ssa};
 use crate::pcode::Opcode;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Indirect {
     Unknown,
+    Table(JumpTable),
     /// The destination is known but cannot be decoded as part of this function.
     InvalidJump(u64),
     Target {
@@ -24,7 +25,13 @@ impl Indirect {
 }
 
 impl Function {
-    pub(super) fn resolve(&self, pc: u64, ins: &Instruction) -> Option<Indirect> {
+    pub(super) fn resolve(
+        &self,
+        program: &crate::program::Program<'_>,
+        pc: u64,
+        ins: &Instruction,
+        visits: &mut usize,
+    ) -> Option<Indirect> {
         let arch = ins.context.architecture();
         let mut context = ins.fallthrough_context;
         for (index, op) in ins.ops.iter().enumerate() {
@@ -42,6 +49,12 @@ impl Function {
                 });
             }
             if matches!(op.opcode, Opcode::Branchind | Opcode::Callind) {
+                if op.opcode == Opcode::Branchind && operand(0).is_none() {
+                    let id = self.ssa.operations[&(pc, index)];
+                    return self
+                        .jump_table(program, pc, self.ssa.values[id].inputs[0], visits)
+                        .map(Indirect::Table);
+                }
                 let address = arch.truncate_address(operand(0)?);
                 return Some(Indirect::Target { address, context });
             }

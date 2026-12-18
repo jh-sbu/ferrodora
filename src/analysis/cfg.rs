@@ -11,7 +11,7 @@ use std::io::{self, Write};
 
 /// A conditional block has both edges, even if their destinations coincide.
 /// A return has neither.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BasicBlock {
     /// Inclusive end, including any delay slot.
     pub end: u64,
@@ -19,6 +19,8 @@ pub struct BasicBlock {
     pub jump: Option<u64>,
     /// Sequential destination, after any delay slot.
     pub fallthrough: Option<u64>,
+    /// Sorted, distinct dispatch destinations for a jump table.
+    pub switch: Vec<u64>,
 }
 
 impl BasicBlock {
@@ -27,6 +29,7 @@ impl BasicBlock {
         self.jump
             .into_iter()
             .chain(self.fallthrough.filter(|&next| Some(next) != self.jump))
+            .chain(self.switch.iter().copied())
     }
 }
 
@@ -52,6 +55,8 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
     analyze_in_context(program, entry, context, &mut AnalysisState::default())
 }
 
+pub(super) const MAX_VISITS: usize = 1_048_576;
+
 /// Shared by all functions in a discovery run. Charge failed decodes too,
 /// since many call targets could otherwise each exhaust a fresh budget.
 #[derive(Default)]
@@ -64,7 +69,7 @@ pub(super) struct AnalysisState {
 
 impl AnalysisState {
     pub fn over_budget(&self) -> bool {
-        self.attempts > 65_536 || self.visits > 1_048_576
+        self.attempts > 65_536 || self.visits > MAX_VISITS
     }
 
     /// Reserve the body only after every path has decoded successfully.
@@ -99,6 +104,8 @@ pub(super) fn analyze_in_context(
             return Err("analysis budget exceeded".into());
         }
         function.partition();
+        // Release the previous graph before allocating the next one.
+        function.ssa = Ssa::default();
         function.ssa = Ssa::build(&function, program);
         let mut candidates = Vec::new();
         let mut unstable = false;
@@ -106,7 +113,12 @@ pub(super) fn analyze_in_context(
             if !matches!(ins.flow, Flow::Call { target: None, .. } | Flow::Indirect) {
                 continue;
             }
-            let computed = function.resolve(pc, ins).unwrap_or(Indirect::Unknown);
+            let computed = function
+                .resolve(program, pc, ins, &mut state.visits)
+                .unwrap_or(Indirect::Unknown);
+            if state.over_budget() {
+                return Err("analysis budget exceeded".into());
+            }
             if matches!(ins.flow, Flow::Call { .. }) {
                 function.indirect.insert(pc, computed);
             } else if rejected.contains(&pc) {
@@ -137,10 +149,19 @@ pub(super) fn analyze_in_context(
         }
         let mut changed = false;
         for (pc, computed) in candidates {
-            let Indirect::Target { address, context } = computed else {
-                unreachable!()
+            let targets = match &computed {
+                Indirect::Target { address, context } => vec![(*address, *context)],
+                Indirect::Table(table) => {
+                    let context = function.instructions[&pc].fallthrough_context;
+                    table
+                        .targets
+                        .iter()
+                        .map(|&target| (target, context))
+                        .collect()
+                }
+                _ => unreachable!(),
             };
-            match function.extend(program, state, vec![(address, context)]) {
+            match function.extend(program, state, targets) {
                 Ok(()) => {
                     function.indirect.insert(pc, computed);
                     changed = true;
@@ -148,7 +169,12 @@ pub(super) fn analyze_in_context(
                 Err(e) if state.over_budget() => return Err(e),
                 Err(_) => {
                     rejected.insert(pc);
-                    function.indirect.insert(pc, Indirect::InvalidJump(address));
+                    function.indirect.insert(
+                        pc,
+                        computed
+                            .target()
+                            .map_or(Indirect::Unknown, Indirect::InvalidJump),
+                    );
                 }
             }
         }
@@ -156,11 +182,10 @@ pub(super) fn analyze_in_context(
             break;
         }
     }
-    if !function
-        .indirect
-        .iter()
-        .any(|(pc, t)| function.instructions[pc].flow == Flow::Indirect && t.target().is_none())
-    {
+    if !function.indirect.iter().any(|(pc, t)| {
+        function.instructions[pc].flow == Flow::Indirect
+            && matches!(t, Indirect::Unknown | Indirect::InvalidJump(_))
+    }) {
         function.return_value = function.ssa.constant_return();
     }
     Ok(function)
@@ -244,6 +269,9 @@ impl Function {
             pending.extend(flow.jump_target());
             if flow == Flow::Indirect {
                 pending.extend(self.indirect.get(&pc).and_then(Indirect::target));
+                if let Some(Indirect::Table(table)) = self.indirect.get(&pc) {
+                    pending.extend(&table.targets);
+                }
             }
         }
         self.instructions.retain(|pc, _| reachable.contains(pc));
@@ -264,6 +292,10 @@ impl Function {
         let mut leaders = BTreeSet::from([entry]);
         for (pc, ins) in instructions {
             leaders.extend(jump(pc, ins.flow));
+            if let Some(Indirect::Table(table)) = self.indirect.get(pc) {
+                leaders.insert(*pc);
+                leaders.extend(&table.targets);
+            }
             if let Some(next) = ins.flow.fallthrough()
                 && (matches!(ins.flow, Flow::Conditional { .. }) || next <= *pc)
             {
@@ -290,6 +322,15 @@ impl Function {
                 BasicBlock {
                     end: range.end(),
                     jump: jump(&pc, ins.flow),
+                    switch: match self.indirect.get(&pc) {
+                        Some(Indirect::Table(table)) => {
+                            let mut targets = table.targets.clone();
+                            targets.sort_unstable();
+                            targets.dedup();
+                            targets
+                        }
+                        _ => vec![],
+                    },
                     fallthrough,
                 },
             );
@@ -313,6 +354,14 @@ impl Function {
         }
         for (&start, block) in &self.blocks {
             writeln!(out, "block:{start:x}={:x}", block.end)?;
+            if !block.switch.is_empty() {
+                let targets = block
+                    .switch
+                    .iter()
+                    .map(|t| format!("{t:x}"))
+                    .collect::<Vec<_>>();
+                writeln!(out, "edge:{start:x}:switch={}", targets.join(","))?;
+            }
             match (block.jump, block.fallthrough) {
                 (Some(target), Some(next)) => {
                     writeln!(out, "edge:{start:x}:taken={target:x}")?;
@@ -344,6 +393,18 @@ impl Function {
             };
             match transfer {
                 Indirect::Target { address, .. } => writeln!(out, "{kind}:{pc:x}={address:x}")?,
+                Indirect::Table(table) => {
+                    writeln!(
+                        out,
+                        "table:{pc:x}={:x}:{}:{}",
+                        table.address,
+                        table.entry_size,
+                        table.targets.len()
+                    )?;
+                    for (index, target) in table.targets.iter().enumerate() {
+                        writeln!(out, "case:{pc:x}:{index}={target:x}")?;
+                    }
+                }
                 Indirect::Unknown => writeln!(out, "{kind}:{pc:x}=?")?,
                 Indirect::InvalidJump(address) => {
                     writeln!(out, "unresolved-jump:{pc:x}={address:x}")?
@@ -373,7 +434,11 @@ impl Function {
                 write!(out, "{pc:#x}  {text}<BR ALIGN=\"LEFT\"/>")?;
             }
             writeln!(out, ">];")?;
-            if let Some((&pc, ins)) = self.instructions.range(start..=block.end).next_back()
+            if let Some(Indirect::Table(table)) = self.indirect.get(&start) {
+                for (index, target) in table.targets.iter().enumerate() {
+                    writeln!(out, "  b{start:x} -> b{target:x} [label=\"case {index}\"];")?;
+                }
+            } else if let Some((&pc, ins)) = self.instructions.range(start..=block.end).next_back()
                 && ins.flow == Flow::Indirect
                 && block.jump.is_none()
             {

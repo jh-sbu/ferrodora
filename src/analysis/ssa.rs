@@ -51,6 +51,8 @@ pub struct Value {
 #[derive(Debug, Default)]
 pub struct Ssa {
     pub values: Vec<Value>,
+    /// Distinct incoming CFG blocks, excluding the external entry.
+    pub predecessors: BTreeMap<u64, Vec<u64>>,
     /// Map instruction and p-code index to the corresponding SSA operation.
     pub operations: BTreeMap<(u64, usize), ValueId>,
     /// ABI result read at each return site, when the ABI is known.
@@ -343,6 +345,11 @@ impl Builder {
                 self.graph.values[input].users.push(id);
             }
         }
+        self.graph.predecessors = self
+            .blocks
+            .into_iter()
+            .map(|(pc, b)| (pc, b.pred))
+            .collect();
         fold::propagate(&mut self.graph, program);
         self.graph
     }

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2] / 'ref' / 'ghidra'
 CHECKS = {
     'Ghidra/Features/Base': 'ExportFacts.java (loaders), FlowFacts.java (function analysis), CallGraphFacts.java (function discovery)',
     'Ghidra/Framework/SoftwareModeling': 'ExportFacts.java (memory), LiftFacts.java (p-code)',
-    'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns)',
+    'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns and jump tables)',
     'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement), LiftFacts.java (all 5 variants)',
     'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding), LiftFacts.java (all 13 variants)',
     'Ghidra/Processors/6502': 'LiftFacts.java (both variants)',

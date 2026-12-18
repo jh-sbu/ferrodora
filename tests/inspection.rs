@@ -321,3 +321,16 @@ fn pe_and_macho_autodetection_and_reads() {
         assert_eq!(stdout(&out), expected);
     }
 }
+
+#[test]
+fn analyze_ssa_prints_repeatable_phi_operands_def_use_and_results() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/loop.elf"));
+    let args = ["analyze", "--ssa", "{file}", "0x401000"];
+    let out = fixture.run(&args);
+    assert!(out.status.success());
+    assert_eq!(out.stdout, fixture.run(&args).stdout);
+    let text = stdout(&out);
+    assert!(text.contains("0x401005 PHI [0x401000: %"));
+    assert!(text.contains(" = 0x2a users %"));
+    assert!(text.contains("0x401009 return %"));
+}

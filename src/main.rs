@@ -460,7 +460,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         let interactive = input.is_terminal();
         project.navigate(input, out, interactive, |_, cmd, _| {
             Err(format!(
-                "unknown command {cmd}, expected show, list, go ADDRESS, next, taken, home or quit"
+                "unknown command {cmd}, expected show, list, go ADDRESS, next, taken, case INDEX, home or quit"
             )
             .into())
         })?;

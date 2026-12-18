@@ -12,6 +12,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'relative.elf': 'aae78b747268b0d9b902770a7678be55fc1503869028a38e68c875622cf0e6c5',
+    'switch.elf': '0bb5898c7b276fdd586eae2a9890a7d0a614d5ef2784fe3912bce86af76c830d',
     'indirect.elf': '51cb87974445fc8806f0016470be6abb267489fd94fc6bebc10a062242ab42ea',
     'arithmetic.elf': '6cfdf192a6988796a3d24d8e0a44465be18476bef7dae56eda99f3f178ed267a',
     'fixups.o': '9cd60d246d0ec574b18fc0770c51b0de08a71d1ab870291e8198940c088aaa5d',
@@ -46,7 +48,7 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-ANALYSIS = ('arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls')
+ANALYSIS = ('relative', 'switch', 'arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls')
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),

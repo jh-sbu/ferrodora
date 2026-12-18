@@ -14,6 +14,7 @@ fn block(end: u64, jump: Option<u64>, fallthrough: Option<u64>) -> BasicBlock {
         end,
         jump,
         fallthrough,
+        switch: vec![],
     }
 }
 
@@ -160,7 +161,7 @@ fn conditional_loop_splits_a_previously_decoded_block() {
     let f = analyze(&program, ENTRY).unwrap();
     assert_eq!(f.blocks.len(), 3);
     assert_eq!(f.blocks[&ENTRY], block(ENTRY + 4, None, Some(ENTRY + 5)));
-    let head = f.blocks[&(ENTRY + 5)];
+    let head = &f.blocks[&(ENTRY + 5)];
     assert_eq!(head.end, ENTRY + 8);
     assert_eq!(
         head.successors().collect::<Vec<_>>(),
