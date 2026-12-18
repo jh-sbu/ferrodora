@@ -173,12 +173,12 @@ def main():
                 if kind in ('loop', 'calls'):
                     # Ghidra also reconstructs loops and calls in C. Compare the
                     # final constant return independently of those statements.
-                    for facts in (ghidra, ferro):
-                        body = facts.pop('statement')
+                    for table in (ghidra, ferro):
+                        body = table.pop('statement')
                         final = re.search(r'\breturn 0x[0-9a-f]+;$', body)
                         if not final or len(re.findall(r'\breturn\b', body)) != 1:
                             raise ValueError('expected a single terminal constant return: ' + body)
-                        facts['final-return'] = final.group()
+                        table['final-return'] = final.group()
             for address, length in addresses:
                 opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
                 if kind == 'fixups':

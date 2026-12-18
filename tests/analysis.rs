@@ -66,6 +66,16 @@ fn backward_edges_split_blocks_and_stop_revisits() {
 }
 
 #[test]
+fn dot_escapes_instruction_text_and_preserves_label_markup() {
+    let mut f = raw(&[0xc3]);
+    f.instructions.get_mut(&0).unwrap().text = "RET <a&b>".into();
+    let mut out = Vec::new();
+    f.write_dot(&mut out).unwrap();
+    let graph = String::from_utf8(out).unwrap();
+    assert!(graph.contains("RET &lt;a&amp;b&gt;<BR "));
+}
+
+#[test]
 fn direct_calls_preserve_caller_blocks_and_references_per_site() {
     let program = Program::from_bytes(CALLS).unwrap();
     let f = analyze(&program, ENTRY).unwrap();

@@ -64,6 +64,25 @@ fn elf() -> Vec<u8> {
     b[0x100..].copy_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
     b
 }
+
+#[test]
+fn analyze_rejects_universal_macho() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/sample.fat"));
+    for args in [
+        &["analyze", "{file}", "0x2000"][..],
+        &["analyze", "--dot", "{file}", "0x2000"],
+    ] {
+        let out = fixture.run(args);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("analyze requires a thin Mach-O image"),
+            "{error}"
+        );
+    }
+}
+
 #[test]
 fn analyze_dot_shows_loop_edges_and_block_instructions() {
     let fixture = Fixture::new(include_bytes!("parity/fixtures/loop.elf"));
