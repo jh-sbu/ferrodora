@@ -1,4 +1,5 @@
-//! Native SLEIGH lifting and function control-flow analysis.
+//! Native SLEIGH lifting, function control flow and direct call graphs.
+mod callgraph;
 mod cfg;
 mod packed;
 mod riscv_csr;
@@ -8,6 +9,7 @@ use crate::binary::Endian;
 use crate::elf::Class;
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 use crate::program::{Format, Program};
+pub use callgraph::{CallGraph, discover};
 pub use cfg::{BasicBlock, Function, analyze};
 use std::error::Error;
 use std::io::{self, Write};

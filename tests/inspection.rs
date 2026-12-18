@@ -66,21 +66,92 @@ fn elf() -> Vec<u8> {
 }
 
 #[test]
-fn analyze_rejects_universal_macho() {
+fn analysis_commands_reject_universal_macho() {
     let fixture = Fixture::new(include_bytes!("parity/fixtures/sample.fat"));
-    for args in [
-        &["analyze", "{file}", "0x2000"][..],
-        &["analyze", "--dot", "{file}", "0x2000"],
-    ] {
-        let out = fixture.run(args);
-        assert!(!out.status.success());
-        assert!(out.stdout.is_empty());
-        let error = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            error.contains("analyze requires a thin Mach-O image"),
-            "{error}"
-        );
+    for command in ["analyze", "callgraph"] {
+        for args in [
+            &[command, "{file}", "0x2000"][..],
+            &[command, "--dot", "{file}", "0x2000"],
+        ] {
+            let out = fixture.run(args);
+            assert!(!out.status.success());
+            assert!(out.stdout.is_empty());
+            let error = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                error.contains(&format!("{command} requires a thin Mach-O image")),
+                "{error}"
+            );
+        }
     }
+}
+
+#[test]
+fn callgraph_uses_the_image_entry_or_an_explicit_root() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/calls.elf"));
+    let out = fixture.run(&["callgraph", "{file}"]);
+    assert!(out.status.success());
+    assert_eq!(
+        stdout(&out),
+        concat!(
+            "root=401000\n",
+            "function:401000=401000-401013\n",
+            "function:401014=401014-401019\n",
+            "call:401000:401000=401014\n",
+            "call:401000:401009=401014\n",
+        )
+    );
+    let helper = fixture.run(&["callgraph", "{file}", "0x401014"]);
+    assert!(helper.status.success());
+    assert_eq!(
+        stdout(&helper),
+        "root=401014\nfunction:401014=401014-401019\n"
+    );
+
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/flow.elf"));
+    let out = fixture.run(&["callgraph", "{file}"]);
+    assert!(out.status.success());
+    assert_eq!(
+        stdout(&out),
+        "root=401000\nfunction:401000=401000-401006,401008-401008\n"
+    );
+}
+
+#[test]
+fn callgraph_uses_the_physical_address_of_a_thumb_entry() {
+    let mut pe = include_bytes!("parity/fixtures/config32.pe").to_vec();
+    put16(&mut pe, 0x84, 0x1c4); // Thumb, with a tagged entry pointer
+    put32(&mut pe, 0xa8, 0x1001);
+    pe[0x200..0x202].copy_from_slice(&[0x70, 0x47]); // BX lr
+    let out = Fixture::new(&pe).run(&["callgraph", "{file}"]);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), "root=401000\nfunction:401000=401000-401001\n");
+}
+
+#[test]
+fn callgraph_requires_an_explicit_root_for_thin_macho() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/sample.macho"));
+    let out = fixture.run(&["callgraph", "{file}"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no default entry"));
+    let out = fixture.run(&["callgraph", "{file}", "0x2000"]);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), "root=2000\nfunction:2000=2000-2001\n");
+}
+
+#[test]
+fn callgraph_dot_labels_parallel_edges_by_site() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/calls.elf"));
+    let out = fixture.run(&["callgraph", "--dot", "{file}", "0x401000"]);
+    assert!(out.status.success());
+    let graph = stdout(&out);
+    assert!(graph.starts_with("digraph callgraph_401000 {"));
+    assert!(graph.ends_with("}\n"));
+    assert!(graph.contains("f401000 [penwidth=2, label=\"0x401000\"]"));
+    assert!(graph.contains("f401014 [label=\"0x401014\"]"));
+    assert_eq!(graph.matches(" -> ").count(), 2);
+    assert!(graph.contains("f401000 -> f401014 [label=\"0x401000\"]"));
+    assert!(graph.contains("f401000 -> f401014 [label=\"0x401009\"]"));
 }
 
 #[test]

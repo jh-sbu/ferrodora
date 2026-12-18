@@ -337,7 +337,8 @@ Each direct call produces a `call:SITE=TARGET` reference. In Rust,
 Analysis assumes calls return and continues at the return site after any
 delay slot. A call can occur inside a basic block. The graph shows only
 control flow within the caller. Call targets may be unmapped.
-To inspect a mapped callee, run `analyze` again with its entry address.
+Use [`callgraph`](#discover-functions-and-export-a-call-graph) to follow
+direct calls, or `analyze` with a callee's entry to inspect its instructions.
 
 Analysis tracks constants copied to the ABI return register (RAX, X0, R0,
 a0, v0 or r3), including consecutive copies through temporary storage within
@@ -365,6 +366,50 @@ to overwrite files. The FRD2 format stores the entry, cursor and image length
 as little-endian u64 values after the magic, then the image. The reader also
 accepts FRD1 (entry and image) and starts at the entry.
 
+## Discover functions and export a call graph
+
+```sh
+cargo run -- callgraph tests/parity/fixtures/calls.elf
+cargo run -- callgraph tests/parity/fixtures/recursive.elf 0x40100b
+cargo run -- callgraph --dot tests/parity/fixtures/recursive.elf > calls.dot
+```
+
+`callgraph [--dot] FILE [ADDRESS]` starts at the image entry for ELF
+executables, ELF shared objects and PE images with a nonzero entry point.
+Supply a physical instruction address to choose another root or to analyze
+a relocatable ELF object or thin Mach-O image.
+
+Discovery follows direct calls breadth first, carrying the target decode
+context across calls such as ARM BLX to Thumb. It analyzes each entry once
+and retains each call site, including repeated and recursive calls. Jumps
+stay within the current function. Discovery does not scan for unreferenced
+functions or resolve indirect calls.
+
+For example, the first command finds two functions and two calls to the same
+helper. Addresses are hexadecimal and each function lists its inclusive byte
+ranges, separated by commas.
+
+```text
+root=401000
+function:401000=401000-401013
+function:401014=401014-401019
+call:401000:401000=401014
+call:401000:401009=401014
+```
+
+`call:CALLER:SITE=TARGET` identifies the caller by its entry. An unmapped,
+non-executable or unsupported callee keeps its incoming calls and gets an
+`unresolved:TARGET=REASON` record. The same applies if its body overlaps a
+previously discovered function. DOT output marks these targets with dashed
+boxes and labels every edge with the call site. An invalid root, conflicting
+decode contexts for one entry or more than 65,536 instruction decode attempts
+across the graph fails the command.
+
+In Rust, `analysis::discover(&program, root)` returns a `CallGraph` with
+`functions` and `unresolved` keyed by address. `CallGraph::calls()` yields
+`(caller, site, target)` triples ordered by caller and site. Each recovered
+`Function` retains its own instructions, blocks and constant return analysis.
+
 ## Reference and comparisons
 
 The source baseline is Ghidra 12.3 DEV, commit
@@ -383,9 +428,11 @@ recovery of truncated and oversized sections. Additional cases cover CLR
 streams, nested load configuration tables, a partial section table, PE
 rebasing and x86-64 ELF object fixups. Five x86-64 programs compare lifting,
 control flow and constant returns, including a branch with a shared return,
-a countdown loop and two direct calls to one helper.
+a countdown loop and two direct calls to one helper. Call graph checks cover
+that caller and helper along with a stripped x86-64 program containing
+shared callees, self-recursion and mutual recursion.
 
-**All 256 facts matched across 33 cases** against the local Ghidra 12.3 DEV
+**All 272 facts matched across 35 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -444,9 +491,10 @@ all 4 TriCore variants (`default`, `tc172x`, `tc176x`, `tc29x`), and
 all 13 Toy variants (`BE`/`LE` 32/64, `posStack`, `wordSize2`, `harvard`, `harvard_rev`, `builder`, `builder.align2`), completing all 39 processor modules (202 languages) in the Ghidra 12.3 DEV mirror.
 
 Function analysis covers direct conditional and unconditional branches,
-joins, loops and direct call references from a known entry. Constant propagation,
-single-function snapshots and terminal navigation are initial implementations.
-Automatic function discovery, call graphs, general decompilation, multi-program
-projects, desktop UI and plugin compatibility remain open. Run
+joins and loops. Automatic discovery builds call graphs from direct calls
+reachable from a root. Constant propagation, single-function snapshots and
+terminal navigation are initial implementations. Indirect control flow,
+general decompilation, multi-program projects, desktop UI and plugin
+compatibility remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
 comparisons and outstanding modules and language IDs.

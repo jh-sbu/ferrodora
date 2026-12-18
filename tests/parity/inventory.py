@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2] / 'ref' / 'ghidra'
 # Only name comparisons actually exercised by run.py or lifting.py. Loading a binary for a
 # processor does not imply that its instructions have been lifted.
 CHECKS = {
-    'Ghidra/Features/Base': 'ExportFacts.java (loaders), FlowFacts.java (function analysis)',
+    'Ghidra/Features/Base': 'ExportFacts.java (loaders), FlowFacts.java (function analysis), CallGraphFacts.java (function discovery)',
     'Ghidra/Framework/SoftwareModeling': 'ExportFacts.java (memory), LiftFacts.java (p-code)',
     'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns)',
     'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement), LiftFacts.java (all 5 variants)',
@@ -48,7 +48,7 @@ CHECKS = {
     'Ghidra/Processors/PowerPC': 'ppc.o (ELF placement), LiftFacts.java (all 23 variants)',
     'Ghidra/Processors/ARM': 'LiftFacts.java (all 22 variants)',
     'Ghidra/Processors/AARCH64': 'LiftFacts.java (all 5 variants)',
-    'Ghidra/Processors/x86': 'LiftFacts.java (all 6 modes), FlowFacts.java (analysis)',
+    'Ghidra/Processors/x86': 'LiftFacts.java (all 6 modes), FlowFacts.java and CallGraphFacts.java (analysis)',
 }
 LIFTING = {
     'MIPS:BE:32:default': 'mips32-be.hex, lifting.py',
@@ -107,7 +107,7 @@ LIFTING = {
     'ARM:BE:32:v4t': 'arm-v4t-be.hex, lifting.py',
     'ARM:LE:32:v4': 'arm-v4-le.hex, lifting.py',
     'ARM:BE:32:v4': 'arm-v4-be.hex, lifting.py',
-    'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf, diamond.elf, loop.elf, calls.elf',
+    'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf, diamond.elf, loop.elf, calls.elf, recursive.elf',
     'x86:LE:64:compat32': 'x86-64-compat32.hex, lifting.py',
     'x86:LE:32:default': 'x86-32.hex, lifting.py',
     'x86:LE:32:System Management Mode': 'x86-32-smm.hex, lifting.py',

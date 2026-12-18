@@ -30,6 +30,7 @@ HASHES = {
     'diamond.elf': 'c23b2146d84e34080d43e53af3b29a4db7d294a5e0301603c49903268ec11924',
     'loop.elf': 'b26e23d99fb1748f6744c475746be59312cc95424617bd95f6f3ea034620eb2e',
     'calls.elf': '8d80dd7dc77232b3286e0b367a7a2bbfd54ce0c4e9c5820e86c2e06ed54ff5a3',
+    'recursive.elf': '0b059aaecd30702e5af8a740bd19d448637f8028a45fb4ccc09dcadc648fb89e',
     'tables.pe': '3a847df97e6435e5e4f1cbe208c88993c2c89550da2b15f1483ec760259e8ee9',
     'metadata.pe': 'e33379df4791af25e76c1ef9ffc0bb3ea5442466f932fbe53065b94884ab8440',
     'tls.pe': 'e7f1f07c67ae5309bff4a83092c2dbd33f98089e67fc468ea2b6c3bcd33d75de',
@@ -44,6 +45,7 @@ HASHES = {
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
 ANALYSIS = ('flow', 'width', 'diamond', 'loop', 'calls')
+CALL_GRAPHS = {'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),
     'pic30': ('rom', 'ram'),
@@ -56,6 +58,7 @@ CASES = {
     **dict.fromkeys(OBJECT_SPACES, ()),
     **dict.fromkeys(PE_CASES, ()),
     **dict.fromkeys(ANALYSIS, ()),
+    **dict.fromkeys(CALL_GRAPHS, ()),
     'fixups': [(0x10000, 16)],
     'rebase32': [(0x501010, 8)],
     'rebase64': [(0x130001010, 16)],
@@ -84,6 +87,8 @@ def fixture_for(kind):
         return kind + '.pe'
     if kind in ANALYSIS:
         return kind + '.elf'
+    if kind in CALL_GRAPHS:
+        return CALL_GRAPHS[kind]
     if kind.startswith('fat'):
         return 'sample.fat64' if kind.startswith('fat64-') else 'sample.fat'
     return 'sample.' + kind
@@ -147,9 +152,10 @@ def main():
             output = tmp / (kind + '.facts')
             command = [headless, tmp, 'project-' + kind, '-import', imported, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'ExportFacts.java', kind, output, '-deleteProject']
-            if kind in ANALYSIS:
+            if kind in ANALYSIS or kind in CALL_GRAPHS:
+                script = 'CallGraphFacts.java' if kind in CALL_GRAPHS else 'FlowFacts.java'
                 command = [headless, tmp, 'project-' + kind, '-import', imported, '-scriptPath', HERE,
-                           '-postScript', 'FlowFacts.java', output, '-deleteProject']
+                           '-postScript', script, output, '-deleteProject']
             if kind == 'raw':
                 command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
             if kind == 'fixups':
@@ -164,8 +170,11 @@ def main():
                 raise RuntimeError('Ghidra did not export facts:\n' + log)
             ghidra = parse_facts(lines[:-1])
             ferro = {}
-            if kind in ANALYSIS:
-                command = [args.ferrodora, 'analyze', fixture, '0x401000']
+            if kind in ANALYSIS or kind in CALL_GRAPHS:
+                if kind in CALL_GRAPHS:
+                    command = [args.ferrodora, 'callgraph', fixture]
+                else:
+                    command = [args.ferrodora, 'analyze', fixture, '0x401000']
                 facts = run(command, stdout=subprocess.PIPE).stdout
                 if facts != run(command, stdout=subprocess.PIPE).stdout:
                     raise ValueError('analysis changed between runs')

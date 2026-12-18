@@ -45,10 +45,42 @@ pub struct Function {
 /// Only the return site is followed for calls. Each reachable instruction
 /// must decode in a single context and have supported control flow.
 pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Error>> {
-    let arch = architecture(program, entry)?;
+    let context = LiftContext::new(architecture(program, entry)?);
+    analyze_in_context(program, entry, context, &mut AnalysisState::default())
+}
+
+/// Shared by all functions in a discovery run. Charge failed decodes too,
+/// since many call targets could otherwise each exhaust a fresh budget.
+#[derive(Default)]
+pub(super) struct AnalysisState {
+    attempts: usize,
+    /// Disjoint inclusive ranges already assigned to other functions.
+    claimed: BTreeMap<u64, u64>,
+}
+
+impl AnalysisState {
+    pub fn over_budget(&self) -> bool {
+        self.attempts > 65_536
+    }
+
+    /// Reserve the body only after every path has decoded successfully.
+    pub fn claim(&mut self, function: &Function) {
+        for range in function.body.ranges() {
+            self.claimed.insert(range.start(), range.end());
+        }
+    }
+}
+
+pub(super) fn analyze_in_context(
+    program: &Program<'_>,
+    entry: u64,
+    context: LiftContext,
+    state: &mut AnalysisState,
+) -> Result<Function, Box<dyn Error>> {
+    let arch = context.architecture();
     let mut instructions = BTreeMap::<u64, Instruction>::new();
     let mut leaders = BTreeSet::from([entry]);
-    let mut pending = vec![(entry, LiftContext::new(arch))];
+    let mut pending = vec![(entry, context)];
     while let Some((pc, context)) = pending.pop() {
         if let Some(previous) = instructions.get(&pc) {
             if previous.context != context {
@@ -56,11 +88,20 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
             }
             continue;
         }
-        if instructions.len() >= 65536 {
+        state.attempts += 1;
+        if state.over_budget() {
             return Err("instruction budget exceeded".into());
         }
         let ins = context.lift(program, pc)?;
         let range = ins.execution_range();
+        if state
+            .claimed
+            .range(..=range.end())
+            .next_back()
+            .is_some_and(|(_, &end)| end >= pc)
+        {
+            return Err(format!("overlapping function bodies at {pc:#x}").into());
+        }
         if instructions
             .range(..=range.end())
             .next_back()
