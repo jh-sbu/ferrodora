@@ -102,7 +102,12 @@ impl Project {
                 "home" => self.go(self.function.entry),
                 "next" => match self.current().flow {
                     Flow::Jump(n) | Flow::Next(n) => self.go(n),
+                    Flow::Conditional { fallthrough, .. } => self.go(fallthrough),
                     _ => Err("end of function".into()),
+                },
+                "taken" => match self.current().flow {
+                    Flow::Conditional { target, .. } => self.go(target),
+                    _ => Err("current instruction is not a conditional branch".into()),
                 },
                 _ if command.starts_with("go ") => {
                     let n = command[3..].trim();

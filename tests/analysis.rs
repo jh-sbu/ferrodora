@@ -1,11 +1,24 @@
-use ferrodora::analysis::{Flow, RAM, REGISTER, analyze, lift};
+use ferrodora::analysis::{BasicBlock, Flow, Function, RAM, REGISTER, analyze, lift};
 use ferrodora::pcode::Opcode;
 use ferrodora::program::Program;
 use ferrodora::project::Project;
 use std::io::Write;
 
 const FLOW: &[u8] = include_bytes!("parity/fixtures/flow.elf");
+const DIAMOND: &[u8] = include_bytes!("parity/fixtures/diamond.elf");
 const ENTRY: u64 = 0x401000;
+
+fn block(end: u64, jump: Option<u64>, fallthrough: Option<u64>) -> BasicBlock {
+    BasicBlock {
+        end,
+        jump,
+        fallthrough,
+    }
+}
+
+fn raw(code: &[u8]) -> Function {
+    analyze(&Program::from_raw(code, 0).unwrap(), 0).unwrap()
+}
 
 #[test]
 fn follows_reachable_code_and_normalizes_stack_load() {
@@ -13,7 +26,7 @@ fn follows_reachable_code_and_normalizes_stack_load() {
     assert_eq!(f.return_value, Some(42));
     assert_eq!(f.body.ranges().len(), 2);
     assert!(!f.body.contains(ENTRY + 7));
-    assert_eq!(f.blocks[&ENTRY], (ENTRY + 6, Some(ENTRY + 8)));
+    assert_eq!(f.blocks[&ENTRY], block(ENTRY + 6, Some(ENTRY + 8), None));
     let ops = &f.instructions[&(ENTRY + 8)].ops;
     assert_eq!(ops[0].opcode, Opcode::Load);
     assert_eq!(ops[0].inputs[0].offset, u64::from(RAM));
@@ -44,11 +57,193 @@ fn rex_width_is_local_and_eax_writes_zero_extend() {
 fn backward_edges_split_blocks_and_stop_revisits() {
     let p = Program::from_raw(&[0x90, 0x90, 0xeb, 0xfd], 0).unwrap();
     let f = analyze(&p, 0).unwrap();
-    assert_eq!(f.blocks[&0], (0, Some(1)));
-    assert_eq!(f.blocks[&1], (3, Some(1)));
+    assert_eq!(f.blocks[&0], block(0, None, Some(1)));
+    assert_eq!(f.blocks[&1], block(3, Some(1), None));
     assert_eq!(f.return_value, None);
     let p = Program::from_raw(&[0xe9, 0xfb, 0xff, 0xff, 0xff], 0).unwrap();
     assert_eq!(lift(&p, 0).unwrap().flow, Flow::Jump(0));
+}
+
+#[test]
+fn conditional_diamond_splits_at_the_join_and_skips_padding() {
+    let f = analyze(&Program::from_bytes(DIAMOND).unwrap(), ENTRY).unwrap();
+    assert_eq!(f.instructions.len(), 6);
+    assert_eq!(f.body.ranges().len(), 2);
+    assert!(!f.body.contains(ENTRY + 11));
+    assert_eq!(f.blocks.len(), 4);
+    assert_eq!(
+        f.blocks[&ENTRY],
+        block(ENTRY + 3, Some(ENTRY + 12), Some(ENTRY + 4))
+    );
+    assert_eq!(
+        f.blocks[&(ENTRY + 4)],
+        block(ENTRY + 10, Some(ENTRY + 17), None)
+    );
+    assert_eq!(
+        f.blocks[&(ENTRY + 12)],
+        block(ENTRY + 16, None, Some(ENTRY + 17))
+    );
+    assert_eq!(f.blocks[&(ENTRY + 17)], block(ENTRY + 17, None, None));
+    assert_eq!(f.return_value, Some(42));
+    let mut out = Vec::new();
+    f.write(&mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("edge:401000:taken=40100c\nedge:401000:fallthrough=401004\n"));
+    assert!(text.contains("edge:401004=401011\n"));
+    assert!(text.contains("jump:401002=40100c\n"));
+}
+
+#[test]
+fn conditional_loop_splits_a_previously_decoded_block() {
+    let program = Program::from_bytes(include_bytes!("parity/fixtures/loop.elf")).unwrap();
+    let f = analyze(&program, ENTRY).unwrap();
+    assert_eq!(f.blocks.len(), 3);
+    assert_eq!(f.blocks[&ENTRY], block(ENTRY + 4, None, Some(ENTRY + 5)));
+    let head = f.blocks[&(ENTRY + 5)];
+    assert_eq!(head.end, ENTRY + 8);
+    assert_eq!(
+        head.successors().collect::<Vec<_>>(),
+        [ENTRY + 5, ENTRY + 9]
+    );
+    assert_eq!(f.return_value, Some(42));
+
+    // The exit initially sees 42, but the back edge sets EAX to 7.
+    let f = raw(&[
+        0xb8, 42, 0, 0, 0, 0x74, 1, 0xc3, 0xb8, 7, 0, 0, 0, 0xeb, 0xf6,
+    ]);
+    assert_eq!(f.return_value, None);
+    // Both paths loop, so no return is reachable.
+    let f = raw(&[0x74, 0xfe, 0xeb, 0xfc]);
+    assert_eq!(f.blocks.len(), 2);
+    assert_eq!(f.return_value, None);
+}
+
+#[test]
+fn coincident_edges_have_distinct_roles_and_one_destination() {
+    let f = raw(&[0x74, 0, 0xc3]);
+    assert_eq!(f.blocks.len(), 2);
+    assert_eq!(f.blocks[&0], block(1, Some(2), Some(2)));
+    assert_eq!(f.blocks[&0].successors().collect::<Vec<_>>(), [2]);
+    let mut out = Vec::new();
+    f.write(&mut out).unwrap();
+    assert!(
+        String::from_utf8(out)
+            .unwrap()
+            .contains("edge:0:taken=2\nedge:0:fallthrough=2\n")
+    );
+}
+
+#[test]
+fn return_constants_require_agreement_across_joins_and_exits() {
+    // Separate returns after MOV EAX on each arm.
+    let mut exits = [0x74, 6, 0xb8, 42, 0, 0, 0, 0xc3, 0xb8, 42, 0, 0, 0, 0xc3];
+    assert_eq!(raw(&exits).return_value, Some(42));
+    exits[9] = 7;
+    assert_eq!(raw(&exits).return_value, None);
+    // A branch can bypass the assignment entirely.
+    assert_eq!(raw(&[0x74, 5, 0xb8, 42, 0, 0, 0, 0xc3]).return_value, None);
+    // A partial write on just one path kills the incoming constant.
+    let mut join = vec![0xb8, 42, 0, 0, 0, 0x74, 2, 0xb4, 1, 0xc3];
+    assert_eq!(raw(&join).return_value, None);
+    // A full write after the join restores a constant for all paths.
+    join.pop();
+    join.extend([0xb8, 7, 0, 0, 0, 0xc3]);
+    assert_eq!(raw(&join).return_value, Some(7));
+}
+
+#[test]
+fn rejects_invalid_code_on_either_arm_and_overlapping_targets() {
+    for (code, reason) in [
+        (&[0x74, 1, 0xc3][..], "outside executable block"),
+        (&[0x74, 1, 0xc3, 0xff, 0xd0], "control flow"),
+        (&[0x74, 2, 0xff, 0x20, 0xc3], "control flow"),
+        (&[0x74, 1, 0xb8, 0xc3, 0, 0, 0, 0xc3], "overlapping"),
+    ] {
+        let error = analyze(&Program::from_raw(code, 0).unwrap(), 0).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn mips_branches_include_the_delay_slot_once() {
+    let mut image = include_bytes!("parity/fixtures/mips-delay.o").to_vec();
+    // BEQ or BEQL, ADDIU v0,zero,42 in the slot, NOP, JR ra, NOP.
+    // Only BEQ executes the assignment on both paths.
+    for (branch, expected) in [(0x10850002u32, Some(42)), (0x50850002, None)] {
+        let words = [branch, 0x2402002a, 0, 0x03e00008, 0];
+        image[0x40..0x54].copy_from_slice(&words.map(u32::to_be_bytes).concat());
+        let f = analyze(&Program::from_bytes(&image).unwrap(), 0x10000).unwrap();
+        assert_eq!(
+            f.blocks[&0x10000],
+            block(0x10007, Some(0x1000c), Some(0x10008))
+        );
+        assert_eq!(f.blocks[&0x1000c], block(0x10013, None, None));
+        assert_eq!(f.instructions.len(), 3);
+        assert!(f.body.contains(0x10004));
+        assert!(!f.instructions.contains_key(&0x10004));
+        assert_eq!(f.return_value, expected);
+    }
+    // A branch into its own delay slot would lift those bytes twice.
+    image[0x40..0x44].copy_from_slice(&0x10850000u32.to_be_bytes());
+    let error = analyze(&Program::from_bytes(&image).unwrap(), 0x10000).unwrap_err();
+    assert!(error.to_string().contains("overlapping"));
+}
+
+#[test]
+fn thumb_join_requires_compatible_decode_contexts() {
+    let mut image = include_bytes!("parity/fixtures/config32.pe").to_vec();
+    image[0x84..0x86].copy_from_slice(&0x1c4u16.to_le_bytes());
+    // BEQ skips MOVS r1,#1. Both arms reach MOVS r0,#42 and BX lr.
+    image[0x200..0x208].copy_from_slice(&[0, 0xd0, 1, 0x21, 42, 0x20, 0x70, 0x47]);
+    let f = analyze(&Program::from_bytes(&image).unwrap(), ENTRY).unwrap();
+    assert_eq!(
+        f.blocks[&ENTRY],
+        block(ENTRY + 1, Some(ENTRY + 4), Some(ENTRY + 2))
+    );
+    assert_eq!(f.return_value, Some(42));
+
+    // Replacing the skipped instruction with IT EQ would predicate the
+    // assignment only on the fallthrough path.
+    image[0x202..0x204].copy_from_slice(&[8, 0xbf]);
+    let error = analyze(&Program::from_bytes(&image).unwrap(), ENTRY).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("conflicting instruction contexts")
+    );
+}
+
+#[test]
+fn navigation_can_follow_either_arm_and_reopen_at_a_branch_target() {
+    let mut project = Project::new(DIAMOND.to_vec(), ENTRY).unwrap();
+    let mut out = vec![];
+    project
+        .navigate(
+            &b"next\nnext\nshow\nhome\nnext\ntaken\nshow\n"[..],
+            &mut out,
+            false,
+            |_, _, _| unreachable!(),
+        )
+        .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("ins:401004=MOV"));
+    assert!(text.contains("ins:40100c=MOV"));
+    let mut bytes = vec![];
+    project.save(&mut bytes).unwrap();
+    let mut reopened = Project::open(&bytes).unwrap();
+    assert_eq!(reopened.current().range.start(), ENTRY + 12);
+    assert_eq!(reopened.function().blocks, project.function().blocks);
+    assert!(
+        reopened
+            .navigate(
+                &b"taken\n"[..],
+                &mut vec![],
+                false,
+                |_, _, _| unreachable!()
+            )
+            .is_err()
+    );
+    assert_eq!(reopened.current().range.start(), ENTRY + 12);
 }
 
 #[test]

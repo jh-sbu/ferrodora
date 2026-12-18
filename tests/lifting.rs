@@ -975,7 +975,8 @@ fn mips_elf_analysis_accounts_for_the_slot_once() {
         for (entry, expected) in [(0x10000, 43), (0x1000c, 42)] {
             let f = analyze(&program, entry).unwrap();
             assert_eq!(f.return_value, Some(expected));
-            assert_eq!(f.blocks[&entry], (entry + 11, None));
+            assert_eq!(f.blocks[&entry].end, entry + 11);
+            assert_eq!(f.blocks[&entry].successors().next(), None);
             assert_eq!(f.instructions.len(), 2);
             let ret = &f.instructions[&(entry + 4)];
             assert_eq!(ret.fallthrough_context.architecture(), arch);
@@ -2066,7 +2067,7 @@ fn flow_separates_local_pcode_from_external_transfers() {
     ] {
         let p = Program::from_raw(code, BASE).unwrap();
         assert_eq!(lift(&p, BASE).unwrap().flow, flow);
-        if !matches!(flow, Flow::Next(_)) {
+        if matches!(flow, Flow::Call { .. } | Flow::Indirect | Flow::Complex) {
             assert!(
                 analyze(&p, BASE)
                     .unwrap_err()

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import struct
 import tempfile
@@ -26,6 +27,8 @@ HASHES = {
     'config64.pe': '8df0baee0b22d6a0c2b72cb4e9676cc5d1b921114b97a1ad136b70de6a3853dc',
     'width.elf': 'dd81617557d2de6ad33cddb9fe29d15b0f8df8253e6c6acaa7f561f9581f3452',
     'flow.elf': '86177916d650d99b6c3fb2a732176bb4060b9ad415f8354a66f0b4181fda3aa5',
+    'diamond.elf': 'c23b2146d84e34080d43e53af3b29a4db7d294a5e0301603c49903268ec11924',
+    'loop.elf': 'b26e23d99fb1748f6744c475746be59312cc95424617bd95f6f3ea034620eb2e',
     'tables.pe': '3a847df97e6435e5e4f1cbe208c88993c2c89550da2b15f1483ec760259e8ee9',
     'metadata.pe': 'e33379df4791af25e76c1ef9ffc0bb3ea5442466f932fbe53065b94884ab8440',
     'tls.pe': 'e7f1f07c67ae5309bff4a83092c2dbd33f98089e67fc468ea2b6c3bcd33d75de',
@@ -39,7 +42,7 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-ANALYSIS = ('flow', 'width')
+ANALYSIS = ('flow', 'width', 'diamond', 'loop')
 OBJECT_SPACES = {
     'ppc': ('ram', None),
     'pic30': ('rom', 'ram'),
@@ -166,6 +169,15 @@ def main():
                 if facts != run(command, stdout=subprocess.PIPE).stdout:
                     raise ValueError('analysis changed between runs')
                 ferro = parse_facts(facts.splitlines())
+                if kind == 'loop':
+                    # Only the final constant return is in scope for the countdown.
+                    # Ghidra also emits a structured loop, which Ferrodora lacks.
+                    for facts in (ghidra, ferro):
+                        body = facts.pop('statement')
+                        final = re.search(r'\breturn 0x[0-9a-f]+;$', body)
+                        if not final or len(re.findall(r'\breturn\b', body)) != 1:
+                            raise ValueError('expected a single terminal constant return: ' + body)
+                        facts['final-return'] = final.group()
             for address, length in addresses:
                 opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
                 if kind == 'fixups':
@@ -175,7 +187,6 @@ def main():
                 result = run([args.ferrodora, 'read', *opts, fixture, hex(address), str(length)], stdout=subprocess.PIPE).stdout
                 ferro['bytes:%x:%d' % (address, length)] = ''.join(result.split()[1:])
             if kind.startswith('fat'):
-                import re
                 info = run([args.ferrodora, 'info', '--slice', kind[-1], fixture], stdout=subprocess.PIPE).stdout
                 matches = re.findall(r'^\s+0x([0-9a-f]+)–0x([0-9a-f]+)\s+([rwx-]{3})\s+__TEXT\s', info, re.MULTILINE)
                 if len(matches) != 1:
@@ -184,7 +195,6 @@ def main():
                 ferro['block'] = '%x:%x:%s' % (int(start, 16), int(end, 16), permissions)
             if kind in OBJECT_SPACES:
                 info = run([args.ferrodora, 'info', fixture], stdout=subprocess.PIPE).stdout
-                import re
                 code, data = OBJECT_SPACES[kind]
                 for name in ('.text', '.text.second', '.data', '.bss'):
                     matches = [line for line in info.splitlines() if re.search(r'\s' + re.escape(name) + r'\s', line) and 'offset=' in line and '–' in line]
@@ -234,7 +244,6 @@ def main():
                     for index, line in enumerate(lines):
                         ferro['%s:%d' % (flag, index)] = line
             if kind == 'exports':
-                import re
                 result = run([args.ferrodora, 'symbols', fixture], stdout=subprocess.PIPE).stdout
                 for name in ('alpha', 'beta'):
                     matches = re.findall(r'^rva=0x([0-9a-f]+) ordinal=\d+ ' + re.escape(name) + r'$', result, re.MULTILINE)

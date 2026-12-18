@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **153 facts across
-30 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **218 facts across
+32 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -46,6 +46,8 @@ cannot pass as a shorter set of facts.
 | `sample.elf` | Bytes at `.text` and `.data` addresses; addresses of `_start` and `payload` global symbols |
 | `flow.elf` | x86-64 direct jump over unreachable padding, two basic blocks, constant return |
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
+| `diamond.elf` | x86-64 conditional jump, unreachable padding, two paths joining at a shared constant return |
+| `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `fixups.o` | 16 relocated bytes covering R_X86_64_64, PC32 and 32 |
 | `clr.pe` | COR20 runtime, flags, entry point, metadata version and two stream headers |
 | `nested.pe` | SafeSEH, Guard CF entries and flags, address-taken IAT, long-jump, EH continuation and lock prefix entries |
@@ -862,16 +864,23 @@ The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
 
 ## Analysis comparisons
 
-Only `flow.elf` and `width.elf` enable Ghidra automatic analysis. Both use
-the known entry 0x401000. The runner requires repeated Ferrodora analysis
+The four fixtures `flow.elf`, `width.elf`, `diamond.elf` and `loop.elf` enable
+Ghidra automatic analysis at the known entry 0x401000. The runner requires repeated Ferrodora analysis
 to be byte-identical. It compares facts by key, ignoring line order and
 rejecting duplicate keys. Function body ranges and basic block endpoints
 are inclusive. Jump references, block successors, instruction text and
-ordered p-code operations must match exactly. Operand offsets are hexadecimal
+ordered p-code operations must match exactly. For conditional blocks,
+`FlowFacts.java` uses Ghidra's edge types to distinguish the taken target
+from fallthrough, independently of iteration order. Operand offsets are hexadecimal
 and sizes are bytes. The LOAD space identifier is normalized to zero only
-after checking that Ghidra selected default RAM. For decompilation, compare
-the complete body inside the outer braces after trimming and collapsing
+after checking that Ghidra selected default RAM.
+
+For `flow.elf`, `width.elf` and `diamond.elf`, the runner compares the complete
+decompiled body inside the outer braces after trimming and collapsing
 whitespace. Function signatures, calling conventions and names are excluded.
+For `loop.elf`, Ghidra also reconstructs a `do … while` loop. The C comparison
+requires one terminal hexadecimal constant return and compares that statement
+only. The full control-flow graph and p-code checks still apply.
 
 To rebuild the fixtures with GNU binutils, run these commands in `fixtures/`
 and review hashes before changing the pins.
@@ -881,6 +890,10 @@ as --64 -o /tmp/ferroflow.o flow.s
 ld --build-id=none -e answer -o flow.elf /tmp/ferroflow.o
 as --64 -o /tmp/ferrowidth.o width.s
 ld --build-id=none -e narrow -o width.elf /tmp/ferrowidth.o
+as --64 -o /tmp/ferrodiamond.o diamond.s
+ld --build-id=none -e diamond -o diamond.elf /tmp/ferrodiamond.o
+as --64 -o /tmp/ferroloop.o loop.s
+ld --build-id=none -e countdown -o loop.elf /tmp/ferroloop.o
 ```
 
 `python3 tests/parity/inventory.py` enumerates every `Module.manifest` and

@@ -308,26 +308,46 @@ operation and function analysis stops.
 
 ```sh
 cargo run -- analyze tests/parity/fixtures/flow.elf 0x401000
-cargo run -- project tests/parity/fixtures/flow.elf 0x401000 flow.frd
-printf 'next\nnext\nshow\n' | cargo run -- open flow.frd at-return.frd
-cargo run -- open at-return.frd
+cargo run -- analyze tests/parity/fixtures/diamond.elf 0x401000
+cargo run -- analyze --dot tests/parity/fixtures/loop.elf 0x401000 > loop.dot
+cargo run -- project tests/parity/fixtures/diamond.elf 0x401000 diamond.frd
+printf 'next\ntaken\nshow\n' | cargo run -- open diamond.frd at-target.frd
+cargo run -- open at-target.frd
 ```
 
 `analyze` accepts a known function entry in a supported ELF, PE or thin Mach-O.
-It reports reachable ranges, basic blocks, direct edges, instruction text and
-p-code. Function analysis follows fallthrough and direct unconditional jumps.
-It stops on a return or a revisit and rejects calls, conditional or indirect
-transfers, complex flow, overlapping instructions and functions exceeding
-65,536 instructions. A known constant copied to the ABI return register
-(RAX, X0, R0, a0, v0 or r3) and preserved until return produces a C return
-statement. Analysis follows consecutive copies through temporary storage
-within one instruction. Writes to aliases such as AH invalidate the result.
-Use `lift` to inspect individual instructions independently of these limits.
+It follows direct jumps and both paths of conditional branches, including
+loops and paths that rejoin. It reports reachable ranges, basic blocks,
+edges, jump references, instruction text and p-code. Each branch target and
+conditional fallthrough starts a block. Blocks end at inclusive byte addresses.
+Use `--dot` to export the control-flow graph with assembly in each node.
+With Graphviz installed, `dot -Tsvg loop.dot -o loop.svg` renders the example.
+
+The default output uses `edge:START:taken=TARGET` and
+`edge:START:fallthrough=NEXT` for conditional blocks. Single edges keep the
+`edge:START=DESTINATION` form. In Rust, `Function::blocks` maps each start
+address to a `BasicBlock` with `end`, `jump` and `fallthrough` fields.
+`BasicBlock::successors()` yields distinct destinations in jump-first order.
+
+Analysis tracks constants copied to the ABI return register (RAX, X0, R0,
+a0, v0 or r3), including consecutive copies through temporary storage within
+one instruction. Writes to aliases such as AH invalidate the result. Incoming
+values must agree at a join to retain a constant. A later assignment can
+establish a new constant. The analyzer prints a C return statement only when
+all reachable returns agree on a known value. It does not reconstruct C loops
+or conditionals.
+
+Analysis rejects calls, indirect transfers, complex flow, overlapping
+instructions, conflicting decode contexts at one address and functions
+exceeding 65,536 distinct instructions. Use `lift` to inspect individual
+instructions independently of these limits.
 
 `project` saves a self-contained image and entry. `open` recomputes the analysis
 and restores the cursor. Use `show` for the current instruction, `list` for the
-function, `next` to follow control flow, `go ADDRESS` for a reachable instruction,
-`home` to return to the entry and `quit` to exit. Piped scripts stop on errors.
+function and `next` to follow the sequential instruction or an unconditional
+jump. At a conditional branch, `next` follows fallthrough and `taken` follows
+the jump. Use `go ADDRESS` for a reachable instruction, `home` to return to
+the entry and `quit` to exit. Piped scripts stop on errors.
 Rust callers can extend the commands through `Project::navigate`.
 Supply a new output path to `open` to save the cursor. Both commands refuse
 to overwrite files. The FRD2 format stores the entry, cursor and image length
@@ -350,10 +370,11 @@ callback addresses, debug records, HIGHLOW relocations, resource paths and data 
 AMD64 runtime functions, load configuration fields, certificate records and
 recovery of truncated and oversized sections. Additional cases cover CLR
 streams, nested load configuration tables, a partial section table, PE
-rebasing and x86-64 ELF object fixups. Two additional
-x86-64 programs compare lifting, control flow and constant returns.
+rebasing and x86-64 ELF object fixups. Four x86-64 programs compare lifting,
+control flow and constant returns, including a branch with a shared return
+and a countdown loop.
 
-**All 153 facts matched across 30 cases** against the local Ghidra 12.3 DEV
+**All 218 facts matched across 32 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -409,9 +430,11 @@ both V850 variants (`default`, `v850e3v5`),
 both Xtensa variants (`BE`, `LE`),
 all 4 Z80 variants (`z80`, `z8401x`, `z180`, `z182`),
 all 4 TriCore variants (`default`, `tc172x`, `tc176x`, `tc29x`), and
-all 13 Toy variants (`BE`/`LE` 32/64, `posStack`, `wordSize2`, `harvard`, `harvard_rev`, `builder`, `builder.align2`), completing all 39 processor modules (202 languages) in the Ghidra 12.3 DEV mirror. Continue extending the
-interpreter and comparisons to additional languages in the mirror.
-Constant propagation, single-function snapshots and terminal navigation are
+all 13 Toy variants (`BE`/`LE` 32/64, `posStack`, `wordSize2`, `harvard`, `harvard_rev`, `builder`, `builder.align2`), completing all 39 processor modules (202 languages) in the Ghidra 12.3 DEV mirror.
+
+Function analysis covers direct conditional and unconditional branches,
+joins and loops from a known entry. Direct calls and cross-function references
+remain open. Constant propagation, single-function snapshots and terminal navigation are
 initial implementations. Automatic function discovery, general decompilation, multi-program
 projects, desktop UI and plugin compatibility remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped

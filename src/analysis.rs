@@ -1,13 +1,14 @@
-//! Native SLEIGH lifting and single-successor function analysis.
+//! Native SLEIGH lifting and function control-flow analysis.
+mod cfg;
 mod packed;
 mod riscv_csr;
 mod sleigh;
-use crate::address::{AddressRange, AddressSet};
+use crate::address::AddressRange;
 use crate::binary::Endian;
 use crate::elf::Class;
 use crate::pcode::{Opcode, PcodeOp, Varnode};
 use crate::program::{Format, Program};
-use std::collections::BTreeMap;
+pub use cfg::{BasicBlock, Function, analyze};
 use std::error::Error;
 use std::io::{self, Write};
 
@@ -60,8 +61,32 @@ pub enum Flow {
     Complex,
 }
 
+impl Flow {
+    fn jump_target(self) -> Option<u64> {
+        match self {
+            Self::Jump(target) | Self::Conditional { target, .. } => Some(target),
+            _ => None,
+        }
+    }
+
+    fn fallthrough(self) -> Option<u64> {
+        match self {
+            Self::Next(next)
+            | Self::Conditional {
+                fallthrough: next, ..
+            }
+            | Self::Call {
+                fallthrough: next, ..
+            } => Some(next),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Instruction {
+    /// Incoming context used to decode this instruction.
+    pub context: LiftContext,
     pub range: AddressRange,
     pub text: String,
     pub ops: Vec<PcodeOp>,
@@ -1163,6 +1188,7 @@ impl LiftContext {
         let next = arch.truncate_address(pc.wrapping_add(len as u64 + u64::from(delay_slot_bytes)));
         let flow = instruction_flow(&ops, next, delay_slots != 0);
         Ok(Instruction {
+            context: self,
             range,
             text,
             ops,
@@ -1229,160 +1255,6 @@ fn instruction_flow(ops: &[PcodeOp], next: u64, delayed: bool) -> Flow {
     flow
 }
 
-#[derive(Debug)]
-pub struct Function {
-    pub entry: u64,
-    pub instructions: BTreeMap<u64, Instruction>,
-    pub body: AddressSet,
-    /// Basic block start to inclusive end and optional successor.
-    pub blocks: BTreeMap<u64, (u64, Option<u64>)>,
-    pub return_value: Option<u64>,
-}
-
-pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Error>> {
-    let mut f = Function {
-        entry,
-        instructions: BTreeMap::new(),
-        body: AddressSet::new(),
-        blocks: BTreeMap::new(),
-        return_value: None,
-    };
-    let mut pc = entry;
-    let arch = architecture(program, pc)?;
-    let mut context = LiftContext::new(arch);
-    // ABI return registers in the corresponding SLEIGH register spaces.
-    let return_offset = match arch {
-        Architecture::X86_64
-        | Architecture::X86_64Compat32
-        | Architecture::X86_32
-        | Architecture::X86_32Smm
-        | Architecture::X86_16Protected
-        | Architecture::X86_16Real => 0,
-        a if a.is_aarch64() => 0x4000,
-        Architecture::Arm32
-        | Architecture::Thumb
-        | Architecture::ArmV8Be
-        | Architecture::ArmV8BeThumb
-        | Architecture::ArmV8LeBe
-        | Architecture::ArmV8mLe
-        | Architecture::ArmV8mBe
-        | Architecture::ArmV7Le
-        | Architecture::ArmV7Be
-        | Architecture::ArmV7LeBe
-        | Architecture::ArmCortexLe
-        | Architecture::ArmCortexBe
-        | Architecture::ArmV6Le
-        | Architecture::ArmV6Be
-        | Architecture::ArmV5tLe
-        | Architecture::ArmV5tBe
-        | Architecture::ArmV5Le
-        | Architecture::ArmV5Be
-        | Architecture::ArmV4tLe
-        | Architecture::ArmV4tBe
-        | Architecture::ArmV4Le
-        | Architecture::ArmV4Be => 0x20,
-        a if a.is_powerpc32_gpr() => 0xc,
-        a if a.is_powerpc64_gpr() => 0x18,
-        a if a.is_riscv32() => 0x2028,
-        a if a.is_riscv64() => 0x2050,
-        a if a.is_mips64() => 0x10,
-        a if a.is_mips() => 8,
-        _ => unreachable!(),
-    };
-    let return_size = match arch {
-        Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => 2,
-        a if a.is_aarch64() || a.is_mips64() || a.is_powerpc64_gpr() => 8,
-        _ => arch.pointer_size(),
-    };
-    let mut result = None;
-    let mut leaders = std::collections::BTreeSet::from([entry]);
-    while !f.instructions.contains_key(&pc) {
-        if f.instructions.len() >= 65536 {
-            return Err("instruction budget exceeded".into());
-        }
-        let ins = context.lift(program, pc)?;
-        if f.instructions
-            .range(..=ins.execution_range().end())
-            .next_back()
-            .is_some_and(|(_, prev)| prev.execution_range().intersects(ins.execution_range()))
-        {
-            return Err(format!("overlapping instructions at {pc:#x}").into());
-        }
-        let mut conditional = false;
-        // RISC-V li copies an immediate into a unique temporary, then
-        // copies it into the destination. Follow consecutive copies only,
-        // since temporary storage can be reused within an instruction.
-        let mut temporary = None;
-        for op in &ins.ops {
-            let copied = match (op.opcode, op.inputs.as_slice()) {
-                (Opcode::Copy, [src]) if src.space == CONSTANT => Some(src.offset),
-                (Opcode::Copy, [src]) if src.space == UNIQUE => {
-                    temporary.filter(|(v, _)| v == src).map(|(_, value)| value)
-                }
-                _ => None,
-            };
-            temporary = op.output.filter(|v| v.space == UNIQUE).zip(copied);
-            if let Some(v) = op.output
-                && v.space == REGISTER
-                && (return_offset..return_offset + u64::from(return_size)).contains(&v.offset)
-            {
-                result = if !conditional && v.offset == return_offset && v.size == return_size {
-                    copied
-                } else {
-                    None
-                };
-            }
-            conditional |= matches!(op.opcode, Opcode::Cbranch | Opcode::Branch);
-            // SetThumbMode and setISAMode update ISA state on a return
-            // without changing the ABI return register.
-            let set_mode = op.inputs.first().is_some_and(|v| {
-                v.space == CONSTANT
-                    && match arch {
-                        a if a.is_arm() => v.offset == 0x3e,
-                        a if a.is_mips() => v.offset == 0,
-                        _ => false,
-                    }
-            });
-            if op.opcode == Opcode::Callother && !set_mode {
-                result = None;
-            }
-        }
-        let flow = ins.flow;
-        context = ins.target_context.unwrap_or(ins.fallthrough_context);
-        f.instructions.insert(pc, ins);
-        match flow {
-            Flow::Next(next) => pc = next,
-            Flow::Jump(target) => {
-                leaders.insert(target);
-                pc = target;
-            }
-            Flow::Conditional { .. } | Flow::Call { .. } | Flow::Indirect | Flow::Complex => {
-                return Err(format!("unsupported function control flow at {pc:#x}").into());
-            }
-            Flow::Return => {
-                f.return_value = result;
-                break;
-            }
-        }
-    }
-    let mut start = entry;
-    for (&address, ins) in &f.instructions {
-        f.body.insert(ins.execution_range());
-        if leaders.contains(&address) {
-            start = address;
-        }
-        let successor = match ins.flow {
-            Flow::Next(n) if !leaders.contains(&n) => continue,
-            Flow::Next(n) | Flow::Jump(n) => Some(n),
-            Flow::Return => None,
-            _ => unreachable!(),
-        };
-        f.blocks
-            .insert(start, (ins.execution_range().end(), successor));
-    }
-    Ok(f)
-}
-
 fn operand(arch: Architecture, v: Varnode) -> String {
     let name = arch.space_info(v.space).name;
     format!("{name}:{:x}:{}", v.offset, v.size)
@@ -1401,7 +1273,7 @@ impl Instruction {
 
     pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
         self.write_ops(out)?;
-        if let Flow::Jump(target) = self.flow {
+        if let Some(target) = self.flow.jump_target() {
             writeln!(out, "jump:{:x}={target:x}", self.range.start())?;
         }
         Ok(())
@@ -1432,28 +1304,6 @@ impl Instruction {
                 write!(out, " {}", operand(arch, v))?;
             }
             writeln!(out)?;
-        }
-        Ok(())
-    }
-}
-
-impl Function {
-    pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
-        writeln!(out, "entry={:x}", self.entry)?;
-        for range in self.body.ranges() {
-            writeln!(out, "range:{:x}={:x}", range.start(), range.end())?;
-        }
-        for (&start, &(end, next)) in &self.blocks {
-            writeln!(out, "block:{start:x}={end:x}")?;
-            if let Some(target) = next {
-                writeln!(out, "edge:{start:x}={target:x}")?;
-            }
-        }
-        for ins in self.instructions.values() {
-            ins.write(out)?;
-        }
-        if let Some(value) = self.return_value {
-            writeln!(out, "statement=return {value:#x};")?;
         }
         Ok(())
     }

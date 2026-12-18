@@ -65,6 +65,25 @@ fn elf() -> Vec<u8> {
     b
 }
 #[test]
+fn analyze_dot_shows_loop_edges_and_block_instructions() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/loop.elf"));
+    let out = fixture.run(&["analyze", "--dot", "{file}", "0x401000"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let graph = stdout(&out);
+    assert!(graph.starts_with("digraph function_401000 {"));
+    assert!(graph.ends_with("}\n"));
+    assert!(graph.contains("0x401005  DEC EDI"));
+    assert!(graph.contains("0x401007  JNZ 0x00401005"));
+    assert_eq!(graph.matches(" -> ").count(), 3);
+    assert!(graph.contains("b401005 -> b401005 [label=\"taken\"]"));
+    assert!(graph.contains("b401005 -> b401009 [label=\"fallthrough\"]"));
+}
+
+#[test]
 fn raw_info_and_reads_at_boundaries() {
     let f = Fixture::new(&[0, 1, 0xfe, 0xff]);
     let out = f.run(&["info", "--raw", "0x1000", "{file}"]);

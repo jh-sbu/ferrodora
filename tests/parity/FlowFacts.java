@@ -44,7 +44,13 @@ public class FlowFacts extends GhidraScript {
                 long start = block.getMinAddress().getOffset();
                 out.printf("block:%x=%x%n", start, block.getMaxAddress().getOffset());
                 var edges = block.getDestinations(monitor);
-                while (edges.hasNext()) out.printf("edge:%x=%x%n", start, edges.next().getDestinationAddress().getOffset());
+                while (edges.hasNext()) {
+                    var edge = edges.next();
+                    String suffix = "";
+                    if (block.getFlowType().isConditional())
+                        suffix = edge.getFlowType().isFallthrough() ? ":fallthrough" : ":taken";
+                    out.printf("edge:%x%s=%x%n", start, suffix, edge.getDestinationAddress().getOffset());
+                }
             }
             var decompiler = new DecompInterface();
             try {

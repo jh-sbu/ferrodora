@@ -107,7 +107,7 @@ LIFTING = {
     'ARM:BE:32:v4t': 'arm-v4t-be.hex, lifting.py',
     'ARM:LE:32:v4': 'arm-v4-le.hex, lifting.py',
     'ARM:BE:32:v4': 'arm-v4-be.hex, lifting.py',
-    'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf',
+    'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf, diamond.elf, loop.elf',
     'x86:LE:64:compat32': 'x86-64-compat32.hex, lifting.py',
     'x86:LE:32:default': 'x86-32.hex, lifting.py',
     'x86:LE:32:System Management Mode': 'x86-32-smm.hex, lifting.py',
