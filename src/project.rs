@@ -102,7 +102,9 @@ impl Project {
                 "home" => self.go(self.function.entry),
                 "next" => match self.current().flow {
                     Flow::Jump(n) | Flow::Next(n) => self.go(n),
-                    Flow::Conditional { fallthrough, .. } => self.go(fallthrough),
+                    Flow::Conditional { fallthrough, .. } | Flow::Call { fallthrough, .. } => {
+                        self.go(fallthrough)
+                    }
                     _ => Err("end of function".into()),
                 },
                 "taken" => match self.current().flow {

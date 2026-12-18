@@ -6,6 +6,7 @@ use std::io::Write;
 
 const FLOW: &[u8] = include_bytes!("parity/fixtures/flow.elf");
 const DIAMOND: &[u8] = include_bytes!("parity/fixtures/diamond.elf");
+const CALLS: &[u8] = include_bytes!("parity/fixtures/calls.elf");
 const ENTRY: u64 = 0x401000;
 
 fn block(end: u64, jump: Option<u64>, fallthrough: Option<u64>) -> BasicBlock {
@@ -62,6 +63,56 @@ fn backward_edges_split_blocks_and_stop_revisits() {
     assert_eq!(f.return_value, None);
     let p = Program::from_raw(&[0xe9, 0xfb, 0xff, 0xff, 0xff], 0).unwrap();
     assert_eq!(lift(&p, 0).unwrap().flow, Flow::Jump(0));
+}
+
+#[test]
+fn direct_calls_preserve_caller_blocks_and_references_per_site() {
+    let program = Program::from_bytes(CALLS).unwrap();
+    let f = analyze(&program, ENTRY).unwrap();
+    let helper = ENTRY + 20;
+    assert_eq!(
+        f.calls().collect::<Vec<_>>(),
+        [(ENTRY, helper), (ENTRY + 9, helper)]
+    );
+    assert_eq!(f.instructions.len(), 6);
+    assert!(!f.body.contains(helper));
+    // The first call is inside the branch block. The second returns to a join.
+    assert_eq!(f.blocks.len(), 3);
+    assert_eq!(
+        f.blocks[&ENTRY],
+        block(ENTRY + 8, Some(ENTRY + 14), Some(ENTRY + 9))
+    );
+    assert_eq!(
+        f.blocks[&(ENTRY + 9)],
+        block(ENTRY + 13, None, Some(ENTRY + 14))
+    );
+    assert_eq!(f.blocks[&(ENTRY + 14)], block(ENTRY + 19, None, None));
+    assert_eq!(f.return_value, Some(42));
+    let callee = analyze(&program, helper).unwrap();
+    assert_eq!(callee.return_value, Some(7));
+    assert_eq!(callee.calls().next(), None);
+}
+
+#[test]
+fn calls_clobber_constants_even_on_one_arm_and_do_not_follow_targets() {
+    // MOV EAX,42 then two calls in one block, to self and an unmapped address.
+    let f = raw(&[
+        0xb8, 42, 0, 0, 0, 0xe8, 0xf6, 0xff, 0xff, 0xff, 0xe8, 1, 0, 0, 0, 0xc3,
+    ]);
+    assert_eq!(f.calls().collect::<Vec<_>>(), [(5, 0), (10, 16)]);
+    assert_eq!(f.blocks.len(), 1);
+    assert_eq!(f.blocks[&0], block(15, None, None));
+    assert_eq!(f.return_value, None);
+    let mut out = vec![];
+    f.write(&mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("call:5=0\n"));
+    assert!(text.contains("call:a=10\n"));
+    assert!(!text.contains("statement="));
+
+    // JZ can skip the call, so the value is unknown at the shared RET.
+    let f = raw(&[0xb8, 42, 0, 0, 0, 0x74, 5, 0xe8, 1, 0, 0, 0, 0xc3]);
+    assert_eq!(f.return_value, None);
 }
 
 #[test]
@@ -190,6 +241,32 @@ fn mips_branches_include_the_delay_slot_once() {
 }
 
 #[test]
+fn mips_call_returns_after_the_slot_in_the_caller_mode() {
+    use ferrodora::analysis::Architecture;
+
+    let mut image = include_bytes!("parity/fixtures/mips-delay.o").to_vec();
+    // JALX to MIPS16e, ADDIU v0,zero,42 in its delay slot, JR ra, NOP.
+    let words = [0x74000408u32, 0x2402002a, 0x03e00008, 0];
+    image[0x40..0x50].copy_from_slice(&words.map(u32::to_be_bytes).concat());
+    let f = analyze(&Program::from_bytes(&image).unwrap(), 0x10000).unwrap();
+    assert_eq!(f.calls().collect::<Vec<_>>(), [(0x10000, 0x1020)]);
+    assert_eq!(
+        f.instructions[&0x10000]
+            .target_context
+            .unwrap()
+            .architecture(),
+        Architecture::Mips32Be16e
+    );
+    assert_eq!(
+        f.instructions[&0x10008].context.architecture(),
+        Architecture::Mips32Be
+    );
+    assert_eq!(f.instructions.len(), 2);
+    assert_eq!(f.blocks[&0x10000], block(0x1000f, None, None));
+    assert_eq!(f.return_value, None);
+}
+
+#[test]
 fn thumb_join_requires_compatible_decode_contexts() {
     let mut image = include_bytes!("parity/fixtures/config32.pe").to_vec();
     image[0x84..0x86].copy_from_slice(&0x1c4u16.to_le_bytes());
@@ -211,6 +288,25 @@ fn thumb_join_requires_compatible_decode_contexts() {
             .to_string()
             .contains("conflicting instruction contexts")
     );
+}
+
+#[test]
+fn navigation_shows_a_call_and_steps_over_it() {
+    let mut project = Project::new(CALLS.to_vec(), ENTRY).unwrap();
+    let mut out = vec![];
+    project
+        .navigate(
+            &b"show\nnext\nshow\nnext\nnext\nnext\n"[..],
+            &mut out,
+            false,
+            |_, _, _| unreachable!(),
+        )
+        .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("call:401000=401014\n"));
+    assert!(text.contains("ins:401005=TEST EAX,EAX\n"));
+    assert!(project.go(ENTRY + 20).is_err());
+    assert_eq!(project.current().range.start(), ENTRY + 14);
 }
 
 #[test]

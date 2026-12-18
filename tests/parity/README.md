@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **218 facts across
-32 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **256 facts across
+33 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -48,6 +48,7 @@ cannot pass as a shorter set of facts.
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
 | `diamond.elf` | x86-64 conditional jump, unreachable padding, two paths joining at a shared constant return |
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
+| `calls.elf` | x86-64 caller with two direct references to one helper, a branch around the second call and a shared constant return |
 | `fixups.o` | 16 relocated bytes covering R_X86_64_64, PC32 and 32 |
 | `clr.pe` | COR20 runtime, flags, entry point, metadata version and two stream headers |
 | `nested.pe` | SafeSEH, Guard CF entries and flags, address-taken IAT, long-jump, EH continuation and lock prefix entries |
@@ -864,23 +865,29 @@ The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
 
 ## Analysis comparisons
 
-The four fixtures `flow.elf`, `width.elf`, `diamond.elf` and `loop.elf` enable
-Ghidra automatic analysis at the known entry 0x401000. The runner requires repeated Ferrodora analysis
-to be byte-identical. It compares facts by key, ignoring line order and
-rejecting duplicate keys. Function body ranges and basic block endpoints
-are inclusive. Jump references, block successors, instruction text and
-ordered p-code operations must match exactly. For conditional blocks,
+The runner enables Ghidra automatic analysis at the known entry `0x401000`
+for `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf` and `calls.elf`.
+It requires byte-identical output from repeated Ferrodora runs and compares
+facts by key, ignoring line order and rejecting duplicate keys. Function
+body ranges and basic block endpoints are inclusive. Jump and call references,
+local block successors, instruction text and ordered p-code operations must
+match exactly. For conditional blocks,
 `FlowFacts.java` uses Ghidra's edge types to distinguish the taken target
-from fallthrough, independently of iteration order. Operand offsets are hexadecimal
-and sizes are bytes. The LOAD space identifier is normalized to zero only
-after checking that Ghidra selected default RAM.
+from fallthrough, independently of iteration order. The exporter records
+call references by instruction address and excludes call edges from the
+local graph. In `calls.elf`, the first call is inside the entry block and
+the second returns to a branch target. The comparison covers the caller.
+Operand offsets are hexadecimal and sizes are bytes. LOAD and STORE space
+identifiers are normalized to zero only after checking that Ghidra selected
+default RAM.
 
 For `flow.elf`, `width.elf` and `diamond.elf`, the runner compares the complete
 decompiled body inside the outer braces after trimming and collapsing
 whitespace. Function signatures, calling conventions and names are excluded.
-For `loop.elf`, Ghidra also reconstructs a `do … while` loop. The C comparison
-requires one terminal hexadecimal constant return and compares that statement
-only. The full control-flow graph and p-code checks still apply.
+Ghidra also reconstructs a loop in `loop.elf` and a conditional and two calls
+in `calls.elf`. For these fixtures, the C comparison requires one terminal
+hexadecimal constant return and compares that statement only. The full local
+control-flow graph, references and p-code checks still apply.
 
 To rebuild the fixtures with GNU binutils, run these commands in `fixtures/`
 and review hashes before changing the pins.
@@ -894,6 +901,8 @@ as --64 -o /tmp/ferrodiamond.o diamond.s
 ld --build-id=none -e diamond -o diamond.elf /tmp/ferrodiamond.o
 as --64 -o /tmp/ferroloop.o loop.s
 ld --build-id=none -e countdown -o loop.elf /tmp/ferroloop.o
+as --64 -o /tmp/ferrocalls.o calls.s
+ld --build-id=none -e caller -o calls.elf /tmp/ferrocalls.o
 ```
 
 `python3 tests/parity/inventory.py` enumerates every `Module.manifest` and

@@ -29,6 +29,7 @@ HASHES = {
     'flow.elf': '86177916d650d99b6c3fb2a732176bb4060b9ad415f8354a66f0b4181fda3aa5',
     'diamond.elf': 'c23b2146d84e34080d43e53af3b29a4db7d294a5e0301603c49903268ec11924',
     'loop.elf': 'b26e23d99fb1748f6744c475746be59312cc95424617bd95f6f3ea034620eb2e',
+    'calls.elf': '8d80dd7dc77232b3286e0b367a7a2bbfd54ce0c4e9c5820e86c2e06ed54ff5a3',
     'tables.pe': '3a847df97e6435e5e4f1cbe208c88993c2c89550da2b15f1483ec760259e8ee9',
     'metadata.pe': 'e33379df4791af25e76c1ef9ffc0bb3ea5442466f932fbe53065b94884ab8440',
     'tls.pe': 'e7f1f07c67ae5309bff4a83092c2dbd33f98089e67fc468ea2b6c3bcd33d75de',
@@ -42,7 +43,7 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-ANALYSIS = ('flow', 'width', 'diamond', 'loop')
+ANALYSIS = ('flow', 'width', 'diamond', 'loop', 'calls')
 OBJECT_SPACES = {
     'ppc': ('ram', None),
     'pic30': ('rom', 'ram'),
@@ -169,9 +170,9 @@ def main():
                 if facts != run(command, stdout=subprocess.PIPE).stdout:
                     raise ValueError('analysis changed between runs')
                 ferro = parse_facts(facts.splitlines())
-                if kind == 'loop':
-                    # Only the final constant return is in scope for the countdown.
-                    # Ghidra also emits a structured loop, which Ferrodora lacks.
+                if kind in ('loop', 'calls'):
+                    # Ghidra also reconstructs loops and calls in C. Compare the
+                    # final constant return independently of those statements.
                     for facts in (ghidra, ferro):
                         body = facts.pop('statement')
                         final = re.search(r'\breturn 0x[0-9a-f]+;$', body)

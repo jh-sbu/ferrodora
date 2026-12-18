@@ -41,8 +41,9 @@ pub struct Function {
     pub return_value: Option<u64>,
 }
 
-/// Follow both arms of direct branches. Each address must decode in a single
-/// context, and every reachable instruction must have supported control flow.
+/// Follow both arms of direct branches and assume direct calls return.
+/// Only the return site is followed for calls. Each reachable instruction
+/// must decode in a single context and have supported control flow.
 pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Error>> {
     let arch = architecture(program, entry)?;
     let mut instructions = BTreeMap::<u64, Instruction>::new();
@@ -67,7 +68,10 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         {
             return Err(format!("overlapping instructions at {pc:#x}").into());
         }
-        if matches!(ins.flow, Flow::Call { .. } | Flow::Indirect | Flow::Complex) {
+        if matches!(
+            ins.flow,
+            Flow::Call { target: None, .. } | Flow::Indirect | Flow::Complex
+        ) {
             return Err(format!("unsupported function control flow at {pc:#x}").into());
         }
         if let Some(target) = ins.flow.jump_target() {
@@ -99,7 +103,10 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
         if leaders.contains(&pc) {
             start = pc;
         }
-        if matches!(ins.flow, Flow::Next(next) if !leaders.contains(&next)) {
+        // Like Ghidra's BasicBlockModel, keep returning calls inside a block
+        // unless their return site is itself a block start.
+        let fallthrough = ins.flow.fallthrough();
+        if fallthrough.is_some_and(|next| !leaders.contains(&next)) {
             continue;
         }
         blocks.insert(
@@ -107,7 +114,7 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
             BasicBlock {
                 end: range.end(),
                 jump: ins.flow.jump_target(),
-                fallthrough: ins.flow.fallthrough(),
+                fallthrough,
             },
         );
     }
@@ -123,6 +130,14 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
 }
 
 impl Function {
+    /// Direct (call site, target) references in instruction address order.
+    /// Targets need not be mapped and are separate from local CFG successors.
+    pub fn calls(&self) -> impl Iterator<Item = (u64, u64)> {
+        self.instructions
+            .iter()
+            .filter_map(|(&pc, ins)| Some((pc, ins.flow.call_target()?)))
+    }
+
     fn constant_return(&self, arch: Architecture) -> Option<u64> {
         let register = return_register(arch)?;
         let mut result = None;
@@ -251,6 +266,10 @@ fn return_register(arch: Architecture) -> Option<Varnode> {
 }
 
 fn update_return(ins: &Instruction, register: Varnode, mut value: Option<u64>) -> Option<u64> {
+    // A callee can overwrite the return register after any delay slot executes.
+    if matches!(ins.flow, Flow::Call { .. }) {
+        return None;
+    }
     let arch = ins.context.architecture();
     let mut conditional = false;
     // RISC-V li copies an immediate through a unique temporary. Follow only

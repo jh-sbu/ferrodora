@@ -69,6 +69,13 @@ impl Flow {
         }
     }
 
+    fn call_target(self) -> Option<u64> {
+        match self {
+            Self::Call { target, .. } => target,
+            _ => None,
+        }
+    }
+
     fn fallthrough(self) -> Option<u64> {
         match self {
             Self::Next(next)
@@ -1196,15 +1203,8 @@ impl LiftContext {
             delay_slots,
             delay_slot_bytes,
             fallthrough_context,
-            target_context: matches!(
-                flow,
-                Flow::Call {
-                    target: Some(_),
-                    ..
-                } | Flow::Jump(_)
-                    | Flow::Conditional { .. }
-            )
-            .then_some(target),
+            target_context: (flow.jump_target().is_some() || flow.call_target().is_some())
+                .then_some(target),
         })
     }
 }
@@ -1275,6 +1275,8 @@ impl Instruction {
         self.write_ops(out)?;
         if let Some(target) = self.flow.jump_target() {
             writeln!(out, "jump:{:x}={target:x}", self.range.start())?;
+        } else if let Some(target) = self.flow.call_target() {
+            writeln!(out, "call:{:x}={target:x}", self.range.start())?;
         }
         Ok(())
     }

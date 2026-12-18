@@ -2067,14 +2067,13 @@ fn flow_separates_local_pcode_from_external_transfers() {
     ] {
         let p = Program::from_raw(code, BASE).unwrap();
         assert_eq!(lift(&p, BASE).unwrap().flow, flow);
-        if matches!(flow, Flow::Call { .. } | Flow::Indirect | Flow::Complex) {
-            assert!(
-                analyze(&p, BASE)
-                    .unwrap_err()
-                    .to_string()
-                    .contains("control flow")
-            );
-        }
+        let reason = match flow {
+            Flow::Call { target: None, .. } | Flow::Indirect | Flow::Complex => "control flow",
+            // The direct call is valid, but its return site is missing.
+            Flow::Call { .. } => "outside executable block",
+            _ => continue,
+        };
+        assert!(analyze(&p, BASE).unwrap_err().to_string().contains(reason));
     }
 }
 

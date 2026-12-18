@@ -3,6 +3,7 @@
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.program.model.block.BasicBlockModel;
+import ghidra.program.model.pcode.PcodeOp;
 import java.io.PrintWriter;
 
 public class FlowFacts extends GhidraScript {
@@ -26,17 +27,20 @@ public class FlowFacts extends GhidraScript {
                     out.printf("op:%x:%d=%s %s", pc, index++, operand(op.getOutput()), op.getMnemonic());
                     for (int i = 0; i < op.getNumInputs(); i++) {
                         var input = op.getInput(i);
-                        if (i == 0 && op.getOpcode() == ghidra.program.model.pcode.PcodeOp.LOAD) {
+                        if (i == 0 && (op.getOpcode() == PcodeOp.LOAD || op.getOpcode() == PcodeOp.STORE)) {
                             if (input.getOffset() != currentProgram.getAddressFactory().getDefaultAddressSpace().getSpaceID())
-                                throw new Exception("Expected a load from default RAM");
+                                throw new Exception("Expected a memory access in default RAM");
                             out.printf(" const:0:%d", input.getSize());
                         } else out.print(" " + operand(input));
                     }
                     out.println();
                 }
-                for (var ref : ins.getReferencesFrom())
+                for (var ref : ins.getReferencesFrom()) {
                     if (ref.getReferenceType().isJump())
                         out.printf("jump:%x=%x%n", pc, ref.getToAddress().getOffset());
+                    else if (ref.getReferenceType().isCall())
+                        out.printf("call:%x=%x%n", pc, ref.getToAddress().getOffset());
+                }
             }
             var blocks = new BasicBlockModel(currentProgram).getCodeBlocksContaining(body, monitor);
             while (blocks.hasNext()) {
@@ -46,6 +50,8 @@ public class FlowFacts extends GhidraScript {
                 var edges = block.getDestinations(monitor);
                 while (edges.hasNext()) {
                     var edge = edges.next();
+                    // Calls are keyed by instruction above, outside the local CFG.
+                    if (edge.getFlowType().isCall()) continue;
                     String suffix = "";
                     if (block.getFlowType().isConditional())
                         suffix = edge.getFlowType().isFallthrough() ? ":fallthrough" : ":taken";
