@@ -12,6 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'indirect.elf': '51cb87974445fc8806f0016470be6abb267489fd94fc6bebc10a062242ab42ea',
     'arithmetic.elf': '6cfdf192a6988796a3d24d8e0a44465be18476bef7dae56eda99f3f178ed267a',
     'fixups.o': '9cd60d246d0ec574b18fc0770c51b0de08a71d1ab870291e8198940c088aaa5d',
     'rebase64.pe': '1dd81fd08a6e2168eba4e143e58cdaf4d5e6fadee41bb6748631aa82e03d800b',
@@ -46,7 +47,7 @@ HASHES = {
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
 ANALYSIS = ('arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls')
-CALL_GRAPHS = {'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
+CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),
     'pic30': ('rom', 'ram'),

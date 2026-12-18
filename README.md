@@ -333,14 +333,14 @@ The default output uses `edge:START:taken=TARGET` and
 address to a `BasicBlock` with `end`, `jump` and `fallthrough` fields.
 `BasicBlock::successors()` yields distinct destinations in jump-first order.
 
-Each direct call produces a `call:SITE=TARGET` reference. In Rust,
+Each known call produces a `call:SITE=TARGET` reference. In Rust,
 `Function::calls()` yields `(site, target)` pairs in address order. For example,
 `calls.elf` calls the helper at `0x401014` from both `0x401000` and `0x401009`.
 Analysis assumes calls return and continues at the return site after any
 delay slot. A call can occur inside a basic block. The graph shows only
 control flow within the caller. Call targets may be unmapped.
 Use [`callgraph`](#discover-functions-and-export-a-call-graph) to follow
-direct calls, or `analyze` with a callee's entry to inspect its instructions.
+known calls, or `analyze` with a callee's entry to inspect its instructions.
 
 Use `cargo run -- analyze --ssa tests/parity/fixtures/arithmetic.elf 0x401000`
 to inspect register and temporary definitions, operands, users and folded
@@ -358,9 +358,20 @@ including loop back edges. The analyzer prints a C return statement when
 all reachable returns agree on a known ABI result (RAX, X0, R0, a0, v0 or r3).
 It does not reconstruct C calls, loops or conditionals.
 
-Analysis rejects indirect calls and jumps, complex flow, overlapping
+`Function::indirect` records computed transfers separately from the raw lift.
+SSA constants can resolve register and read-only memory targets, including
+ARM exchanges with a known destination mode. Computed jumps extend the CFG
+and split blocks. Analysis revisits the target after discovering new paths
+and withdraws the edge if incoming values disagree. An unknown call prints
+`call:SITE=?` and continues at the return site. An unknown jump prints
+`jump:SITE=?` and ends the path. An undecodable computed destination prints
+`unresolved-jump:SITE=TARGET`. Either unresolved jump suppresses the
+function's constant return. `next` follows a resolved jump.
+
+Analysis rejects complex flow, overlapping
 instructions, conflicting decode contexts at one address and functions
-exceeding 65,536 distinct instructions. Use `lift` to inspect individual
+exceeding 65,536 decode attempts or 1,048,576 instruction visits across
+analysis passes. Use `lift` to inspect individual
 instructions independently of these limits.
 
 `project` saves a self-contained image and entry. `open` recomputes the analysis
@@ -389,11 +400,13 @@ executables, ELF shared objects and PE images with a nonzero entry point.
 Supply a physical instruction address to choose another root or to analyze
 a relocatable ELF object or thin Mach-O image.
 
-Discovery follows direct calls breadth first, carrying the target decode
+Discovery follows direct and resolved indirect calls breadth first, carrying the target decode
 context across calls such as ARM BLX to Thumb. It analyzes each entry once
 and retains each call site, including repeated and recursive calls. Jumps
 stay within the current function. Discovery does not scan for unreferenced
-functions or resolve indirect calls.
+functions. Calls with an unknown address appear as `call:CALLER:SITE=?`
+and as dashed nodes in DOT. `CallGraph::unknown_calls()` yields their caller
+and site addresses.
 
 For example, the first command finds two functions and two calls to the same
 helper. Addresses are hexadecimal and each function lists its inclusive byte
@@ -415,7 +428,7 @@ that address keep the original reason even if they specify a different mode.
 DOT output marks unresolved targets with dashed boxes and labels every edge
 with the call site. The command fails if the root is invalid, calls disagree
 on the decode context of a recovered function, or the graph exceeds 65,536
-instruction decode attempts.
+instruction decode attempts or 1,048,576 analysis visits.
 
 In Rust, `analysis::discover(&program, root)` returns a `CallGraph` with
 `functions` and `unresolved` keyed by address. `CallGraph::calls()` yields
@@ -441,10 +454,10 @@ streams, nested load configuration tables, a partial section table, PE
 rebasing and x86-64 ELF object fixups. Six x86-64 programs compare lifting,
 control flow and constant returns, including a branch with a shared return,
 a countdown loop, integer arithmetic and two direct calls to one helper. Call graph checks cover
-that caller and helper along with a stripped x86-64 program containing
+that caller and helper, an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 314 facts matched across 36 cases** against the local Ghidra 12.3 DEV
+**All 318 facts matched across 37 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -503,10 +516,10 @@ all 4 TriCore variants (`default`, `tc172x`, `tc176x`, `tc29x`), and
 all 13 Toy variants (`BE`/`LE` 32/64, `posStack`, `wordSize2`, `harvard`, `harvard_rev`, `builder`, `builder.align2`), completing all 39 processor modules (202 languages) in the Ghidra 12.3 DEV mirror.
 
 Function analysis covers direct conditional and unconditional branches,
-joins and loops. Automatic discovery builds call graphs from direct calls
-reachable from a root. Register SSA supports def-use queries and constant propagation.
+joins and loops. Automatic discovery builds call graphs from direct and
+resolved indirect calls reachable from a root. Register SSA supports def-use queries and constant propagation.
 Single-function snapshots and
-terminal navigation are initial implementations. Indirect control flow,
+terminal navigation are initial implementations. Jump tables,
 general decompilation, multi-program projects, desktop UI and plugin
 compatibility remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped

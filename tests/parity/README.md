@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **314 facts across
-36 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **318 facts across
+37 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -50,6 +50,7 @@ cannot pass as a shorter set of facts.
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
 | `calls.elf` | x86-64 caller with two direct references to one helper, a branch around the second call and a shared constant return. The call graph also checks the helper's body and both sites. |
+| `indirect.elf` | x86-64 RIP-relative LEA followed by a register call to a helper |
 | `recursive.elf` | Stripped x86-64 image with four functions, six call sites, a shared callee, self-recursion and mutual recursion |
 | `fixups.o` | 16 relocated bytes covering R_X86_64_64, PC32 and 32 |
 | `clr.pe` | COR20 runtime, flags, entry point, metadata version and two stream headers |
@@ -891,13 +892,19 @@ in `calls.elf`. For these fixtures, the C comparison requires one terminal
 hexadecimal constant return and compares that statement only. The full local
 control-flow graph, references and p-code checks still apply.
 
-The `calls-graph` and `recursive` cases run `callgraph` twice using the ELF
+The `calls-graph`, `recursive` and `indirect` cases run `callgraph` twice using the ELF
 entry point. After automatic analysis, `CallGraphFacts.java` enumerates
 Ghidra's function table and the call references in each body. These fixtures
 contain only functions reachable from `0x401000`. The root, complete set of
 function entries, inclusive body ranges and every caller, site and target
 must match exactly. Stripping `recursive.elf` removes function symbols so
-the second case exercises discovery through calls alone.
+that case exercises discovery through calls alone.
+
+The register jump over a padding byte in `tests/indirect.rs` is a separate
+Rust regression. In an ELF experiment with this sequence after the indirect
+call, Ghidra ended the caller at the jump. Ferrodora followed the constant
+LEA destination into the final MOV and RET. The `indirect` parity case
+isolates the call and does not claim parity for this jump.
 
 To rebuild the fixtures with GNU binutils, run these commands in `fixtures/`
 and review hashes before changing the pins.
@@ -915,6 +922,8 @@ as --64 -o /tmp/ferroarithmetic.o arithmetic.s
 ld --build-id=none -e root -o arithmetic.elf /tmp/ferroarithmetic.o
 as --64 -o /tmp/ferrocalls.o calls.s
 ld --build-id=none -e caller -o calls.elf /tmp/ferrocalls.o
+as --64 -o /tmp/ferroindirect.o indirect.s
+ld --build-id=none -e root -o indirect.elf /tmp/ferroindirect.o
 as --64 -o /tmp/ferrorecursive.o recursive.s
 ld --build-id=none -s -e root -o recursive.elf /tmp/ferrorecursive.o
 ```

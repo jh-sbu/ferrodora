@@ -1,4 +1,4 @@
-//! Function discovery from a root and the direct calls reachable from it.
+//! Function discovery from a root and the known calls reachable from it.
 use super::cfg::{AnalysisState, analyze_in_context};
 use super::{Function, LiftContext, architecture};
 use crate::program::Program;
@@ -15,7 +15,7 @@ pub struct CallGraph {
     pub unresolved: BTreeMap<u64, String>,
 }
 
-/// Follow direct calls breadth first, using each call's destination context.
+/// Follow known calls breadth first, using each call's destination context.
 /// An invalid root, conflicting contexts for a recovered function or exhaustion
 /// of the shared instruction budget fails discovery. Other callee errors are
 /// local to the target and leave references from its callers intact.
@@ -50,14 +50,10 @@ pub fn discover(program: &Program<'_>, root: u64) -> Result<CallGraph, Box<dyn E
             }
         };
         state.claim(&function);
-        for ins in function.instructions.values() {
-            let Some(target) = ins.flow.call_target() else {
-                continue;
-            };
-            let context = ins
-                .target_context
-                .expect("direct call has a target context");
-            pending.push_back((target, context));
+        for (&pc, ins) in &function.instructions {
+            if let Some(target) = function.call(pc, ins) {
+                pending.push_back(target);
+            }
         }
         graph.functions.insert(entry, function);
     }
@@ -73,6 +69,13 @@ impl CallGraph {
                 .calls()
                 .map(move |(site, target)| (entry, site, target))
         })
+    }
+
+    /// Indirect calls with no known address, as (caller, site).
+    pub fn unknown_calls(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.functions
+            .iter()
+            .flat_map(|(&entry, f)| f.unknown_calls().map(move |site| (entry, site)))
     }
 
     /// Write inclusive function ranges, unresolved targets and call-site references.
@@ -93,6 +96,9 @@ impl CallGraph {
         }
         for (caller, site, target) in self.calls() {
             writeln!(out, "call:{caller:x}:{site:x}={target:x}")?;
+        }
+        for (caller, site) in self.unknown_calls() {
+            writeln!(out, "call:{caller:x}:{site:x}=?")?;
         }
         Ok(())
     }
@@ -117,6 +123,10 @@ impl CallGraph {
         }
         for (caller, site, target) in self.calls() {
             writeln!(out, "  f{caller:x} -> f{target:x} [label=\"{site:#x}\"];")?;
+        }
+        for (caller, site) in self.unknown_calls() {
+            writeln!(out, "  u{site:x} [style=dashed, label=\"unknown callee\"];")?;
+            writeln!(out, "  f{caller:x} -> u{site:x} [label=\"{site:#x}\"];")?;
         }
         writeln!(out, "}}")
     }

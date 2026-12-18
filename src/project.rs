@@ -97,7 +97,10 @@ impl Project {
             }
             let result = match command {
                 "" => continue,
-                "show" => self.current().write(out).map_err(Into::into),
+                "show" => self
+                    .function
+                    .write_instruction(self.cursor, out)
+                    .map_err(Into::into),
                 "list" => self.function.write(out).map_err(Into::into),
                 "home" => self.go(self.function.entry),
                 "next" => match self.current().flow {
@@ -105,6 +108,10 @@ impl Project {
                     Flow::Conditional { fallthrough, .. } | Flow::Call { fallthrough, .. } => {
                         self.go(fallthrough)
                     }
+                    Flow::Indirect => match self.function.indirect[&self.cursor].target() {
+                        Some(target) => self.go(target),
+                        None => Err("unresolved jump".into()),
+                    },
                     _ => Err("end of function".into()),
                 },
                 "taken" => match self.current().flow {

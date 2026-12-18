@@ -1,5 +1,7 @@
 //! Reachable basic blocks and constant returns for a known function entry.
-use super::{Architecture, Flow, Instruction, LiftContext, REGISTER, architecture, ssa::Ssa};
+use super::{
+    Architecture, Flow, Indirect, Instruction, LiftContext, REGISTER, architecture, ssa::Ssa,
+};
 use crate::address::AddressSet;
 use crate::pcode::Varnode;
 use crate::program::Program;
@@ -13,7 +15,7 @@ use std::io::{self, Write};
 pub struct BasicBlock {
     /// Inclusive end, including any delay slot.
     pub end: u64,
-    /// Direct jump destination, taken when a branch condition holds.
+    /// Known jump destination, taken when a branch condition holds.
     pub jump: Option<u64>,
     /// Sequential destination, after any delay slot.
     pub fallthrough: Option<u64>,
@@ -35,12 +37,14 @@ pub struct Function {
     pub body: AddressSet,
     /// Reachable basic blocks keyed by start address.
     pub blocks: BTreeMap<u64, BasicBlock>,
+    /// Computed jumps and calls keyed by instruction address.
+    pub indirect: BTreeMap<u64, Indirect>,
     pub ssa: Ssa,
     /// A constant shared by all reachable returns, if known.
     pub return_value: Option<u64>,
 }
 
-/// Follow both arms of direct branches and assume direct calls return.
+/// Follow both arms of direct branches and assume calls return.
 /// Only the return site is followed for calls. Each reachable instruction
 /// must decode in a single context and have supported control flow.
 pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Error>> {
@@ -53,13 +57,14 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
 #[derive(Default)]
 pub(super) struct AnalysisState {
     attempts: usize,
+    visits: usize,
     /// Disjoint inclusive ranges already assigned to other functions.
     claimed: BTreeMap<u64, u64>,
 }
 
 impl AnalysisState {
     pub fn over_budget(&self) -> bool {
-        self.attempts > 65_536
+        self.attempts > 65_536 || self.visits > 1_048_576
     }
 
     /// Reserve the body only after every path has decoded successfully.
@@ -76,107 +81,229 @@ pub(super) fn analyze_in_context(
     context: LiftContext,
     state: &mut AnalysisState,
 ) -> Result<Function, Box<dyn Error>> {
-    let mut instructions = BTreeMap::<u64, Instruction>::new();
-    let mut leaders = BTreeSet::from([entry]);
-    let mut pending = vec![(entry, context)];
-    while let Some((pc, context)) = pending.pop() {
-        if let Some(previous) = instructions.get(&pc) {
-            if previous.context != context {
-                return Err(format!("conflicting instruction contexts at {pc:#x}").into());
-            }
-            continue;
-        }
-        state.attempts += 1;
-        if state.over_budget() {
-            return Err("instruction budget exceeded".into());
-        }
-        let ins = context.lift(program, pc)?;
-        let range = ins.execution_range();
-        if state
-            .claimed
-            .range(..=range.end())
-            .next_back()
-            .is_some_and(|(_, &end)| end >= pc)
-        {
-            return Err(format!("overlapping function bodies at {pc:#x}").into());
-        }
-        if instructions
-            .range(..=range.end())
-            .next_back()
-            .is_some_and(|(_, prev)| prev.execution_range().intersects(range))
-        {
-            return Err(format!("overlapping instructions at {pc:#x}").into());
-        }
-        if matches!(
-            ins.flow,
-            Flow::Call { target: None, .. } | Flow::Indirect | Flow::Complex
-        ) {
-            return Err(format!("unsupported function control flow at {pc:#x}").into());
-        }
-        if let Some(target) = ins.flow.jump_target() {
-            leaders.insert(target);
-            pending.push((
-                target,
-                ins.target_context
-                    .expect("direct jump has a target context"),
-            ));
-        }
-        if let Some(next) = ins.flow.fallthrough() {
-            // A fallthrough across the end of the address space is not contiguous.
-            if matches!(ins.flow, Flow::Conditional { .. }) || next <= pc {
-                leaders.insert(next);
-            }
-            pending.push((next, ins.fallthrough_context));
-        }
-        instructions.insert(pc, ins);
-    }
-
-    // Only partition after discovery. A back edge can split an already
-    // decoded sequence, and a join may be reached by fallthrough first.
-    let mut blocks = BTreeMap::new();
-    let mut body = AddressSet::new();
-    let mut start = entry;
-    for (&pc, ins) in &instructions {
-        let range = ins.execution_range();
-        body.insert(range);
-        if leaders.contains(&pc) {
-            start = pc;
-        }
-        // Like Ghidra's BasicBlockModel, keep returning calls inside a block
-        // unless their return site is itself a block start.
-        let fallthrough = ins.flow.fallthrough();
-        if fallthrough.is_some_and(|next| !leaders.contains(&next)) {
-            continue;
-        }
-        blocks.insert(
-            start,
-            BasicBlock {
-                end: range.end(),
-                jump: ins.flow.jump_target(),
-                fallthrough,
-            },
-        );
-    }
     let mut function = Function {
         entry,
-        instructions,
-        body,
-        blocks,
+        instructions: BTreeMap::new(),
+        body: AddressSet::new(),
+        blocks: BTreeMap::new(),
+        indirect: BTreeMap::new(),
         ssa: Ssa::default(),
         return_value: None,
     };
-    function.ssa = Ssa::build(&function, program);
-    function.return_value = function.ssa.constant_return();
+    function.extend(program, state, vec![(entry, context)])?;
+    let mut rejected = BTreeSet::new();
+    loop {
+        // Bound the cost of rebuilding SSA for long chains of computed jumps.
+        state.visits += function.instructions.len();
+        if state.over_budget() {
+            return Err("analysis budget exceeded".into());
+        }
+        function.partition();
+        function.ssa = Ssa::build(&function, program);
+        let mut candidates = Vec::new();
+        let mut unstable = false;
+        for (&pc, ins) in &function.instructions {
+            if !matches!(ins.flow, Flow::Call { target: None, .. } | Flow::Indirect) {
+                continue;
+            }
+            let computed = function.resolve(pc, ins).unwrap_or(Indirect::Unknown);
+            if matches!(ins.flow, Flow::Call { .. }) {
+                function.indirect.insert(pc, computed);
+            } else if rejected.contains(&pc) {
+                if let Some(Indirect::InvalidJump(address)) = function.indirect.get(&pc)
+                    && computed.target() != Some(*address)
+                {
+                    function.indirect.insert(pc, Indirect::Unknown);
+                }
+                function.indirect.entry(pc).or_insert(Indirect::Unknown);
+            } else if let Some(previous) = function.indirect.get(&pc)
+                && *previous != Indirect::Unknown
+            {
+                // A new back edge can disprove a previously constant target.
+                if *previous != computed {
+                    function.indirect.insert(pc, Indirect::Unknown);
+                    rejected.insert(pc);
+                    unstable = true;
+                }
+            } else if computed == Indirect::Unknown {
+                function.indirect.insert(pc, computed);
+            } else {
+                candidates.push((pc, computed));
+            }
+        }
+        if unstable {
+            function.prune();
+            continue;
+        }
+        let mut changed = false;
+        for (pc, computed) in candidates {
+            let Indirect::Target { address, context } = computed else {
+                unreachable!()
+            };
+            match function.extend(program, state, vec![(address, context)]) {
+                Ok(()) => {
+                    function.indirect.insert(pc, computed);
+                    changed = true;
+                }
+                Err(e) if state.over_budget() => return Err(e),
+                Err(_) => {
+                    rejected.insert(pc);
+                    function.indirect.insert(pc, Indirect::InvalidJump(address));
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    if !function
+        .indirect
+        .iter()
+        .any(|(pc, t)| function.instructions[pc].flow == Flow::Indirect && t.target().is_none())
+    {
+        function.return_value = function.ssa.constant_return();
+    }
     Ok(function)
 }
 
 impl Function {
-    /// Direct (call site, target) references in instruction address order.
+    // Decode the direct closure of a candidate atomically. If a speculative
+    // path fails, keep all previously accepted instructions and no new ones.
+    fn extend(
+        &mut self,
+        program: &Program<'_>,
+        state: &mut AnalysisState,
+        mut pending: Vec<(u64, LiftContext)>,
+    ) -> Result<(), Box<dyn Error>> {
+        let instructions = &mut self.instructions;
+        let mut added = Vec::new();
+        let result = (|| {
+            while let Some((pc, context)) = pending.pop() {
+                if let Some(previous) = instructions.get(&pc) {
+                    if previous.context != context {
+                        return Err(format!("conflicting instruction contexts at {pc:#x}").into());
+                    }
+                    continue;
+                }
+                state.attempts += 1;
+                if state.over_budget() {
+                    return Err("instruction budget exceeded".into());
+                }
+                let ins = context.lift(program, pc)?;
+                let range = ins.execution_range();
+                if state
+                    .claimed
+                    .range(..=range.end())
+                    .next_back()
+                    .is_some_and(|(_, &end)| end >= pc)
+                {
+                    return Err(format!("overlapping function bodies at {pc:#x}").into());
+                }
+                if instructions
+                    .range(..=range.end())
+                    .next_back()
+                    .is_some_and(|(_, prev)| prev.execution_range().intersects(range))
+                {
+                    return Err(format!("overlapping instructions at {pc:#x}").into());
+                }
+                if ins.flow == Flow::Complex {
+                    return Err(format!("unsupported function control flow at {pc:#x}").into());
+                }
+                if let Some(target) = ins.flow.jump_target() {
+                    pending.push((
+                        target,
+                        ins.target_context
+                            .expect("direct jump has a target context"),
+                    ));
+                }
+                if let Some(next) = ins.flow.fallthrough() {
+                    pending.push((next, ins.fallthrough_context));
+                }
+                added.push(pc);
+                instructions.insert(pc, ins);
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            for pc in added {
+                instructions.remove(&pc);
+            }
+        }
+        result
+    }
+
+    fn prune(&mut self) {
+        let mut pending = vec![self.entry];
+        let mut reachable = BTreeSet::new();
+        while let Some(pc) = pending.pop() {
+            if !reachable.insert(pc) {
+                continue;
+            }
+            let flow = self.instructions[&pc].flow;
+            pending.extend(flow.fallthrough());
+            pending.extend(flow.jump_target());
+            if flow == Flow::Indirect {
+                pending.extend(self.indirect.get(&pc).and_then(Indirect::target));
+            }
+        }
+        self.instructions.retain(|pc, _| reachable.contains(pc));
+        self.indirect.retain(|pc, _| reachable.contains(pc));
+    }
+
+    // A new jump can split an already decoded block.
+    fn partition(&mut self) {
+        let entry = self.entry;
+        let instructions = &self.instructions;
+        let jump = |pc: &u64, flow: Flow| {
+            if flow == Flow::Indirect {
+                self.indirect.get(pc).and_then(Indirect::target)
+            } else {
+                flow.jump_target()
+            }
+        };
+        let mut leaders = BTreeSet::from([entry]);
+        for (pc, ins) in instructions {
+            leaders.extend(jump(pc, ins.flow));
+            if let Some(next) = ins.flow.fallthrough()
+                && (matches!(ins.flow, Flow::Conditional { .. }) || next <= *pc)
+            {
+                leaders.insert(next);
+            }
+        }
+        let mut blocks = BTreeMap::new();
+        let mut body = AddressSet::new();
+        let mut start = entry;
+        for (&pc, ins) in instructions {
+            let range = ins.execution_range();
+            body.insert(range);
+            if leaders.contains(&pc) {
+                start = pc;
+            }
+            // Like Ghidra's BasicBlockModel, keep returning calls inside a block
+            // unless their return site is itself a block start.
+            let fallthrough = ins.flow.fallthrough();
+            if fallthrough.is_some_and(|next| !leaders.contains(&next)) {
+                continue;
+            }
+            blocks.insert(
+                start,
+                BasicBlock {
+                    end: range.end(),
+                    jump: jump(&pc, ins.flow),
+                    fallthrough,
+                },
+            );
+        }
+        self.blocks = blocks;
+        self.body = body;
+    }
+
+    /// Known (call site, target) references in instruction address order.
     /// Targets need not be mapped and are separate from local CFG successors.
     pub fn calls(&self) -> impl Iterator<Item = (u64, u64)> {
         self.instructions
             .iter()
-            .filter_map(|(&pc, ins)| Some((pc, ins.flow.call_target()?)))
+            .filter_map(|(&pc, ins)| Some((pc, self.call(pc, ins)?.0)))
     }
 
     pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
@@ -197,11 +324,31 @@ impl Function {
                 (None, None) => {}
             }
         }
-        for ins in self.instructions.values() {
-            ins.write(out)?;
+        for &pc in self.instructions.keys() {
+            self.write_instruction(pc, out)?;
         }
         if let Some(value) = self.return_value {
             writeln!(out, "statement=return {value:#x};")?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn write_instruction(&self, pc: u64, out: &mut impl Write) -> io::Result<()> {
+        let ins = &self.instructions[&pc];
+        ins.write(out)?;
+        if let Some(transfer) = self.indirect.get(&pc) {
+            let kind = if ins.flow == Flow::Indirect {
+                "jump"
+            } else {
+                "call"
+            };
+            match transfer {
+                Indirect::Target { address, .. } => writeln!(out, "{kind}:{pc:x}={address:x}")?,
+                Indirect::Unknown => writeln!(out, "{kind}:{pc:x}=?")?,
+                Indirect::InvalidJump(address) => {
+                    writeln!(out, "unresolved-jump:{pc:x}={address:x}")?
+                }
+            }
         }
         Ok(())
     }
@@ -226,6 +373,17 @@ impl Function {
                 write!(out, "{pc:#x}  {text}<BR ALIGN=\"LEFT\"/>")?;
             }
             writeln!(out, ">];")?;
+            if let Some((&pc, ins)) = self.instructions.range(start..=block.end).next_back()
+                && ins.flow == Flow::Indirect
+                && block.jump.is_none()
+            {
+                let label = match self.indirect[&pc] {
+                    Indirect::InvalidJump(target) => format!("{target:#x} (unresolved)"),
+                    _ => "unknown jump".into(),
+                };
+                writeln!(out, "  u{pc:x} [style=dashed, label=\"{label}\"];")?;
+                writeln!(out, "  b{start:x} -> u{pc:x} [style=dashed];")?;
+            }
             if let Some(target) = block.jump {
                 let label = if block.fallthrough.is_some() {
                     "taken"

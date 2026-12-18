@@ -1,6 +1,7 @@
-//! Native SLEIGH lifting, function control flow and direct call graphs.
+//! Native SLEIGH lifting, function control flow and call graphs.
 mod callgraph;
 mod cfg;
+mod indirect;
 mod packed;
 mod riscv_csr;
 mod sleigh;
@@ -12,6 +13,7 @@ use crate::pcode::{Opcode, PcodeOp, Varnode};
 use crate::program::{Format, Program};
 pub use callgraph::{CallGraph, discover};
 pub use cfg::{BasicBlock, Function, analyze};
+pub use indirect::Indirect;
 use std::error::Error;
 use std::io::{self, Write};
 

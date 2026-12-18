@@ -216,8 +216,8 @@ fn return_constants_require_agreement_across_joins_and_exits() {
 fn rejects_invalid_code_on_either_arm_and_overlapping_targets() {
     for (code, reason) in [
         (&[0x74, 1, 0xc3][..], "outside executable block"),
-        (&[0x74, 1, 0xc3, 0xff, 0xd0], "control flow"),
-        (&[0x74, 2, 0xff, 0x20, 0xc3], "control flow"),
+        (&[0x74, 1, 0xc3, 0xff, 0xd0], "outside executable block"),
+        (&[0x74, 2, 0xf3, 0xa4, 0xc3], "control flow"),
         (&[0x74, 1, 0xb8, 0xc3, 0, 0, 0, 0xc3], "overlapping"),
     ] {
         let error = analyze(&Program::from_raw(code, 0).unwrap(), 0).unwrap_err();

@@ -56,10 +56,10 @@ fn discovers_transitive_shared_and_recursive_targets_without_symbols() {
 #[test]
 fn preserves_unresolved_calls_and_continues_with_other_callees() {
     let graph = raw(&[
-        0xe8, 11, 0, 0, 0, // call 16 (unsupported indirect jump)
+        0xe8, 11, 0, 0, 0, // call 16 (complex REP flow)
         0xe8, 9, 0, 0, 0, // call 19 (unmapped)
         0xe8, 3, 0, 0, 0, // call 18 (valid leaf)
-        0xc3, 0xff, 0xe0, 0xc3,
+        0xc3, 0xf3, 0xa4, 0xc3,
     ]);
     assert_eq!(graph.functions.keys().copied().collect::<Vec<_>>(), [0, 18]);
     assert_eq!(graph.unresolved.len(), 2);
