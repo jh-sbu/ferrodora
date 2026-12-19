@@ -69,6 +69,9 @@ pub struct Ssa {
     pub predecessors: BTreeMap<u64, Vec<u64>>,
     /// Map instruction and p-code index to the corresponding SSA operation.
     pub operations: BTreeMap<(u64, usize), ValueId>,
+    /// Possible register inputs keyed by call operation ID. Multiple reaching
+    /// definitions can represent alternatives, not positional arguments.
+    pub call_inputs: BTreeMap<ValueId, Vec<ValueId>>,
     /// ABI result read at each return site, when the ABI is known.
     pub returns: BTreeMap<u64, ValueId>,
 }
@@ -257,9 +260,7 @@ struct Builder {
     phis: Vec<(u64, Varnode, ValueId)>,
     views: HashMap<(ValueId, Varnode), ValueId>,
     call_sp: BTreeMap<u64, ValueId>,
-    call_args: Vec<ValueId>,
-    call_arg_queries: Vec<(u64, Varnode)>,
-    has_calls: bool,
+    call_arg_queries: Vec<(ValueId, u64, Varnode)>,
     return_sp: BTreeMap<u64, ValueId>,
     return_callee_saved: HashMap<Varnode, BTreeMap<u64, ValueId>>,
     graph: Ssa,
@@ -391,29 +392,30 @@ impl Builder {
         }
     }
 
-    fn record_call_args(&mut self, start: u64) {
+    fn record_call_args(&mut self, start: u64, call: ValueId) {
+        let args = self.graph.call_inputs.entry(call).or_default();
         let block = &self.blocks[&start];
         if let Some(ref abi) = self.abi {
             for v in abi.call_inputs() {
                 if let Some(id) = last_write(&block.writes, v) {
-                    self.call_args.push(id);
+                    args.push(id);
                 } else if let Some(&id) = block.incoming.get(&v) {
-                    self.call_args.push(id);
+                    args.push(id);
                 } else if block.clobber.is_none()
                     && (block.call_clobber.is_none() || abi.is_callee_saved(v))
                 {
-                    self.call_arg_queries.push((start, v));
+                    self.call_arg_queries.push((call, start, v));
                 }
             }
         } else {
             for (&reg, &id) in &block.writes {
                 if Some(reg) != self.stack_pointer {
-                    self.call_args.push(id);
+                    args.push(id);
                 }
             }
             for (&reg, &id) in &block.incoming {
                 if Some(reg) != self.stack_pointer {
-                    self.call_args.push(id);
+                    args.push(id);
                 }
             }
         }
@@ -450,8 +452,7 @@ impl Builder {
             );
             self.graph.operations.insert((pc, index), id);
             if matches!(op.opcode, Opcode::Call | Opcode::Callind) {
-                self.has_calls = true;
-                self.record_call_args(start);
+                self.record_call_args(start, id);
                 let sp_after = if let Some(sp) = self.stack_pointer {
                     let pre_sp = self.register(start, sp);
                     self.call_sp.insert(pc, pre_sp);
@@ -563,10 +564,15 @@ impl Builder {
         self.graph.rebuild_users();
         // Resolve call argument queries across all CFG predecessors before
         // consuming `self.blocks`.
-        let mut call_args = std::mem::take(&mut self.call_args);
-        for (block_start, v) in std::mem::take(&mut self.call_arg_queries) {
-            self.collect_reaching_defs(block_start, v, &mut call_args);
+        let mut inputs = std::mem::take(&mut self.graph.call_inputs);
+        for (call, block_start, v) in std::mem::take(&mut self.call_arg_queries) {
+            self.collect_reaching_defs(block_start, v, inputs.get_mut(&call).unwrap());
         }
+        for ids in inputs.values_mut() {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        self.graph.call_inputs = inputs;
         self.graph.predecessors = self
             .blocks
             .into_iter()
@@ -575,8 +581,7 @@ impl Builder {
         fold::propagate(&mut self.graph, program, self.stack_pointer);
 
         let call_clobber_offset = self.abi.as_ref().map_or(0, |a| a.stack_param_offset);
-        let snapshot =
-            |graph: &Ssa| memory::snapshot(graph, &call_args, self.has_calls, &self.call_sp);
+        let snapshot = |graph: &Ssa| memory::snapshot(graph, &self.call_sp);
         let mut facts = snapshot(&self.graph);
         let mut passes = 0;
         let escaped = loop {

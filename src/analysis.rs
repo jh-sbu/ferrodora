@@ -2,6 +2,7 @@
 mod abi;
 mod callgraph;
 mod cfg;
+mod expressions;
 mod indirect;
 mod packed;
 mod riscv_csr;
@@ -20,6 +21,7 @@ pub use abi::{
 };
 pub use callgraph::{CallGraph, discover};
 pub use cfg::{BasicBlock, Function, analyze};
+pub use expressions::{Effect, Expression, ExpressionKind, Expressions};
 pub use indirect::Indirect;
 pub use ssa::{StackFrame, StackSlot, StackSlotKind};
 use std::error::Error;

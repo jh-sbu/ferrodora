@@ -315,6 +315,8 @@ cargo run -- analyze tests/parity/fixtures/calls.elf 0x401000
 cargo run -- analyze tests/parity/fixtures/switch.elf 0x401000
 cargo run -- analyze --structure tests/parity/fixtures/diamond.elf 0x401000
 cargo run -- analyze --structure tests/parity/fixtures/loop.elf 0x401000
+cargo run -- analyze --expressions tests/parity/fixtures/diamond.elf 0x401000
+cargo run -- analyze --expressions tests/parity/fixtures/relative.elf 0x401000
 cargo run -- analyze --dot tests/parity/fixtures/relative.elf 0x401000 > switch.dot
 cargo run -- analyze --dot tests/parity/fixtures/loop.elf 0x401000 > loop.dot
 cargo run -- project tests/parity/fixtures/diamond.elf 0x401000 diamond.frd
@@ -379,6 +381,30 @@ values. Storage uses the numeric space ID, hexadecimal offset and byte size.
 `Function::ssa` exposes the same graph in Rust. Each operation has a value ID,
 including stores and transfers. Phi operands identify the incoming block
 or external entry. A temporary belongs to one instruction.
+
+Use `analyze --expressions` or `Function::expressions()` to follow the values
+used by control transfers, memory operations, calls and ABI returns. For
+example, the branch and result in `diamond.elf` reduce to these expressions.
+
+```text
+0x401002.0 CBRANCH(0x40100c:8, INT_EQUAL:1(arg0:4, 0x0:4))
+0x401011 result = 0x2a:8
+```
+
+The suffix gives the width in bytes. Here the branch tests the first
+parameter against zero at 32 bits, and the function returns 42 at 64 bits.
+`result` is the ABI value. The p-code `RETURN` operand is the destination
+address for the machine return.
+
+The pass folds constants, simplifies comparisons and redundant register
+views, removes copies and unused flag computations, and inlines single-use
+arithmetic. Shared computations and loop-carried phi nodes use `%ID` names
+from the original SSA. Phi inputs retain their predecessor labels.
+Loads, stores, calls, potentially trapping integer division and opaque
+operations stay at their instruction and p-code index. A known stack value
+can replace a load's result while the read remains visible. At calls,
+`may-read` lists possible reaching register definitions. Multiple definitions
+may reach the same register on different paths.
 
 Integer arithmetic, bit operations, comparisons, extensions and reads of
 initialized, read-only image bytes can produce constants up to 64 bits.
@@ -593,9 +619,10 @@ bounded jump tables. Automatic discovery follows direct and resolved
 indirect calls from a root. Register and memory SSA support def-use queries,
 constant propagation, stack-frame recovery, ABI-aware call preservation and
 function signature recovery. Control-flow structuring recovers dominators,
-post-dominators, natural loops and conditional regions. Single-function
-snapshots and terminal navigation are initial implementations. General
-expression recovery and C emission, multi-program projects, desktop UI and plugin compatibility
-remain open. Run
+post-dominators, natural loops and conditional regions. Expression recovery
+builds shared, width-preserving expressions from SSA. Single-function
+snapshots and terminal navigation are initial implementations. General C
+emission, multi-program projects, desktop UI and plugin compatibility remain
+open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
 comparisons and outstanding modules and language IDs.

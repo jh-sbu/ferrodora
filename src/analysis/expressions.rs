@@ -1,0 +1,329 @@
+//! Width-preserving expression recovery over the final register and memory SSA.
+mod display;
+mod simplify;
+
+use super::ssa::{Definition, Ssa, ValueId};
+use super::{CONSTANT, Function, ParameterLocation, RAM, REGISTER, STACK, UNIQUE};
+use crate::pcode::{Opcode, Varnode};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// Operands are expression IDs. Widths are in bytes, as in p-code.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Expression {
+    /// Original SSA output, including the width of this intermediate result.
+    pub storage: Varnode,
+    pub kind: ExpressionKind,
+    pub inputs: Vec<ValueId>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ExpressionKind {
+    Constant(u64),
+    /// Displacement from the stack pointer on entry.
+    StackAddress(i64),
+    Parameter(usize),
+    Input,
+    /// A value whose precise definition is unknown, even if sources are available.
+    Clobber {
+        pc: u64,
+    },
+    /// Read the result of an effect at its original site.
+    Result {
+        pc: u64,
+        index: usize,
+    },
+    /// A side-effect-free p-code operation.
+    Op(Opcode),
+    Extract {
+        shift: u32,
+    },
+    StackAdjust {
+        delta: i64,
+    },
+    Phi {
+        block: u64,
+        predecessors: Vec<Option<u64>>,
+    },
+}
+
+/// An operation retained at its instruction and p-code index, even if its
+/// result is unused or can be replaced by a known value.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Effect {
+    pub opcode: Opcode,
+    pub inputs: Vec<ValueId>,
+    /// Direct RAM operands by input index, even after memory forwarding.
+    pub direct_reads: Vec<(usize, Varnode)>,
+    pub output: Option<Varnode>,
+    /// Named result when a live expression needs the effect's computed value.
+    pub result: Option<ValueId>,
+    /// Possible reaching register definitions at a call, not an argument list.
+    pub possible_inputs: Vec<(Varnode, ValueId)>,
+}
+
+#[derive(Debug, Default)]
+pub struct Expressions {
+    /// Live expressions keyed by the defining SSA value ID after simplification.
+    pub values: BTreeMap<ValueId, Expression>,
+    /// Operations keyed by (instruction address, p-code index).
+    pub effects: BTreeMap<(u64, usize), Effect>,
+    /// Implicit ABI results, separate from the machine RETURN destination.
+    pub returns: BTreeMap<u64, ValueId>,
+    /// Phi nodes and shared computations that should be named instead of inlined.
+    pub temporaries: BTreeSet<ValueId>,
+}
+
+impl Function {
+    /// Recover a shared expression graph without changing the underlying SSA.
+    pub fn expressions(&self) -> Expressions {
+        let mut params = HashMap::new();
+        if let Some(signature) = &self.signature {
+            for parameter in &signature.parameters {
+                let v = match parameter.location {
+                    ParameterLocation::Register { varnode, .. } => varnode,
+                    ParameterLocation::Stack { offset, size } => Varnode {
+                        space: STACK,
+                        offset: offset as u64,
+                        size,
+                    },
+                };
+                params.insert(v, parameter.index);
+            }
+        }
+        let mut result = Expressions::default();
+        if self
+            .signature
+            .as_ref()
+            .is_none_or(|sig| sig.has_return_value)
+        {
+            result.returns.clone_from(&self.ssa.returns);
+        }
+        for (&site, &id) in &self.ssa.operations {
+            let value = &self.ssa.values[id];
+            let op = &self.instructions[&site.0].ops[site.1];
+            if op
+                .output
+                .is_some_and(|v| matches!(v.space, REGISTER | UNIQUE))
+                && op
+                    .inputs
+                    .iter()
+                    .all(|v| matches!(v.space, REGISTER | UNIQUE | CONSTANT))
+                && pure(op.opcode)
+            {
+                continue;
+            }
+            let possible_inputs = self
+                .ssa
+                .call_inputs
+                .get(&id)
+                .into_iter()
+                .flatten()
+                .filter_map(|&arg| Some((self.ssa.values[arg].storage?, arg)))
+                .collect();
+            let direct_reads = op
+                .inputs
+                .iter()
+                .copied()
+                .enumerate()
+                .filter(|&(slot, v)| {
+                    v.space == RAM
+                        && !(slot == 0
+                            && matches!(op.opcode, Opcode::Call | Opcode::Branch | Opcode::Cbranch))
+                })
+                .collect();
+            result.effects.insert(
+                site,
+                Effect {
+                    opcode: op.opcode,
+                    // Memory SSA appends a reaching definition to LOAD. It is
+                    // evidence for forwarding, not an operand of the machine read.
+                    inputs: value.inputs[..op.inputs.len()].to_vec(),
+                    direct_reads,
+                    output: op.output,
+                    result: None,
+                    possible_inputs,
+                },
+            );
+        }
+        result.recover(&self.ssa, &params);
+        result
+    }
+}
+
+// Keep reads, writes, transfers, potentially trapping division and unfamiliar
+// operations anchored. Unknown p-code must never become movable by default.
+fn pure(opcode: Opcode) -> bool {
+    use Opcode::*;
+    matches!(
+        opcode,
+        Copy | IntEqual
+            | IntNotequal
+            | IntSless
+            | IntSlessequal
+            | IntLess
+            | IntLessequal
+            | IntZext
+            | IntSext
+            | IntAdd
+            | IntSub
+            | IntCarry
+            | IntScarry
+            | IntSborrow
+            | Int2Comp
+            | IntNegate
+            | IntXor
+            | IntAnd
+            | IntOr
+            | IntLeft
+            | IntRight
+            | IntSright
+            | IntMult
+            | BoolNegate
+            | BoolXor
+            | BoolAnd
+            | BoolOr
+            | FloatEqual
+            | FloatNotequal
+            | FloatLess
+            | FloatLessequal
+            | FloatNan
+            | FloatAdd
+            | FloatSub
+            | FloatMult
+            | FloatNeg
+            | FloatAbs
+            | FloatInt2Float
+            | FloatFloat2Float
+            | FloatTrunc
+            | FloatCeil
+            | FloatFloor
+            | FloatRound
+            | Piece
+            | Subpiece
+            | Cast
+            | Ptradd
+            | Ptrsub
+            | Insert
+            | Zpull
+            | Spull
+            | Popcount
+            | Lzcount
+    )
+}
+
+impl Expressions {
+    fn recover(&mut self, ssa: &Ssa, params: &HashMap<Varnode, usize>) {
+        let n = ssa.values.len();
+        let mut aliases: Vec<_> = (0..n).collect();
+        let mut nodes: Vec<Option<Expression>> = (0..n).map(|_| None).collect();
+        let mut pending = vec![];
+        let mut remaining = vec![0; n];
+        // Phis cut all cycles. Resolve their operands after simplifying the
+        // acyclic computations, including definitions added by memory SSA.
+        for (id, v) in ssa.values.iter().enumerate() {
+            if !matches!(v.definition, Definition::Phi { .. }) {
+                remaining[id] = v.inputs.len();
+            }
+            if remaining[id] == 0 {
+                pending.push(id);
+            }
+        }
+        while let Some(id) = pending.pop() {
+            let v = &ssa.values[id];
+            if let Some(storage) = v.storage {
+                let mut inputs: Vec<_> = v.inputs.iter().map(|&i| aliases[i]).collect();
+                let kind = match v.definition {
+                    _ if let Some(c) = v.constant => ExpressionKind::Constant(c),
+                    _ if let Some(off) = v.stack_offset => ExpressionKind::StackAddress(off),
+                    Definition::Literal => ExpressionKind::Constant(storage.offset),
+                    Definition::Input => params
+                        .get(&storage)
+                        .copied()
+                        .map_or(ExpressionKind::Input, ExpressionKind::Parameter),
+                    Definition::Op { pc, index, .. } if self.effects.contains_key(&(pc, index)) => {
+                        ExpressionKind::Result { pc, index }
+                    }
+                    Definition::Op { opcode, .. } => ExpressionKind::Op(opcode),
+                    Definition::Extract { shift } => ExpressionKind::Extract { shift },
+                    Definition::StackAdjust { delta, .. } => ExpressionKind::StackAdjust { delta },
+                    Definition::Clobber { pc } => ExpressionKind::Clobber { pc },
+                    Definition::Phi {
+                        block,
+                        ref predecessors,
+                    } => ExpressionKind::Phi {
+                        block,
+                        predecessors: predecessors.clone(),
+                    },
+                };
+                if matches!(
+                    kind,
+                    ExpressionKind::Constant(_) | ExpressionKind::StackAddress(_)
+                ) {
+                    inputs.clear();
+                }
+                let mut node = Expression {
+                    storage,
+                    kind,
+                    inputs,
+                };
+                if let Some(other) = simplify::rewrite(&mut node, &nodes, ssa, id) {
+                    aliases[id] = other;
+                } else {
+                    if matches!(node.kind, ExpressionKind::Result { .. }) {
+                        node.inputs.clear();
+                    }
+                    nodes[id] = Some(node);
+                }
+            }
+            for &user in &v.users {
+                if remaining[user] != 0 {
+                    remaining[user] -= 1;
+                    if remaining[user] == 0 {
+                        pending.push(user);
+                    }
+                }
+            }
+        }
+
+        simplify::phis(&nodes, &mut aliases);
+        let mut uses = vec![0usize; n];
+        let mut visit = |input: &mut ValueId, pending: &mut Vec<ValueId>| {
+            *input = aliases[*input];
+            uses[*input] += 1;
+            if uses[*input] == 1 {
+                pending.push(*input);
+            }
+        };
+        for effect in self.effects.values_mut() {
+            for input in &mut effect.inputs {
+                visit(input, &mut pending);
+            }
+            for (_, arg) in &mut effect.possible_inputs {
+                visit(arg, &mut pending);
+            }
+        }
+        for input in self.returns.values_mut() {
+            visit(input, &mut pending);
+        }
+
+        // Count live edges after folding. Dead flag computations otherwise
+        // make simple arithmetic look shared and retain unnecessary names.
+        while let Some(id) = pending.pop() {
+            let mut node = nodes[id].take().expect("SSA operand has a definition");
+            if let ExpressionKind::Result { pc, index } = node.kind {
+                self.effects.get_mut(&(pc, index)).unwrap().result = Some(id);
+            }
+            for input in &mut node.inputs {
+                visit(input, &mut pending);
+            }
+            self.values.insert(id, node);
+        }
+        for (&id, node) in &self.values {
+            if matches!(node.kind, ExpressionKind::Phi { .. })
+                || (uses[id] > 1 && !node.inputs.is_empty())
+            {
+                self.temporaries.insert(id);
+            }
+        }
+    }
+}

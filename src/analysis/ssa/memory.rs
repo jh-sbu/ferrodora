@@ -628,17 +628,12 @@ pub(super) struct MemSnapshot {
     call_sp: BTreeMap<u64, i64>,
 }
 
-pub(super) fn snapshot(
-    graph: &Ssa,
-    call_args: &[ValueId],
-    has_calls: bool,
-    call_sp: &BTreeMap<u64, ValueId>,
-) -> MemSnapshot {
+pub(super) fn snapshot(graph: &Ssa, call_sp: &BTreeMap<u64, ValueId>) -> MemSnapshot {
     let derived = compute_stack_derived(graph);
     let mut escaped = graph
         .returns
         .values()
-        .chain(call_args)
+        .chain(graph.call_inputs.values().flatten())
         .any(|&id| derived[id]);
     let mut accesses = HashMap::new();
     for &op_id in graph.operations.values() {
@@ -662,7 +657,7 @@ pub(super) fn snapshot(
         let size = if opcode == Opcode::Store {
             let value = v.inputs[2];
             // A stack spill can also pass the pointer as a stack argument.
-            if derived[value] && (addr.stack_offset.is_none() || has_calls) {
+            if derived[value] && (addr.stack_offset.is_none() || !graph.call_inputs.is_empty()) {
                 escaped = true;
             }
             graph.values[value].storage.map_or(0, |s| s.size)

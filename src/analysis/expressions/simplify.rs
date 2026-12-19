@@ -1,0 +1,171 @@
+use super::{Expression, ExpressionKind::*};
+use crate::analysis::ssa::{Definition, Ssa, ValueId};
+use crate::pcode::Opcode::*;
+
+// Return an equivalent value, or simplify this expression in place. All
+// identities that discard an operation must preserve the result width.
+pub(super) fn rewrite(
+    expr: &mut Expression,
+    nodes: &[Option<Expression>],
+    ssa: &Ssa,
+    id: ValueId,
+) -> Option<ValueId> {
+    let get = |i: ValueId| nodes[i].as_ref().unwrap();
+    let size = expr.storage.size;
+    let same = |i| get(i).storage.size == size;
+    let constant = |i| match get(i).kind {
+        Constant(n) => Some(n),
+        _ => None,
+    };
+    if let Result { .. } = expr.kind {
+        // The memory pass supplies the exact reaching stack version, including
+        // any sub-width extract. Keep the read itself at the original site.
+        if let Definition::Op { opcode: Load, .. } = ssa.values[id].definition
+            && let &[_, address, value] = expr.inputs.as_slice()
+            && ssa.values[address].stack_offset.is_some()
+            && !matches!(get(value).kind, Clobber { .. })
+            && same(value)
+        {
+            return Some(value);
+        }
+        return None;
+    }
+    match (&expr.kind, expr.inputs.as_slice()) {
+        (Op(Copy | Cast | IntZext | IntSext), &[x]) if same(x) => return Some(x),
+        (Op(Subpiece), &[x, offset]) if constant(offset) == Some(0) => {
+            expr.kind = Extract { shift: 0 };
+            expr.inputs = vec![x];
+        }
+        (Op(IntOr | IntAnd | BoolOr | BoolAnd), &[a, b]) if a == b && same(a) => return Some(a),
+        (Op(IntAdd | IntOr | IntXor | IntSub | IntLeft | IntRight | IntSright), &[x, k])
+            if constant(k) == Some(0) && same(x) =>
+        {
+            return Some(x);
+        }
+        (Op(IntAdd | IntOr | IntXor), &[k, x]) if constant(k) == Some(0) && same(x) => {
+            return Some(x);
+        }
+        (Op(IntMult), &[a, b]) => {
+            if constant(a) == Some(1) && same(b) {
+                return Some(b);
+            }
+            if constant(b) == Some(1) && same(a) {
+                return Some(a);
+            }
+        }
+        (Op(IntEqual | IntNotequal), &[a, b]) => {
+            // A zero flag after a full-width subtraction compares its inputs.
+            let diff = if constant(a) == Some(0) {
+                b
+            } else if constant(b) == Some(0) {
+                a
+            } else {
+                return None;
+            };
+            let d = get(diff);
+            if let Op(IntSub) = d.kind
+                && let &[x, y] = d.inputs.as_slice()
+                && get(x).storage.size == d.storage.size
+                && get(y).storage.size == d.storage.size
+            {
+                expr.inputs = vec![x, y];
+            }
+        }
+        (Op(BoolNegate), &[x]) if same(x) => {
+            let child = get(x);
+            let Op(opcode) = child.kind else { return None };
+            let (inverse, swap) = match opcode {
+                IntEqual => (IntNotequal, false),
+                IntNotequal => (IntEqual, false),
+                IntLess => (IntLessequal, true),
+                IntLessequal => (IntLess, true),
+                IntSless => (IntSlessequal, true),
+                IntSlessequal => (IntSless, true),
+                _ => return None,
+            };
+            expr.kind = Op(inverse);
+            expr.inputs.clone_from(&child.inputs);
+            if swap {
+                expr.inputs.reverse();
+            }
+        }
+        _ => {}
+    }
+    if let Extract { shift: 0 } = expr.kind
+        && let &[x] = expr.inputs.as_slice()
+    {
+        if same(x) {
+            return Some(x);
+        }
+        let source = get(x);
+        if let Op(IntZext | IntSext) = source.kind
+            && let &[original] = source.inputs.as_slice()
+            && same(original)
+            && source.storage.size >= size
+        {
+            return Some(original);
+        }
+    }
+    None
+}
+
+// Follow replacement chains iteratively. A loop-invariant phi may refer
+// to itself on a back edge. Ignore that edge, but keep genuine recurrences.
+fn resolve(aliases: &mut [ValueId], mut id: ValueId) -> ValueId {
+    while aliases[id] != id {
+        aliases[id] = aliases[aliases[id]];
+        id = aliases[id];
+    }
+    id
+}
+
+pub(super) fn phis(nodes: &[Option<Expression>], aliases: &mut [ValueId]) {
+    // Demand-driven SSA often creates an outer join before the joins
+    // feeding it. Visit nested phis in postorder, cutting cyclic references.
+    let mut seen = vec![false; nodes.len()];
+    let mut pending = vec![];
+    for root in 0..nodes.len() {
+        if !matches!(
+            &nodes[root],
+            Some(Expression {
+                kind: Phi { .. },
+                ..
+            })
+        ) {
+            continue;
+        }
+        pending.push((root, false));
+        while let Some((id, leaving)) = pending.pop() {
+            let Some(Expression {
+                kind: Phi { .. },
+                inputs,
+                storage,
+            }) = &nodes[id]
+            else {
+                continue;
+            };
+            if !leaving {
+                if !std::mem::replace(&mut seen[id], true) {
+                    pending.push((id, true));
+                    pending.extend(inputs.iter().map(|&i| (aliases[i], false)));
+                }
+                continue;
+            }
+            let mut others = inputs
+                .iter()
+                .map(|&i| resolve(aliases, i))
+                .filter(|&i| i != id);
+            if let Some(first) = others.next()
+                && others.all(|i| i == first)
+                && nodes[first]
+                    .as_ref()
+                    .is_some_and(|v| v.storage.size == storage.size)
+            {
+                aliases[id] = first;
+            }
+        }
+    }
+    for id in 0..aliases.len() {
+        aliases[id] = resolve(aliases, id);
+    }
+}
