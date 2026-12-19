@@ -256,3 +256,194 @@ fn classifies_stack_parameters_and_reloaded_stack_pointers() {
     assert!(text.contains("balanced=true\n"));
     assert!(text.contains("slot:-0x10:4=local"));
 }
+
+#[test]
+fn direct_ram_writes_and_reads_participate_in_memory_ssa() {
+    // 0:  lea rcx, [rip + 0x1000]        -> rcx = 0x1007
+    // 7:  mov dword ptr [rcx], 42
+    // 13: mov dword ptr [rip + 0x0ff0], 1 -> writes 0x1007 directly (COPY to RAM)
+    // 23: mov eax, [rcx]
+    // 25: ret
+    let write_direct = [
+        0x48, 0x8d, 0x0d, 0x00, 0x10, 0x00, 0x00, // lea rcx, [rip+0x1000]
+        0xc7, 0x01, 42, 0, 0, 0, // mov dword [rcx], 42
+        0xc7, 0x05, 0xf0, 0x0f, 0x00, 0x00, 1, 0, 0, 0, // mov dword [rip+0xff0], 1
+        0x8b, 0x01, // mov eax, [rcx]
+        0xc3,
+    ];
+    let f = raw(&write_direct);
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, Some(1));
+
+    // Direct RIP-relative read sees earlier indirect store.
+    // 0:  lea rcx, [rip + 0x1000]        -> rcx = 0x1007
+    // 7:  mov dword ptr [rcx], 42
+    // 13: mov eax, [rip + 0x0ff4]        -> reads 0x1007 directly (next rip = 19 = 0x13)
+    // 19: ret
+    let read_direct = [
+        0x48, 0x8d, 0x0d, 0x00, 0x10, 0x00, 0x00, // lea rcx, [rip+0x1000]
+        0xc7, 0x01, 42, 0, 0, 0, // mov dword [rcx], 42
+        0x8b, 0x05, 0xf4, 0x0f, 0x00, 0x00, // mov eax, [rip+0xff4]
+        0xc3,
+    ];
+    let f = raw(&read_direct);
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, Some(42));
+}
+
+#[test]
+fn oversized_and_indexed_stack_stores_invalidate_overlapping_locals() {
+    // mov dword [rsp - 16], 42
+    // movdqu [rsp - 16], xmm0  (16-byte store)
+    // mov eax, [rsp - 16]
+    // ret
+    let oversized = [
+        0xc7, 0x44, 0x24, 0xf0, 42, 0, 0, 0, // mov dword [rsp-16], 42
+        0xf3, 0x0f, 0x7f, 0x44, 0x24, 0xf0, // movdqu [rsp-16], xmm0
+        0x8b, 0x44, 0x24, 0xf0, // mov eax, [rsp-16]
+        0xc3,
+    ];
+    let f = raw(&oversized);
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, None);
+
+    // mov dword [rsp - 16], 42
+    // mov [rsp + rdi*4 - 16], ecx  (dynamically indexed stack store)
+    // mov eax, [rsp - 16]
+    // ret
+    let indexed = [
+        0xc7, 0x44, 0x24, 0xf0, 42, 0, 0, 0, // mov dword [rsp-16], 42
+        0x89, 0x4c, 0xbc, 0xf0, // mov [rsp + rdi*4 - 16], ecx
+        0x8b, 0x44, 0x24, 0xf0, // mov eax, [rsp-16]
+        0xc3,
+    ];
+    let f = raw(&indexed);
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, None);
+}
+
+#[test]
+fn stack_escape_detects_joins_reloaded_pointers_and_stack_arguments() {
+    // 1. &local crosses a CFG join into RDI before CALL.
+    // 0:  sub rsp, 0x18            (4)
+    // 4:  mov dword [rsp+8], 42    (8)
+    // 12: jz +7 -> 21              (2)
+    // 14: lea rdi, [rsp+8]         (5)
+    // 19: jmp +7 -> 28             (2)
+    // 21: mov rdi, 0               (7)
+    // 28: call +0x20               (5)
+    // 33: mov eax, [rsp+8]         (4)
+    // 37: add rsp, 0x18            (4)
+    // 41: ret                      (1)
+    let join_escape = [
+        0x48, 0x83, 0xec, 0x18, // sub rsp, 0x18
+        0xc7, 0x44, 0x24, 0x08, 42, 0, 0, 0, // mov dword [rsp+8], 42
+        0x74, 0x07, // jz +7
+        0x48, 0x8d, 0x7c, 0x24, 0x08, // lea rdi, [rsp+8]
+        0xeb, 0x07, // jmp +7
+        0x48, 0xc7, 0xc7, 0, 0, 0, 0, // mov rdi, 0
+        0xe8, 0x20, 0, 0, 0, // call +0x20
+        0x8b, 0x44, 0x24, 0x08, // mov eax, [rsp+8]
+        0x48, 0x83, 0xc4, 0x18, // add rsp, 0x18
+        0xc3,
+    ];
+    let f = raw(&join_escape);
+    assert_bidirectional(&f);
+    assert!(f.frame.escaped);
+    assert_eq!(f.return_value, None);
+
+    // 2. &local spilled to stack and reloaded into RDI before CALL.
+    let reloaded_escape = [
+        0x48, 0x83, 0xec, 0x18, // sub rsp, 0x18
+        0xc7, 0x44, 0x24, 0x08, 42, 0, 0, 0, // mov dword [rsp+8], 42
+        0x48, 0x8d, 0x44, 0x24, 0x08, // lea rax, [rsp+8]
+        0x48, 0x89, 0x04, 0x24, // mov [rsp], rax
+        0x48, 0x8b, 0x3c, 0x24, // mov rdi, [rsp]
+        0xe8, 0x20, 0, 0, 0, // call +0x20
+        0x8b, 0x44, 0x24, 0x08, // mov eax, [rsp+8]
+        0x48, 0x83, 0xc4, 0x18, // add rsp, 0x18
+        0xc3,
+    ];
+    let f = raw(&reloaded_escape);
+    assert_bidirectional(&f);
+    assert!(f.frame.escaped);
+    assert_eq!(f.return_value, None);
+
+    // 3. x86 cdecl caller pushes &local as a stack argument.
+    let mut pe32 = include_bytes!("parity/fixtures/config32.pe").to_vec();
+    let cdecl_escape = [
+        0x83, 0xec, 0x08, // sub esp, 8
+        0xc7, 0x44, 0x24, 0x04, 42, 0, 0, 0, // mov dword [esp+4], 42
+        0x8d, 0x44, 0x24, 0x04, // lea eax, [esp+4]
+        0x50, // push eax
+        0xe8, 0x20, 0, 0, 0, // call +0x20
+        0x83, 0xc4, 0x04, // add esp, 4
+        0x8b, 0x44, 0x24, 0x04, // mov eax, [esp+4]
+        0x83, 0xc4, 0x08, // add esp, 8
+        0xc3,
+    ];
+    pe32[0x200..0x200 + cdecl_escape.len()].copy_from_slice(&cdecl_escape);
+    let f = analyze(&Program::from_bytes(&pe32).unwrap(), 0x401000).unwrap();
+    assert_bidirectional(&f);
+    assert!(f.frame.escaped);
+    assert_eq!(f.return_value, None);
+}
+
+#[test]
+fn memory_ssa_converges_when_pointer_value_changes_between_passes() {
+    // Store 42 at global 0x5000 and 7 at global 0x5008.
+    // Store pointer 0x5000 into global 0x6000.
+    // Spill 0x6000 to [rsp-8], reload into rdx, then overwrite [rdx] with 0x5008.
+    // Load rcx from [0x6000], then load eax from [rcx].
+    // Pass 1 sees [0x6000] == 0x5000 (42); Pass 2 resolves rdx == 0x6000 and
+    // updates [0x6000] to 0x5008; Pass 3 must re-resolve [rcx] to 7.
+    let code = [
+        0x48, 0xc7, 0xc0, 0x00, 0x50, 0, 0, // mov rax, 0x5000
+        0xc7, 0x00, 42, 0, 0, 0, // mov dword [rax], 42
+        0x48, 0xc7, 0xc1, 0x08, 0x50, 0, 0, // mov rcx, 0x5008
+        0xc7, 0x01, 7, 0, 0, 0, // mov dword [rcx], 7
+        0x48, 0xc7, 0xc6, 0x00, 0x60, 0, 0, // mov rsi, 0x6000
+        0x48, 0x89, 0x06, // mov [rsi], rax (0x5000)
+        0x48, 0x89, 0x74, 0x24, 0xf8, // mov [rsp-8], rsi (0x6000)
+        0x48, 0x8b, 0x54, 0x24, 0xf8, // mov rdx, [rsp-8]
+        0x48, 0x89, 0x0a, // mov [rdx], rcx (0x5008)
+        0x48, 0x8b, 0x0e, // mov rcx, [rsi]
+        0x8b, 0x01, // mov eax, [rcx]
+        0xc3,
+    ];
+    let f = raw(&code);
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, Some(7));
+}
+
+#[test]
+fn win64_shadow_space_is_clobbered_by_calls_while_caller_locals_survive() {
+    let mut pe64 = include_bytes!("parity/fixtures/config64.pe").to_vec();
+    // Slot [rsp] is inside Win64's 32-byte shadow space -> clobbered by call.
+    let shadow = [
+        0x48, 0x83, 0xec, 0x28, // sub rsp, 0x28
+        0xc7, 0x04, 0x24, 42, 0, 0, 0, // mov dword [rsp], 42
+        0xe8, 0x20, 0, 0, 0, // call +0x20
+        0x8b, 0x04, 0x24, // mov eax, [rsp]
+        0x48, 0x83, 0xc4, 0x28, // add rsp, 0x28
+        0xc3,
+    ];
+    pe64[0x200..0x200 + shadow.len()].copy_from_slice(&shadow);
+    let f = analyze(&Program::from_bytes(&pe64).unwrap(), 0x140001000).unwrap();
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, None);
+
+    // Slot [rsp + 0x20] is above Win64's 32-byte shadow space -> preserved.
+    let above_shadow = [
+        0x48, 0x83, 0xec, 0x38, // sub rsp, 0x38
+        0xc7, 0x44, 0x24, 0x20, 42, 0, 0, 0, // mov dword [rsp+0x20], 42
+        0xe8, 0x20, 0, 0, 0, // call +0x20
+        0x8b, 0x44, 0x24, 0x20, // mov eax, [rsp+0x20]
+        0x48, 0x83, 0xc4, 0x38, // add rsp, 0x38
+        0xc3,
+    ];
+    pe64[0x200..0x200 + above_shadow.len()].copy_from_slice(&above_shadow);
+    let f = analyze(&Program::from_bytes(&pe64).unwrap(), 0x140001000).unwrap();
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, Some(42));
+}

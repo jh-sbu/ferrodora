@@ -243,6 +243,9 @@ struct Builder {
     views: HashMap<(ValueId, Varnode), ValueId>,
     call_sp: BTreeMap<u64, ValueId>,
     call_args: Vec<ValueId>,
+    call_arg_queries: Vec<(u64, Varnode)>,
+    direct_reads: HashMap<ValueId, Vec<(usize, Varnode)>>,
+    has_calls: bool,
     return_sp: BTreeMap<u64, ValueId>,
     return_callee_saved: HashMap<Varnode, BTreeMap<u64, ValueId>>,
     graph: Ssa,
@@ -344,40 +347,58 @@ impl Builder {
         id
     }
 
-    /// Read-only lookup along single-predecessor chains without creating Input or Phi nodes.
-    fn peek_register(&self, mut start: u64, v: Varnode) -> Option<ValueId> {
+    /// Collect all reaching definitions of `v` at entry to `start` across all
+    /// predecessors (including joins and loops) without creating SSA nodes.
+    fn collect_reaching_defs(&self, start: u64, v: Varnode, out: &mut Vec<ValueId>) {
+        let mut pending: VecDeque<u64> = self.blocks[&start].pred.iter().copied().collect();
         let mut seen = BTreeSet::new();
-        while seen.insert(start) {
-            let block = &self.blocks[&start];
+        while let Some(block_start) = pending.pop_front() {
+            if !seen.insert(block_start) {
+                continue;
+            }
+            let block = &self.blocks[&block_start];
             if let Some(id) = last_write(&block.writes, v) {
-                return Some(id);
+                out.push(id);
+                continue;
             }
             if let Some(&id) = block.incoming.get(&v) {
-                return Some(id);
+                out.push(id);
+                continue;
             }
             if block.clobber.is_some()
                 || (block.call_clobber.is_some()
                     && !self.abi.as_ref().is_some_and(|abi| abi.is_callee_saved(v)))
-                || start == self.entry
-                || block.pred.len() != 1
             {
-                return None;
+                continue;
             }
-            start = block.pred[0];
+            for &pred in &block.pred {
+                pending.push_back(pred);
+            }
         }
-        None
     }
 
     fn record_call_args(&mut self, start: u64) {
-        if let Some(abi) = &self.abi {
+        let block = &self.blocks[&start];
+        if let Some(ref abi) = self.abi {
             for param in abi.param_registers {
-                if let Some(id) = self.peek_register(start, param.varnode) {
+                let v = param.varnode;
+                if let Some(id) = last_write(&block.writes, v) {
                     self.call_args.push(id);
+                } else if let Some(&id) = block.incoming.get(&v) {
+                    self.call_args.push(id);
+                } else if block.clobber.is_none()
+                    && (block.call_clobber.is_none() || abi.is_callee_saved(v))
+                {
+                    self.call_arg_queries.push((start, v));
                 }
             }
         } else {
-            let block = &self.blocks[&start];
             for (&reg, &id) in &block.writes {
+                if Some(reg) != self.stack_pointer {
+                    self.call_args.push(id);
+                }
+            }
+            for (&reg, &id) in &block.incoming {
                 if Some(reg) != self.stack_pointer {
                     self.call_args.push(id);
                 }
@@ -391,6 +412,7 @@ impl Builder {
         let mut conditional = false;
         for (index, op) in ins.ops.iter().enumerate() {
             let mut inputs = Vec::with_capacity(op.inputs.len());
+            let mut op_direct_reads = Vec::new();
             for (slot, &v) in op.inputs.iter().enumerate() {
                 let id = match v.space {
                     REGISTER => self.register(start, v),
@@ -400,6 +422,10 @@ impl Builder {
                         && matches!(op.opcode, Opcode::Call | Opcode::Branch | Opcode::Cbranch) =>
                     {
                         self.graph.add(Some(v), Definition::Literal, vec![])
+                    }
+                    RAM => {
+                        op_direct_reads.push((slot, v));
+                        self.graph.add(Some(v), Definition::Input, vec![])
                     }
                     _ => self.graph.add(Some(v), Definition::Input, vec![]),
                 };
@@ -414,8 +440,12 @@ impl Builder {
                 },
                 inputs,
             );
+            if !op_direct_reads.is_empty() {
+                self.direct_reads.insert(id, op_direct_reads);
+            }
             self.graph.operations.insert((pc, index), id);
             if matches!(op.opcode, Opcode::Call | Opcode::Callind) {
+                self.has_calls = true;
                 self.record_call_args(start);
                 let sp_after = if let Some(sp) = self.stack_pointer {
                     let pre_sp = self.register(start, sp);
@@ -486,13 +516,20 @@ impl Builder {
                 let id = self.register(start, sp);
                 self.return_sp.insert(pc, id);
             }
-            let written: Vec<Varnode> = self.written_callee_saved.iter().copied().collect();
-            for reg in written {
-                let id = self.register(start, reg);
-                self.return_callee_saved
-                    .entry(reg)
-                    .or_default()
-                    .insert(pc, id);
+            if let Some(ref abi) = self.abi {
+                let written: Vec<Varnode> = abi
+                    .callee_saved
+                    .iter()
+                    .map(|r| r.varnode)
+                    .filter(|v| self.written_callee_saved.contains(v))
+                    .collect();
+                for reg in written {
+                    let id = self.register(start, reg);
+                    self.return_callee_saved
+                        .entry(reg)
+                        .or_default()
+                        .insert(pc, id);
+                }
             }
         }
     }
@@ -518,6 +555,12 @@ impl Builder {
                 self.graph.values[input].users.push(id);
             }
         }
+        // Resolve call argument queries across all CFG predecessors before
+        // consuming `self.blocks`.
+        let mut call_args = std::mem::take(&mut self.call_args);
+        for (block_start, v) in std::mem::take(&mut self.call_arg_queries) {
+            self.collect_reaching_defs(block_start, v, &mut call_args);
+        }
         self.graph.predecessors = self
             .blocks
             .into_iter()
@@ -525,29 +568,31 @@ impl Builder {
             .collect();
         fold::propagate(&mut self.graph, program, self.stack_pointer);
 
-        let extrapop = self.abi.as_ref().map_or(0, |a| a.extrapop);
+        let call_clobber_offset = self.abi.as_ref().map_or(0, |a| a.stack_param_offset);
         let mut escaped = false;
-        let mut known_addrs = memory::known_memory_addresses(&self.graph);
-        for _ in 0..4 {
+        let mut prev_snap = memory::snapshot(&self.graph, &call_args, self.has_calls);
+        for _ in 0..8 {
             let (resolved, pass_escaped) = memory::build_pass(
                 function,
                 program,
                 &mut self.graph,
                 self.big,
-                extrapop,
+                call_clobber_offset,
                 &self.call_sp,
-                &self.call_args,
+                &call_args,
+                &self.direct_reads,
+                self.has_calls,
             );
-            escaped |= pass_escaped;
+            escaped = pass_escaped;
             if resolved == 0 {
                 break;
             }
             fold::propagate(&mut self.graph, program, self.stack_pointer);
-            let next_addrs = memory::known_memory_addresses(&self.graph);
-            if next_addrs == known_addrs {
+            let next_snap = memory::snapshot(&self.graph, &call_args, self.has_calls);
+            if next_snap == prev_snap {
                 break;
             }
-            known_addrs = next_addrs;
+            prev_snap = next_snap;
         }
 
         let mut frame = memory::recover_frame(

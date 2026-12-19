@@ -217,7 +217,7 @@ struct MemBlock {
     incoming: HashMap<MemorySlot, ValueId>,
     writes: HashMap<MemorySlot, (usize, ValueId, u64)>,
     stack_clobber: Option<u64>,
-    /// Clobbers stack slots strictly below `threshold` (callee stack frame).
+    /// Clobbers stack slots strictly below `threshold` (callee stack frame + ABI scratch space).
     stack_clobber_below: Option<(i64, u64)>,
     global_clobber: Option<u64>,
 }
@@ -225,14 +225,17 @@ struct MemBlock {
 struct MemBuilder<'a> {
     entry: u64,
     big: bool,
-    extrapop: i64,
+    /// Bytes above `call_sp` owned by the callee (return address + shadow/home space).
+    call_clobber_offset: i64,
     escaped: bool,
+    stack_derived: Vec<bool>,
     seq: usize,
     blocks: BTreeMap<u64, MemBlock>,
     phis: Vec<(u64, MemorySlot, ValueId)>,
     views: HashMap<(ValueId, MemorySlot, MemorySlot), ValueId>,
     graph: &'a mut Ssa,
-    resolved: Vec<(ValueId, ValueId)>,
+    resolved_loads: Vec<(ValueId, Option<ValueId>)>,
+    resolved_direct: Vec<(ValueId, usize, ValueId)>,
 }
 
 impl<'a> MemBuilder<'a> {
@@ -372,13 +375,12 @@ impl<'a> MemBuilder<'a> {
         });
     }
 
-    fn resolve_slot(
+    fn resolve_load_slot(
         &self,
         program: &Program<'_>,
         space_id: ValueId,
         addr_id: ValueId,
         size: u32,
-        is_load: bool,
     ) -> Option<MemorySlot> {
         if self.graph.values[space_id].constant != Some(u64::from(RAM)) {
             return None;
@@ -391,12 +393,21 @@ impl<'a> MemBuilder<'a> {
             return Some(MemorySlot::Stack { offset, size });
         }
         if let Some(address) = addr.constant {
-            if is_load && read_constant(program, address, size).is_some() {
+            if read_constant(program, address, size).is_some() {
                 return None;
             }
             return Some(MemorySlot::Global { address, size });
         }
         None
+    }
+
+    fn write_slot(&mut self, start: u64, slot: MemorySlot, val_id: ValueId, pc: u64) {
+        self.seq += 1;
+        self.blocks
+            .get_mut(&start)
+            .unwrap()
+            .writes
+            .insert(slot, (self.seq, val_id, pc));
     }
 
     fn instruction(
@@ -406,11 +417,27 @@ impl<'a> MemBuilder<'a> {
         ins: &crate::analysis::Instruction,
         program: &Program<'_>,
         call_sp: &BTreeMap<u64, ValueId>,
+        direct_reads: &HashMap<ValueId, Vec<(usize, Varnode)>>,
     ) {
         let arch = ins.context.architecture();
         let mut conditional = false;
         for (index, op) in ins.ops.iter().enumerate() {
             let op_id = self.graph.operations[&(pc, index)];
+            // Resolve direct RAM input varnodes before any output write of this op.
+            if let Some(reads) = direct_reads.get(&op_id) {
+                for &(slot_idx, v) in reads {
+                    if (1..=8).contains(&v.size)
+                        && read_constant(program, v.offset, v.size).is_none()
+                    {
+                        let slot = MemorySlot::Global {
+                            address: v.offset,
+                            size: v.size,
+                        };
+                        let val = self.lookup(start, slot);
+                        self.resolved_direct.push((op_id, slot_idx, val));
+                    }
+                }
+            }
             match op.opcode {
                 Opcode::Load => {
                     if self.graph.values[op_id].inputs.len() >= 2
@@ -419,10 +446,12 @@ impl<'a> MemBuilder<'a> {
                         let space_id = self.graph.values[op_id].inputs[0];
                         let addr_id = self.graph.values[op_id].inputs[1];
                         if let Some(slot) =
-                            self.resolve_slot(program, space_id, addr_id, dst.size, true)
+                            self.resolve_load_slot(program, space_id, addr_id, dst.size)
                         {
                             let val = self.lookup(start, slot);
-                            self.resolved.push((op_id, val));
+                            self.resolved_loads.push((op_id, Some(val)));
+                        } else if self.graph.values[op_id].inputs.len() >= 3 {
+                            self.resolved_loads.push((op_id, None));
                         }
                     }
                 }
@@ -430,27 +459,63 @@ impl<'a> MemBuilder<'a> {
                     let space_id = self.graph.values[op_id].inputs[0];
                     let addr_id = self.graph.values[op_id].inputs[1];
                     let val_id = self.graph.values[op_id].inputs[2];
-                    let size = self.graph.values[val_id].storage.map_or(0, |v| v.size);
-                    if let Some(slot) = self.resolve_slot(program, space_id, addr_id, size, false) {
-                        let stored = if conditional {
-                            self.graph.add(
-                                Some(slot.varnode()),
-                                Definition::Clobber { pc },
-                                vec![val_id],
-                            )
+                    if self.graph.values[space_id].constant == Some(u64::from(RAM)) {
+                        let size = self.graph.values[val_id].storage.map_or(0, |v| v.size);
+                        let stack_off = self.graph.values[addr_id].stack_offset;
+                        let const_addr = self.graph.values[addr_id].constant;
+                        if let Some(offset) = stack_off {
+                            if (1..=8).contains(&size) {
+                                let slot = MemorySlot::Stack { offset, size };
+                                let stored = if conditional {
+                                    self.graph.add(
+                                        Some(slot.varnode()),
+                                        Definition::Clobber { pc },
+                                        vec![val_id],
+                                    )
+                                } else {
+                                    val_id
+                                };
+                                self.write_slot(start, slot, stored, pc);
+                            } else if size > 8 {
+                                let slot = MemorySlot::Stack { offset, size };
+                                let clobber = self.graph.add(
+                                    Some(slot.varnode()),
+                                    Definition::Clobber { pc },
+                                    vec![val_id],
+                                );
+                                self.write_slot(start, slot, clobber, pc);
+                            } else {
+                                self.clobber_all_stack(start, pc);
+                            }
+                        } else if let Some(address) = const_addr {
+                            if (1..=8).contains(&size) {
+                                let slot = MemorySlot::Global { address, size };
+                                let stored = if conditional {
+                                    self.graph.add(
+                                        Some(slot.varnode()),
+                                        Definition::Clobber { pc },
+                                        vec![val_id],
+                                    )
+                                } else {
+                                    val_id
+                                };
+                                self.write_slot(start, slot, stored, pc);
+                            } else if size > 8 {
+                                let slot = MemorySlot::Global { address, size };
+                                let clobber = self.graph.add(
+                                    Some(slot.varnode()),
+                                    Definition::Clobber { pc },
+                                    vec![val_id],
+                                );
+                                self.write_slot(start, slot, clobber, pc);
+                            } else {
+                                self.clobber_globals(start, pc);
+                            }
                         } else {
-                            val_id
-                        };
-                        self.seq += 1;
-                        self.blocks
-                            .get_mut(&start)
-                            .unwrap()
-                            .writes
-                            .insert(slot, (self.seq, stored, pc));
-                    } else if self.graph.values[space_id].constant == Some(u64::from(RAM)) {
-                        self.clobber_globals(start, pc);
-                        if self.escaped {
-                            self.clobber_all_stack(start, pc);
+                            self.clobber_globals(start, pc);
+                            if self.escaped || self.stack_derived[addr_id] {
+                                self.clobber_all_stack(start, pc);
+                            }
                         }
                     }
                 }
@@ -461,7 +526,11 @@ impl<'a> MemBuilder<'a> {
                     } else if let Some(&sp_id) = call_sp.get(&pc)
                         && let Some(sp_off) = self.graph.values[sp_id].stack_offset
                     {
-                        self.clobber_stack_below(start, sp_off.wrapping_add(self.extrapop), pc);
+                        self.clobber_stack_below(
+                            start,
+                            sp_off.wrapping_add(self.call_clobber_offset),
+                            pc,
+                        );
                     } else {
                         self.clobber_all_stack(start, pc);
                     }
@@ -471,6 +540,40 @@ impl<'a> MemBuilder<'a> {
                     self.clobber_all_stack(start, pc);
                 }
                 _ => {}
+            }
+            // Direct RAM output writes (e.g. x86-64 RIP-relative `mov [rip+var], 1`).
+            if let Some(out) = op.output
+                && out.space == RAM
+            {
+                if (1..=8).contains(&out.size) {
+                    let slot = MemorySlot::Global {
+                        address: out.offset,
+                        size: out.size,
+                    };
+                    let stored = if conditional {
+                        self.graph.add(
+                            Some(slot.varnode()),
+                            Definition::Clobber { pc },
+                            vec![op_id],
+                        )
+                    } else {
+                        op_id
+                    };
+                    self.write_slot(start, slot, stored, pc);
+                } else if out.size > 8 {
+                    let slot = MemorySlot::Global {
+                        address: out.offset,
+                        size: out.size,
+                    };
+                    let clobber = self.graph.add(
+                        Some(slot.varnode()),
+                        Definition::Clobber { pc },
+                        vec![op_id],
+                    );
+                    self.write_slot(start, slot, clobber, pc);
+                } else {
+                    self.clobber_globals(start, pc);
+                }
             }
             conditional |= matches!(op.opcode, Opcode::Branch | Opcode::Cbranch);
         }
@@ -491,28 +594,46 @@ impl<'a> MemBuilder<'a> {
             self.graph.values[id].inputs = inputs;
         }
         let mut count = 0;
-        for (load_id, mem_val) in self.resolved {
-            if self.graph.values[load_id].inputs.len() == 2 {
-                self.graph.values[load_id].inputs.push(mem_val);
-                self.graph.values[mem_val].users.push(load_id);
-                count += 1;
-            } else {
-                let old = self.graph.values[load_id].inputs[2];
-                if old != mem_val {
-                    if let Some(pos) = self.graph.values[old]
-                        .users
-                        .iter()
-                        .position(|&u| u == load_id)
-                    {
-                        self.graph.values[old].users.remove(pos);
-                    }
-                    self.graph.values[load_id].inputs[2] = mem_val;
+        for (load_id, mem_val) in self.resolved_loads {
+            match mem_val {
+                Some(mem_val) if self.graph.values[load_id].inputs.len() == 2 => {
+                    self.graph.values[load_id].inputs.push(mem_val);
                     self.graph.values[mem_val].users.push(load_id);
                     count += 1;
                 }
+                Some(mem_val) => {
+                    let old = self.graph.values[load_id].inputs[2];
+                    if old != mem_val {
+                        remove_user(self.graph, old, load_id);
+                        self.graph.values[load_id].inputs[2] = mem_val;
+                        self.graph.values[mem_val].users.push(load_id);
+                        count += 1;
+                    }
+                }
+                None if self.graph.values[load_id].inputs.len() >= 3 => {
+                    let old = self.graph.values[load_id].inputs.pop().unwrap();
+                    remove_user(self.graph, old, load_id);
+                    count += 1;
+                }
+                None => {}
+            }
+        }
+        for (op_id, slot_idx, mem_val) in self.resolved_direct {
+            let old = self.graph.values[op_id].inputs[slot_idx];
+            if old != mem_val {
+                remove_user(self.graph, old, op_id);
+                self.graph.values[op_id].inputs[slot_idx] = mem_val;
+                self.graph.values[mem_val].users.push(op_id);
+                count += 1;
             }
         }
         count
+    }
+}
+
+fn remove_user(graph: &mut Ssa, target: ValueId, user: ValueId) {
+    if let Some(pos) = graph.values[target].users.iter().position(|&u| u == user) {
+        graph.values[target].users.remove(pos);
     }
 }
 
@@ -527,18 +648,64 @@ fn last_mem_write(
         .map(|(&w, &(_, id, pc))| (w, id, pc))
 }
 
-fn stack_escaped(graph: &Ssa, call_args: &[ValueId]) -> bool {
-    if graph
-        .returns
-        .values()
-        .any(|&id| graph.values[id].stack_offset.is_some())
-    {
+fn compute_stack_derived(graph: &Ssa) -> Vec<bool> {
+    let mut derived = vec![false; graph.values.len()];
+    let mut work = VecDeque::new();
+    for (id, v) in graph.values.iter().enumerate() {
+        if v.stack_offset.is_some() {
+            derived[id] = true;
+            work.push_back(id);
+        }
+    }
+    while let Some(id) = work.pop_front() {
+        for &user in &graph.values[id].users {
+            if derived[user] {
+                continue;
+            }
+            let u = &graph.values[user];
+            let propagates = match u.definition {
+                Definition::Phi { .. }
+                | Definition::Extract { .. }
+                | Definition::StackAdjust { .. } => true,
+                Definition::Op { opcode, .. } => match opcode {
+                    Opcode::Copy
+                    | Opcode::Cast
+                    | Opcode::IntZext
+                    | Opcode::IntSext
+                    | Opcode::IntAdd
+                    | Opcode::IntSub
+                    | Opcode::IntAnd
+                    | Opcode::IntOr
+                    | Opcode::IntXor
+                    | Opcode::Ptradd
+                    | Opcode::Ptrsub
+                    | Opcode::Piece
+                    | Opcode::Subpiece => {
+                        !(opcode == Opcode::IntSub
+                            && u.inputs.len() >= 2
+                            && derived[u.inputs[0]]
+                            && derived[u.inputs[1]])
+                    }
+                    Opcode::Load => u.inputs.get(2) == Some(&id),
+                    _ => false,
+                },
+                _ => false,
+            };
+            if propagates {
+                derived[user] = true;
+                work.push_back(user);
+            }
+        }
+    }
+    derived
+}
+
+pub(super) fn stack_escaped(graph: &Ssa, call_args: &[ValueId], has_calls: bool) -> bool {
+    let derived = compute_stack_derived(graph);
+    if graph.returns.values().any(|&id| derived[id]) {
         return true;
     }
-    if call_args
-        .iter()
-        .any(|&id| graph.values[id].stack_offset.is_some())
-    {
+    if call_args.iter().any(|&id| derived[id]) {
         return true;
     }
     for v in &graph.values {
@@ -547,47 +714,61 @@ fn stack_escaped(graph: &Ssa, call_args: &[ValueId]) -> bool {
             ..
         } = v.definition
             && v.inputs.len() >= 3
-            && graph.values[v.inputs[2]].stack_offset.is_some()
-            && graph.values[v.inputs[1]].stack_offset.is_none()
+            && derived[v.inputs[2]]
         {
-            return true;
+            // Storing a stack-derived pointer to non-stack memory escapes it.
+            // Storing one to the stack in a function that makes calls can pass
+            // it as a stack argument (e.g. x86 cdecl `push &local; call foo`).
+            if graph.values[v.inputs[1]].stack_offset.is_none() || has_calls {
+                return true;
+            }
         }
     }
     false
 }
 
-/// Count memory operations (`LOAD`/`STORE`) whose address is a known stack offset or constant.
-pub(super) fn known_memory_addresses(graph: &Ssa) -> usize {
-    graph
-        .operations
-        .values()
-        .filter(|&&op_id| {
-            let v = &graph.values[op_id];
-            matches!(
-                v.definition,
-                Definition::Op {
-                    opcode: Opcode::Load | Opcode::Store,
-                    ..
-                }
-            ) && v.inputs.len() >= 2
-                && (graph.values[v.inputs[1]].stack_offset.is_some()
-                    || graph.values[v.inputs[1]].constant.is_some())
-        })
-        .count()
+/// Snapshot of memory-relevant address and escape facts for fixed-point convergence.
+#[derive(Eq, PartialEq)]
+pub(super) struct MemSnapshot {
+    escaped: bool,
+    addrs: Vec<(Option<i64>, Option<u64>)>,
+}
+
+pub(super) fn snapshot(graph: &Ssa, call_args: &[ValueId], has_calls: bool) -> MemSnapshot {
+    let escaped = stack_escaped(graph, call_args, has_calls);
+    let mut addrs = Vec::new();
+    for &op_id in graph.operations.values() {
+        let v = &graph.values[op_id];
+        if matches!(
+            v.definition,
+            Definition::Op {
+                opcode: Opcode::Load | Opcode::Store,
+                ..
+            }
+        ) && v.inputs.len() >= 2
+        {
+            let addr = &graph.values[v.inputs[1]];
+            addrs.push((addr.stack_offset, addr.constant));
+        }
+    }
+    MemSnapshot { escaped, addrs }
 }
 
 /// Run one pass of demand-driven Memory SSA, wiring reaching definitions into
-/// `LOAD` operations. Returns `(updated_count, escaped)`.
+/// `LOAD` operations and direct `RAM` reads. Returns `(updated_count, escaped)`.
 pub(super) fn build_pass(
     function: &Function,
     program: &Program<'_>,
     graph: &mut Ssa,
     big: bool,
-    extrapop: i64,
+    call_clobber_offset: i64,
     call_sp: &BTreeMap<u64, ValueId>,
     call_args: &[ValueId],
+    direct_reads: &HashMap<ValueId, Vec<(usize, Varnode)>>,
+    has_calls: bool,
 ) -> (usize, bool) {
-    let escaped = stack_escaped(graph, call_args);
+    let escaped = stack_escaped(graph, call_args, has_calls);
+    let stack_derived = compute_stack_derived(graph);
     let start_len = graph.values.len();
     let mut blocks = BTreeMap::new();
     for (&start, pred) in &graph.predecessors {
@@ -602,14 +783,16 @@ pub(super) fn build_pass(
     let mut builder = MemBuilder {
         entry: function.entry,
         big,
-        extrapop,
+        call_clobber_offset,
         escaped,
+        stack_derived,
         seq: 0,
         blocks,
         phis: Vec::new(),
         views: HashMap::new(),
         graph,
-        resolved: Vec::new(),
+        resolved_loads: Vec::new(),
+        resolved_direct: Vec::new(),
     };
     let mut pending = VecDeque::from([function.entry]);
     let mut visited = BTreeSet::new();
@@ -620,7 +803,7 @@ pub(super) fn build_pass(
         let block = &function.blocks[&start];
         pending.extend(block.successors());
         for (&pc, ins) in function.instructions.range(start..=block.end) {
-            builder.instruction(start, pc, ins, program, call_sp);
+            builder.instruction(start, pc, ins, program, call_sp, direct_reads);
         }
     }
     let resolved = builder.finish();

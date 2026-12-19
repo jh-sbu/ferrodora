@@ -130,7 +130,7 @@ fn evaluate(
     };
     if v.inputs.get(1) == Some(&first) {
         match opcode {
-            IntXor | IntSub | IntNotequal | IntLess | IntSless => return Known(0),
+            IntXor | IntSub | IntNotequal | IntLess | IntSless | IntSborrow => return Known(0),
             IntEqual | IntLessequal | IntSlessequal => return Known(1),
             _ => {}
         }

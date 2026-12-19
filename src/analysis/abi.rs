@@ -524,8 +524,8 @@ impl FunctionSignature {
     ) -> Self {
         let mut reg_sizes: Vec<Option<u32>> = vec![None; abi.param_registers.len()];
         let mut stack_params: BTreeMap<i64, u32> = BTreeMap::new();
-        for v in &ssa.values {
-            if v.definition != Definition::Input || v.users.is_empty() {
+        for (id, v) in ssa.values.iter().enumerate() {
+            if v.definition != Definition::Input || !has_effective_use(ssa, id) {
                 continue;
             }
             let Some(storage) = v.storage else {
@@ -608,8 +608,7 @@ impl FunctionSignature {
             let mut all_preserved = true;
             let mut saved_slot: Option<i64> = None;
             for &id in ret_vals.values() {
-                let mut visited = BTreeSet::new();
-                let (ok, slot) = traces_to_input(ssa, id, reg.varnode, &mut visited);
+                let (ok, slot) = traces_to_input(ssa, id, reg.varnode);
                 if !ok {
                     all_preserved = false;
                     break;
@@ -702,69 +701,117 @@ fn reg_overlaps(a: Varnode, b: Varnode) -> bool {
         && b.offset <= a.offset.saturating_add(u64::from(a.size.saturating_sub(1)))
 }
 
+fn has_effective_use(ssa: &Ssa, input_id: ValueId) -> bool {
+    let mut stack = vec![input_id];
+    let mut visited = HashSet::new();
+    while let Some(cur) = stack.pop() {
+        if !visited.insert(cur) {
+            continue;
+        }
+        for &user in &ssa.values[cur].users {
+            let u = &ssa.values[user];
+            match u.definition {
+                Definition::Extract { .. }
+                | Definition::Op {
+                    opcode: Opcode::Copy | Opcode::Cast,
+                    ..
+                } => stack.push(user),
+                Definition::Op { opcode, .. }
+                    if is_value_independent_use(ssa, opcode, &u.inputs, cur) => {}
+                _ => return true,
+            }
+        }
+    }
+    false
+}
+
+fn is_value_independent_use(ssa: &Ssa, opcode: Opcode, inputs: &[ValueId], cur: ValueId) -> bool {
+    if inputs.len() == 2 && inputs[0] == cur && inputs[1] == cur {
+        return matches!(
+            opcode,
+            Opcode::IntXor
+                | Opcode::IntSub
+                | Opcode::IntEqual
+                | Opcode::IntNotequal
+                | Opcode::IntLess
+                | Opcode::IntSless
+                | Opcode::IntLessequal
+                | Opcode::IntSlessequal
+                | Opcode::IntSborrow
+        );
+    }
+    if opcode == Opcode::IntAnd && inputs.len() == 2 {
+        let other = if inputs[0] == cur {
+            inputs[1]
+        } else {
+            inputs[0]
+        };
+        return ssa.values[other].constant == Some(0);
+    }
+    false
+}
+
 fn is_unmodified_input(ssa: &Ssa, id: ValueId, target: Varnode) -> bool {
-    let mut visited = BTreeSet::new();
-    let (ok, slot) = traces_to_input(ssa, id, target, &mut visited);
+    let (ok, slot) = traces_to_input(ssa, id, target);
     ok && slot.is_none()
 }
 
 /// Returns `(true, saved_stack_offset)` when `id` is guaranteed to hold the
 /// function-entry `Definition::Input` of `target` (possibly via copies, phis,
-/// or a stack save/restore pair).
-fn traces_to_input(
-    ssa: &Ssa,
-    id: ValueId,
-    target: Varnode,
-    visited: &mut BTreeSet<ValueId>,
-) -> (bool, Option<i64>) {
-    if !visited.insert(id) {
-        return (true, None);
-    }
-    let v = &ssa.values[id];
-    match &v.definition {
-        Definition::Input => (v.storage == Some(target), None),
-        Definition::Op {
-            opcode: Opcode::Copy | Opcode::Cast,
-            ..
-        } => {
-            if let Some(&src) = v.inputs.first() {
-                traces_to_input(ssa, src, target, visited)
-            } else {
-                (false, None)
-            }
+/// or a stack save/restore pair). Uses an explicit worklist so long chains
+/// cannot overflow the call stack.
+fn traces_to_input(ssa: &Ssa, id: ValueId, target: Varnode) -> (bool, Option<i64>) {
+    let mut stack = vec![id];
+    let mut visited = HashSet::new();
+    let mut saw_input = false;
+    let mut slot = None;
+    while let Some(cur) = stack.pop() {
+        if !visited.insert(cur) {
+            continue;
         }
-        Definition::Op {
-            opcode: Opcode::Load,
-            ..
-        } => {
-            if v.inputs.len() >= 3
-                && ssa.values[v.inputs[0]].constant == Some(u64::from(RAM))
-                && let Some(off) = ssa.values[v.inputs[1]].stack_offset
-            {
-                let (ok, inner) = traces_to_input(ssa, v.inputs[2], target, visited);
-                (ok, inner.or(Some(off)))
-            } else {
-                (false, None)
-            }
-        }
-        Definition::Phi { .. } => {
-            if v.inputs.is_empty() {
-                return (false, None);
-            }
-            let mut slot = None;
-            for &input in &v.inputs {
-                let (ok, s) = traces_to_input(ssa, input, target, visited);
-                if !ok {
+        let v = &ssa.values[cur];
+        match &v.definition {
+            Definition::Input => {
+                if v.storage != Some(target) {
                     return (false, None);
                 }
-                if s.is_some() {
-                    slot = s;
+                saw_input = true;
+            }
+            Definition::Op {
+                opcode: Opcode::Copy | Opcode::Cast,
+                ..
+            } => {
+                let Some(&src) = v.inputs.first() else {
+                    return (false, None);
+                };
+                stack.push(src);
+            }
+            Definition::Op {
+                opcode: Opcode::Load,
+                ..
+            } => {
+                if v.inputs.len() >= 3
+                    && ssa.values[v.inputs[0]].constant == Some(u64::from(RAM))
+                    && let Some(off) = ssa.values[v.inputs[1]].stack_offset
+                {
+                    if slot.is_none() {
+                        slot = Some(off);
+                    }
+                    stack.push(v.inputs[2]);
+                } else {
+                    return (false, None);
                 }
             }
-            (true, slot)
+            Definition::Phi { .. } => {
+                if v.inputs.is_empty() {
+                    return (false, None);
+                }
+                stack.extend(v.inputs.iter().copied());
+            }
+            _ => return (false, None),
         }
-        _ => (false, None),
     }
+    (saw_input, slot)
 }
 
 /// ABI return register for constant return analysis, including 16-bit x86 modes

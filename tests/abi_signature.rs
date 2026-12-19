@@ -230,3 +230,53 @@ fn cli_analyze_frame_and_signature_are_repeatable() {
         }
     }
 }
+
+#[test]
+fn zeroing_idioms_do_not_create_fictitious_parameters() {
+    // xor r9d, r9d; mov eax, 7; ret
+    let xor_r9d = [0x45, 0x31, 0xc9, 0xb8, 7, 0, 0, 0, 0xc3];
+    let f = raw(&xor_r9d);
+    let sig = f.signature.as_ref().unwrap();
+    assert!(sig.parameters.is_empty(), "{:?}", sig.parameters);
+    assert_eq!(f.return_value, Some(7));
+
+    // sub esi, esi; mov eax, 7; ret
+    let sub_esi = [0x29, 0xf6, 0xb8, 7, 0, 0, 0, 0xc3];
+    let f = raw(&sub_esi);
+    let sig = f.signature.as_ref().unwrap();
+    assert!(sig.parameters.is_empty(), "{:?}", sig.parameters);
+    assert_eq!(f.return_value, Some(7));
+}
+
+#[test]
+fn ssa_output_is_deterministic_when_multiple_callee_saved_regs_change() {
+    // Conditionally modify RBX, RBP, and R12 so each needs a phi at return.
+    // jz +15; mov ebx, 1; mov ebp, 2; mov r12d, 3; ret
+    let code = [
+        0x74, 16, // jz +16 -> ret
+        0xbb, 1, 0, 0, 0, // mov ebx, 1
+        0xbd, 2, 0, 0, 0, // mov ebp, 2
+        0x41, 0xbc, 3, 0, 0, 0, // mov r12d, 3
+        0xc3,
+    ];
+    let mut first = Vec::new();
+    raw(&code).ssa.write(&mut first).unwrap();
+    for _ in 0..10 {
+        let mut next = Vec::new();
+        raw(&code).ssa.write(&mut next).unwrap();
+        assert_eq!(first, next);
+    }
+}
+
+#[test]
+fn long_copy_chain_does_not_overflow_stack_in_signature_recovery() {
+    // 60,000 consecutive `mov rax, rax` followed by `ret` (within 65,536 budget).
+    let mut code = Vec::with_capacity(60_000 * 3 + 1);
+    for _ in 0..60_000 {
+        code.extend_from_slice(&[0x48, 0x89, 0xc0]);
+    }
+    code.push(0xc3);
+    let f = raw(&code);
+    let sig = f.signature.as_ref().unwrap();
+    assert!(!sig.has_return_value);
+}
