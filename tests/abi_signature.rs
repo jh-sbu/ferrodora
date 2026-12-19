@@ -280,3 +280,24 @@ fn long_copy_chain_does_not_overflow_stack_in_signature_recovery() {
     let sig = f.signature.as_ref().unwrap();
     assert!(!sig.has_return_value);
 }
+
+#[test]
+fn copy_to_return_register_consumes_parameter() {
+    let sig = raw(&[0x48, 0x89, 0xf8, 0xc3]).signature.unwrap(); // mov rax, rdi then ret
+    assert_eq!(sig.parameters.len(), 1);
+    assert!(
+        matches!(&sig.parameters[0].location, ParameterLocation::Register { name, .. } if name == "RDI")
+    );
+}
+
+#[test]
+fn zeroing_after_join_does_not_consume_parameter() {
+    let sig = raw(&[
+        0x74, 1, 0x90, // jz past nop
+        0x45, 0x31, 0xc9, // xor r9d, r9d
+        0xb8, 7, 0, 0, 0, 0xc3, // mov eax, 7 then ret
+    ])
+    .signature
+    .unwrap();
+    assert!(sig.parameters.is_empty());
+}

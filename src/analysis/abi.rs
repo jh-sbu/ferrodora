@@ -472,6 +472,14 @@ impl Abi {
         })
     }
 
+    /// Include hidden pointer arguments when checking whether the frame escapes.
+    /// AAPCS64 passes the indirect result address in x8 outside the x0-x7 list.
+    pub(super) fn call_inputs(&self) -> impl Iterator<Item = Varnode> {
+        let result =
+            (self.convention == CallingConvention::Aapcs64).then_some(reg(0x4040, 8, "x8").varnode);
+        self.param_registers.iter().map(|r| r.varnode).chain(result)
+    }
+
     /// True if `v` lies wholly within a callee-saved register.
     pub fn is_callee_saved(&self, v: Varnode) -> bool {
         v.space == REGISTER
@@ -524,8 +532,16 @@ impl FunctionSignature {
     ) -> Self {
         let mut reg_sizes: Vec<Option<u32>> = vec![None; abi.param_registers.len()];
         let mut stack_params: BTreeMap<i64, u32> = BTreeMap::new();
+        // ABI results are implicit uses. Exclude untouched return registers,
+        // which can also be argument registers (e.g. x0 on AArch64).
+        let results: HashSet<_> = ssa
+            .returns
+            .values()
+            .copied()
+            .filter(|&id| !is_unmodified_input(ssa, id, abi.return_register.varnode))
+            .collect();
         for (id, v) in ssa.values.iter().enumerate() {
-            if v.definition != Definition::Input || !has_effective_use(ssa, id) {
+            if v.definition != Definition::Input || !has_effective_use(ssa, id, &results) {
                 continue;
             }
             let Some(storage) = v.storage else {
@@ -582,11 +598,7 @@ impl FunctionSignature {
             });
         }
 
-        let has_return_value = !ssa.returns.is_empty()
-            && ssa
-                .returns
-                .values()
-                .any(|&id| !is_unmodified_input(ssa, id, abi.return_register.varnode));
+        let has_return_value = !results.is_empty();
 
         let mut preserved = Vec::new();
         let mut saved_registers = Vec::new();
@@ -701,21 +713,24 @@ fn reg_overlaps(a: Varnode, b: Varnode) -> bool {
         && b.offset <= a.offset.saturating_add(u64::from(a.size.saturating_sub(1)))
 }
 
-fn has_effective_use(ssa: &Ssa, input_id: ValueId) -> bool {
+fn has_effective_use(ssa: &Ssa, input_id: ValueId, results: &HashSet<ValueId>) -> bool {
     let mut stack = vec![input_id];
     let mut visited = HashSet::new();
     while let Some(cur) = stack.pop() {
         if !visited.insert(cur) {
             continue;
         }
+        if results.contains(&cur) {
+            return true;
+        }
         for &user in &ssa.values[cur].users {
             let u = &ssa.values[user];
             match u.definition {
-                Definition::Extract { .. }
-                | Definition::Op {
+                Definition::Extract { .. } | Definition::Phi { .. } => stack.push(user),
+                Definition::Op {
                     opcode: Opcode::Copy | Opcode::Cast,
                     ..
-                } => stack.push(user),
+                } if !u.storage.is_some_and(|v| v.space == RAM) => stack.push(user),
                 Definition::Op { opcode, .. }
                     if is_value_independent_use(ssa, opcode, &u.inputs, cur) => {}
                 _ => return true,

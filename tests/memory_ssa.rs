@@ -1,4 +1,5 @@
-use ferrodora::analysis::{Function, StackSlotKind, analyze};
+use ferrodora::analysis::{Function, Indirect, StackSlotKind, analyze, ssa::Definition};
+use ferrodora::pcode::Opcode;
 use ferrodora::program::Program;
 
 fn raw(bytes: &[u8]) -> Function {
@@ -392,28 +393,39 @@ fn stack_escape_detects_joins_reloaded_pointers_and_stack_arguments() {
 #[test]
 fn memory_ssa_converges_when_pointer_value_changes_between_passes() {
     // Store 42 at global 0x5000 and 7 at global 0x5008.
-    // Store pointer 0x5000 into global 0x6000.
-    // Spill 0x6000 to [rsp-8], reload into rdx, then overwrite [rdx] with 0x5008.
-    // Load rcx from [0x6000], then load eax from [rcx].
-    // Pass 1 sees [0x6000] == 0x5000 (42); Pass 2 resolves rdx == 0x6000 and
-    // updates [0x6000] to 0x5008; Pass 3 must re-resolve [rcx] to 7.
-    let code = [
+    let init = [
         0x48, 0xc7, 0xc0, 0x00, 0x50, 0, 0, // mov rax, 0x5000
         0xc7, 0x00, 42, 0, 0, 0, // mov dword [rax], 42
         0x48, 0xc7, 0xc1, 0x08, 0x50, 0, 0, // mov rcx, 0x5008
         0xc7, 0x01, 7, 0, 0, 0, // mov dword [rcx], 7
+    ];
+    // An initially unknown store clobbers globals. Once rdx resolves,
+    // the load from 0x6000 must forward the replacement pointer.
+    let global = [
         0x48, 0xc7, 0xc6, 0x00, 0x60, 0, 0, // mov rsi, 0x6000
         0x48, 0x89, 0x06, // mov [rsi], rax (0x5000)
         0x48, 0x89, 0x74, 0x24, 0xf8, // mov [rsp-8], rsi (0x6000)
         0x48, 0x8b, 0x54, 0x24, 0xf8, // mov rdx, [rsp-8]
         0x48, 0x89, 0x0a, // mov [rdx], rcx (0x5008)
         0x48, 0x8b, 0x0e, // mov rcx, [rsi]
-        0x8b, 0x01, // mov eax, [rcx]
-        0xc3,
     ];
-    let f = raw(&code);
-    assert_bidirectional(&f);
-    assert_eq!(f.return_value, Some(7));
+    // Pass 1 sees [rsp-8] == 0x5000. Pass 2 resolves the store through
+    // rdx, changing rcx to 0x5008 without changing the number of known
+    // addresses. Pass 3 must re-resolve [rcx] to 7.
+    let stack = [
+        0x48, 0x89, 0x44, 0x24, 0xf8, // mov [rsp-8], rax (0x5000)
+        0x48, 0x8d, 0x54, 0x24, 0xf8, // lea rdx, [rsp-8]
+        0x48, 0x89, 0x54, 0x24, 0xf0, // mov [rsp-16], rdx
+        0x48, 0x8b, 0x54, 0x24, 0xf0, // mov rdx, [rsp-16]
+        0x48, 0x89, 0x0a, // mov [rdx], rcx (0x5008)
+        0x48, 0x8b, 0x4c, 0x24, 0xf8, // mov rcx, [rsp-8]
+    ];
+    for update in [&global[..], &stack[..]] {
+        let code = [&init, update, &[0x8b, 0x01, 0xc3]].concat(); // mov eax, [rcx] then ret
+        let f = raw(&code);
+        assert_bidirectional(&f);
+        assert_eq!(f.return_value, Some(7));
+    }
 }
 
 #[test]
@@ -446,4 +458,152 @@ fn win64_shadow_space_is_clobbered_by_calls_while_caller_locals_survive() {
     let f = analyze(&Program::from_bytes(&pe64).unwrap(), 0x140001000).unwrap();
     assert_bidirectional(&f);
     assert_eq!(f.return_value, Some(42));
+}
+
+fn x86_32(code: &[u8]) -> Function {
+    let mut pe = include_bytes!("parity/fixtures/config32.pe").to_vec();
+    pe[0x200..0x200 + code.len()].copy_from_slice(code);
+    analyze(&Program::from_bytes(&pe).unwrap(), 0x401000).unwrap()
+}
+
+#[test]
+fn indexed_store_through_reloaded_sp() {
+    let f = raw(&[
+        0xc7, 0x44, 0x24, 0xf0, 42, 0, 0, 0, // mov dword [rsp-16], 42
+        0x48, 0x89, 0x64, 0x24, 0xf8, // mov [rsp-8], rsp
+        0x48, 0x8b, 0x44, 0x24, 0xf8, // mov rax, [rsp-8]
+        0xc7, 0x44, 0x38, 0xf0, 7, 0, 0, 0, // mov dword [rax+rdi-16], 7
+        0x8b, 0x44, 0x24, 0xf0, 0xc3, // mov eax, [rsp-16] then ret
+    ]);
+    // RDI = 0 gives 7 and RDI = -4 gives 42.
+    assert_eq!(f.return_value, None);
+}
+
+// Each load through the self-referential slot needs one more memory pass.
+fn pointer_chain(depth: usize) -> Vec<u8> {
+    let mut code = vec![
+        0x48, 0x8d, 0x44, 0x24, 0xf8, // lea rax, [rsp-8]
+        0x48, 0x89, 0, // mov [rax], rax
+        0xc7, 0x44, 0x24, 0xf0, 42, 0, 0, 0, // mov dword [rsp-16], 42
+    ];
+    for _ in 0..depth {
+        code.extend_from_slice(&[0x48, 0x8b, 0]); // mov rax, [rax]
+    }
+    code.extend_from_slice(&[
+        0xc7, 0x40, 0xf8, 7, 0, 0, 0, // mov dword [rax-8], 7
+        0x8b, 0x44, 0x24, 0xf0, // mov eax, [rsp-16]
+    ]);
+    code
+}
+
+#[test]
+fn pointer_chain_converges_before_publishing_a_value() {
+    let mut code = pointer_chain(8);
+    code.push(0xc3);
+    let f = raw(&code);
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, Some(7));
+}
+
+#[test]
+fn exhausted_pass_budget_discards_speculative_edges() {
+    let mut code = pointer_chain(32);
+    code.extend_from_slice(&[
+        0x89, 0x05, 0, 0x10, 0, 0, // mov [rip+4096], eax
+        0x8b, 0x05, 0xfa, 0x0f, 0, 0, // mov eax, [rip+4090]
+        0xc3,
+    ]);
+    let f = raw(&code);
+    assert_bidirectional(&f);
+    assert_eq!(f.return_value, None);
+    assert!(f.frame.escaped);
+    assert!(f.ssa.values.iter().all(|v| !matches!(
+        v.definition,
+        Definition::Op {
+            opcode: Opcode::Load,
+            ..
+        }
+    ) || v.inputs.len() == 2));
+
+    // The same speculative value must not resolve an indirect jump.
+    code.pop();
+    let jump = code.len() as u64;
+    code.extend_from_slice(&[0xff, 0xe0]); // jmp rax
+    assert_eq!(raw(&code).indirect[&jump], Indirect::Unknown);
+}
+
+#[test]
+fn publishing_local_via_direct_ram_escapes() {
+    let f = raw(&[
+        0x48, 0x83, 0xec, 0x18, // sub rsp, 24
+        0xc7, 0x44, 0x24, 8, 42, 0, 0, 0, // mov dword [rsp+8], 42
+        0x48, 0x8d, 0x44, 0x24, 8, // lea rax, [rsp+8]
+        0x48, 0x89, 5, 0, 0x10, 0, 0, // mov [rip+4096], rax
+        0xe8, 0x20, 0, 0, 0, // call
+        0x8b, 0x44, 0x24, 8, // mov eax, [rsp+8]
+        0x48, 0x83, 0xc4, 0x18, 0xc3, // add rsp, 24 then ret
+    ]);
+    assert_eq!((f.frame.escaped, f.return_value), (true, None));
+}
+
+#[test]
+fn conditional_move_can_keep_the_local_address() {
+    let f = raw(&[
+        0xc7, 0x44, 0x24, 0xf0, 42, 0, 0, 0, // mov dword [rsp-16], 42
+        0x48, 0x8d, 0x44, 0x24, 0xf0, // lea rax, [rsp-16]
+        0x85, 0xf6, // test esi, esi
+        0x48, 0x0f, 0x44, 0xc7, // cmovz rax, rdi
+        0xc7, 0, 7, 0, 0, 0, // mov dword [rax], 7
+        0x8b, 0x44, 0x24, 0xf0, 0xc3, // mov eax, [rsp-16] then ret
+    ]);
+    assert_eq!(f.return_value, None);
+}
+
+#[test]
+fn call_boundary_cannot_resurrect_older_store() {
+    let mut code = [
+        0x48, 0x83, 0xec, 0x18, // sub rsp, 24
+        0xc7, 4, 0x24, 42, 0, 0, 0, // mov dword [rsp], 42
+        0x48, 0xc7, 0x44, 0x24, 0xfc, 0, 0, 0, 0, // mov qword [rsp-4], 0
+        0xe8, 0x20, 0, 0, 0, // call
+        0x8b, 0x44, 0x24, 0, // mov eax, [rsp]
+        0x48, 0x83, 0xc4, 0x18, 0xc3, // add rsp, 24 then ret
+    ];
+    assert_eq!(raw(&code).return_value, Some(0));
+    code[28] = 0xfc; // mov eax, [rsp-4] reads the clobbered half
+    assert_eq!(raw(&code).return_value, None);
+}
+
+#[test]
+fn stack_arithmetic_wraps_at_32_bits() {
+    let f = x86_32(&[
+        0xc7, 0x44, 0x24, 0xfc, 42, 0, 0, 0, // mov dword [esp-4], 42
+        0x89, 0xe0, // mov eax, esp
+        5, 0, 0, 0, 0x80, // add eax, 0x80000000
+        5, 0, 0, 0, 0x80, // add eax, 0x80000000
+        0xc7, 0x40, 0xfc, 7, 0, 0, 0, // mov dword [eax-4], 7
+        0x8b, 0x44, 0x24, 0xfc, 0xc3, // mov eax, [esp-4] then ret
+    ]);
+    assert_eq!(f.return_value, Some(7));
+}
+
+#[test]
+fn aapcs64_result_buffer_escapes_via_x8() {
+    let mut elf = include_bytes!("parity/fixtures/relative.elf").to_vec();
+    elf[18..20].copy_from_slice(&183u16.to_le_bytes()); // EM_AARCH64
+    let words: [u32; 9] = [
+        0xa9bd7bfd, // stp x29, x30, [sp, #-48]!
+        0x910003fd, // mov x29, sp
+        0x52800540, // mov w0, #42
+        0xb90013e0, // str w0, [sp, #16]
+        0x910043e8, // add x8, sp, #16
+        0x94000010, // bl .+64
+        0xb94013e0, // ldr w0, [sp, #16]
+        0xa8c37bfd, // ldp x29, x30, [sp], #48
+        0xd65f03c0, // ret
+    ];
+    let code = words.map(u32::to_le_bytes);
+    elf[0x1000..0x1000 + code.as_flattened().len()].copy_from_slice(code.as_flattened());
+    let f = analyze(&Program::from_bytes(&elf).unwrap(), 0x401000).unwrap();
+    assert_eq!((f.frame.escaped, f.return_value), (true, None));
 }

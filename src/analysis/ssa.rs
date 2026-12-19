@@ -17,6 +17,9 @@ pub use memory::{StackFrame, StackSlot, StackSlotKind};
 /// Index into one function's SSA graph.
 pub type ValueId = usize;
 
+// Each additional level of pointer indirection can require a full graph pass.
+const MAX_MEMORY_PASSES: usize = 16;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Definition {
     Input,
@@ -87,6 +90,18 @@ impl Ssa {
             stack_offset: None,
         });
         id
+    }
+
+    fn rebuild_users(&mut self) {
+        for value in &mut self.values {
+            value.users.clear();
+        }
+        for id in 0..self.values.len() {
+            for index in 0..self.values[id].inputs.len() {
+                let input = self.values[id].inputs[index];
+                self.values[input].users.push(id);
+            }
+        }
     }
 
     pub(super) fn build(
@@ -244,7 +259,6 @@ struct Builder {
     call_sp: BTreeMap<u64, ValueId>,
     call_args: Vec<ValueId>,
     call_arg_queries: Vec<(u64, Varnode)>,
-    direct_reads: HashMap<ValueId, Vec<(usize, Varnode)>>,
     has_calls: bool,
     return_sp: BTreeMap<u64, ValueId>,
     return_callee_saved: HashMap<Varnode, BTreeMap<u64, ValueId>>,
@@ -380,8 +394,7 @@ impl Builder {
     fn record_call_args(&mut self, start: u64) {
         let block = &self.blocks[&start];
         if let Some(ref abi) = self.abi {
-            for param in abi.param_registers {
-                let v = param.varnode;
+            for v in abi.call_inputs() {
                 if let Some(id) = last_write(&block.writes, v) {
                     self.call_args.push(id);
                 } else if let Some(&id) = block.incoming.get(&v) {
@@ -412,7 +425,6 @@ impl Builder {
         let mut conditional = false;
         for (index, op) in ins.ops.iter().enumerate() {
             let mut inputs = Vec::with_capacity(op.inputs.len());
-            let mut op_direct_reads = Vec::new();
             for (slot, &v) in op.inputs.iter().enumerate() {
                 let id = match v.space {
                     REGISTER => self.register(start, v),
@@ -422,10 +434,6 @@ impl Builder {
                         && matches!(op.opcode, Opcode::Call | Opcode::Branch | Opcode::Cbranch) =>
                     {
                         self.graph.add(Some(v), Definition::Literal, vec![])
-                    }
-                    RAM => {
-                        op_direct_reads.push((slot, v));
-                        self.graph.add(Some(v), Definition::Input, vec![])
                     }
                     _ => self.graph.add(Some(v), Definition::Input, vec![]),
                 };
@@ -440,9 +448,6 @@ impl Builder {
                 },
                 inputs,
             );
-            if !op_direct_reads.is_empty() {
-                self.direct_reads.insert(id, op_direct_reads);
-            }
             self.graph.operations.insert((pc, index), id);
             if matches!(op.opcode, Opcode::Call | Opcode::Callind) {
                 self.has_calls = true;
@@ -487,10 +492,16 @@ impl Builder {
                 block.clobber = Some(pc);
             }
             if let Some(v) = op.output {
-                // Local p-code branches can bypass later writes in this instruction.
+                // A bypassed write keeps the old value. Retain both sources
+                // for pointer provenance even when the result cannot be folded.
                 let write = if conditional {
-                    self.graph
-                        .add(Some(v), Definition::Clobber { pc }, vec![id])
+                    let mut sources = vec![id];
+                    match v.space {
+                        REGISTER => sources.push(self.register(start, v)),
+                        UNIQUE => sources.extend(last_write(&temps, v)),
+                        _ => {}
+                    }
+                    self.graph.add(Some(v), Definition::Clobber { pc }, sources)
                 } else {
                     id
                 };
@@ -549,12 +560,7 @@ impl Builder {
             }
             self.graph.values[id].inputs = inputs;
         }
-        for id in 0..self.graph.values.len() {
-            for index in 0..self.graph.values[id].inputs.len() {
-                let input = self.graph.values[id].inputs[index];
-                self.graph.values[input].users.push(id);
-            }
-        }
+        self.graph.rebuild_users();
         // Resolve call argument queries across all CFG predecessors before
         // consuming `self.blocks`.
         let mut call_args = std::mem::take(&mut self.call_args);
@@ -569,31 +575,43 @@ impl Builder {
         fold::propagate(&mut self.graph, program, self.stack_pointer);
 
         let call_clobber_offset = self.abi.as_ref().map_or(0, |a| a.stack_param_offset);
-        let mut escaped = false;
-        let mut prev_snap = memory::snapshot(&self.graph, &call_args, self.has_calls);
-        for _ in 0..8 {
-            let (resolved, pass_escaped) = memory::build_pass(
+        let snapshot =
+            |graph: &Ssa| memory::snapshot(graph, &call_args, self.has_calls, &self.call_sp);
+        let mut facts = snapshot(&self.graph);
+        let mut passes = 0;
+        let escaped = loop {
+            let pass = memory::build_pass(
                 function,
                 program,
                 &mut self.graph,
                 self.big,
                 call_clobber_offset,
-                &self.call_sp,
-                &call_args,
-                &self.direct_reads,
-                self.has_calls,
+                &facts,
             );
-            escaped = pass_escaped;
-            if resolved == 0 {
-                break;
+            if passes == 0 && !pass.changed(&self.graph) {
+                break facts.escaped;
             }
+            self.graph.rebuild_users();
             fold::propagate(&mut self.graph, program, self.stack_pointer);
-            let next_snap = memory::snapshot(&self.graph, &call_args, self.has_calls);
-            if next_snap == prev_snap {
-                break;
+            let next = snapshot(&self.graph);
+            if next == facts {
+                break facts.escaped;
             }
-            prev_snap = next_snap;
-        }
+
+            // Only the facts cross pass boundaries. Discard speculative edges
+            // and memory phis before rebuilding from the register graph.
+            pass.undo(&mut self.graph);
+            passes += 1;
+            if passes == MAX_MEMORY_PASSES {
+                // A changing address can invalidate any forwarded value. Use
+                // register and immutable image facts only. Without the memory
+                // edges we cannot rule out an escaped pointer.
+                self.graph.rebuild_users();
+                fold::propagate(&mut self.graph, program, self.stack_pointer);
+                break true;
+            }
+            facts = next;
+        };
 
         let mut frame = memory::recover_frame(
             function,

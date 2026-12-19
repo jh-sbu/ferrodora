@@ -151,6 +151,8 @@ pub struct StackFrame {
     /// Post-return stack pointer offset minus ABI extrapop at each reachable return.
     /// Zero indicates a balanced stack at that exit.
     pub return_offsets: BTreeMap<u64, Option<i64>>,
+    /// A frame pointer may be observable outside the function. Also set
+    /// conservatively if memory propagation exhausts its pass budget.
     pub escaped: bool,
     pub slots: Vec<StackSlot>,
 }
@@ -227,15 +229,13 @@ struct MemBuilder<'a> {
     big: bool,
     /// Bytes above `call_sp` owned by the callee (return address + shadow/home space).
     call_clobber_offset: i64,
-    escaped: bool,
-    stack_derived: Vec<bool>,
+    facts: &'a MemSnapshot,
     seq: usize,
     blocks: BTreeMap<u64, MemBlock>,
     phis: Vec<(u64, MemorySlot, ValueId)>,
     views: HashMap<(ValueId, MemorySlot, MemorySlot), ValueId>,
     graph: &'a mut Ssa,
-    resolved_loads: Vec<(ValueId, Option<ValueId>)>,
-    resolved_direct: Vec<(ValueId, usize, ValueId)>,
+    pass: MemoryPass,
 }
 
 impl<'a> MemBuilder<'a> {
@@ -363,9 +363,20 @@ impl<'a> MemBuilder<'a> {
 
     fn clobber_stack_below(&mut self, start: u64, threshold: i64, pc: u64) {
         let block = self.blocks.get_mut(&start).unwrap();
-        block.writes.retain(
-            |slot, _| !matches!(slot, MemorySlot::Stack { offset, .. } if *offset < threshold),
-        );
+        // Keep writes spanning the boundary so their upper bytes still
+        // supersede older stores. Mask their lower bytes with a newer clobber.
+        let mut lowest = threshold;
+        block.writes.retain(|slot, _| {
+            if let MemorySlot::Stack { offset, size } = *slot
+                && offset < threshold
+            {
+                if threshold.abs_diff(offset) >= u64::from(size) {
+                    return false;
+                }
+                lowest = lowest.min(offset);
+            }
+            true
+        });
         block.incoming.retain(
             |slot, _| !matches!(slot, MemorySlot::Stack { offset, .. } if *offset < threshold),
         );
@@ -373,32 +384,37 @@ impl<'a> MemBuilder<'a> {
             Some((prev, prev_pc)) if prev > threshold => (prev, prev_pc),
             _ => (threshold, pc),
         });
+        if lowest < threshold {
+            let slot = MemorySlot::Stack {
+                offset: lowest,
+                size: threshold.abs_diff(lowest) as u32,
+            };
+            let id = self
+                .graph
+                .add(Some(slot.varnode()), Definition::Clobber { pc }, vec![]);
+            self.write_slot(start, slot, id, pc);
+        }
     }
 
-    fn resolve_load_slot(
-        &self,
-        program: &Program<'_>,
-        space_id: ValueId,
-        addr_id: ValueId,
-        size: u32,
-    ) -> Option<MemorySlot> {
-        if self.graph.values[space_id].constant != Some(u64::from(RAM)) {
-            return None;
-        }
-        if !(1..=8).contains(&size) {
-            return None;
-        }
-        let addr = &self.graph.values[addr_id];
-        if let Some(offset) = addr.stack_offset {
-            return Some(MemorySlot::Stack { offset, size });
-        }
-        if let Some(address) = addr.constant {
-            if read_constant(program, address, size).is_some() {
-                return None;
+    fn store(&mut self, start: u64, slot: MemorySlot, id: ValueId, pc: u64, conditional: bool) {
+        if slot.size() == 0 {
+            match slot {
+                MemorySlot::Stack { .. } => self.clobber_all_stack(start, pc),
+                MemorySlot::Global { .. } => self.clobber_globals(start, pc),
             }
-            return Some(MemorySlot::Global { address, size });
+            return;
         }
-        None
+        let stored = if conditional || slot.size() > 8 {
+            let mut sources = vec![id];
+            if conditional {
+                sources.push(self.lookup(start, slot));
+            }
+            self.graph
+                .add(Some(slot.varnode()), Definition::Clobber { pc }, sources)
+        } else {
+            id
+        };
+        self.write_slot(start, slot, stored, pc);
     }
 
     fn write_slot(&mut self, start: u64, slot: MemorySlot, val_id: ValueId, pc: u64) {
@@ -416,121 +432,63 @@ impl<'a> MemBuilder<'a> {
         pc: u64,
         ins: &crate::analysis::Instruction,
         program: &Program<'_>,
-        call_sp: &BTreeMap<u64, ValueId>,
-        direct_reads: &HashMap<ValueId, Vec<(usize, Varnode)>>,
     ) {
         let arch = ins.context.architecture();
         let mut conditional = false;
         for (index, op) in ins.ops.iter().enumerate() {
             let op_id = self.graph.operations[&(pc, index)];
-            // Resolve direct RAM input varnodes before any output write of this op.
-            if let Some(reads) = direct_reads.get(&op_id) {
-                for &(slot_idx, v) in reads {
-                    if (1..=8).contains(&v.size)
-                        && read_constant(program, v.offset, v.size).is_none()
-                    {
-                        let slot = MemorySlot::Global {
-                            address: v.offset,
-                            size: v.size,
-                        };
-                        let val = self.lookup(start, slot);
-                        self.resolved_direct.push((op_id, slot_idx, val));
-                    }
+            // Read direct RAM operands before writing this op's output.
+            // Direct transfer destinations are literals, not memory reads.
+            for (i, v) in op.inputs.iter().enumerate() {
+                if v.space != RAM || !(1..=8).contains(&v.size) {
+                    continue;
                 }
+                let original = self.graph.values[op_id].inputs[i];
+                if self.graph.values[original].definition == Definition::Literal
+                    || read_constant(program, v.offset, v.size).is_some()
+                {
+                    continue;
+                }
+                let slot = MemorySlot::Global {
+                    address: v.offset,
+                    size: v.size,
+                };
+                let val = self.lookup(start, slot);
+                self.pass.direct.push((op_id, i, original));
+                self.graph.values[op_id].inputs[i] = val;
             }
             match op.opcode {
                 Opcode::Load => {
-                    if self.graph.values[op_id].inputs.len() >= 2
-                        && let Some(dst) = op.output
+                    if let Some(Access::Known(slot)) = self.facts.accesses.get(&op_id).copied()
+                        && (1..=8).contains(&slot.size())
+                        && !matches!(slot, MemorySlot::Global { address, size }
+                            if read_constant(program, address, size).is_some())
                     {
-                        let space_id = self.graph.values[op_id].inputs[0];
-                        let addr_id = self.graph.values[op_id].inputs[1];
-                        if let Some(slot) =
-                            self.resolve_load_slot(program, space_id, addr_id, dst.size)
-                        {
-                            let val = self.lookup(start, slot);
-                            self.resolved_loads.push((op_id, Some(val)));
-                        } else if self.graph.values[op_id].inputs.len() >= 3 {
-                            self.resolved_loads.push((op_id, None));
-                        }
+                        let val = self.lookup(start, slot);
+                        self.graph.values[op_id].inputs.push(val);
+                        self.pass.loads.push(op_id);
                     }
                 }
-                Opcode::Store => {
-                    let space_id = self.graph.values[op_id].inputs[0];
-                    let addr_id = self.graph.values[op_id].inputs[1];
-                    let val_id = self.graph.values[op_id].inputs[2];
-                    if self.graph.values[space_id].constant == Some(u64::from(RAM)) {
-                        let size = self.graph.values[val_id].storage.map_or(0, |v| v.size);
-                        let stack_off = self.graph.values[addr_id].stack_offset;
-                        let const_addr = self.graph.values[addr_id].constant;
-                        if let Some(offset) = stack_off {
-                            if (1..=8).contains(&size) {
-                                let slot = MemorySlot::Stack { offset, size };
-                                let stored = if conditional {
-                                    self.graph.add(
-                                        Some(slot.varnode()),
-                                        Definition::Clobber { pc },
-                                        vec![val_id],
-                                    )
-                                } else {
-                                    val_id
-                                };
-                                self.write_slot(start, slot, stored, pc);
-                            } else if size > 8 {
-                                let slot = MemorySlot::Stack { offset, size };
-                                let clobber = self.graph.add(
-                                    Some(slot.varnode()),
-                                    Definition::Clobber { pc },
-                                    vec![val_id],
-                                );
-                                self.write_slot(start, slot, clobber, pc);
-                            } else {
-                                self.clobber_all_stack(start, pc);
-                            }
-                        } else if let Some(address) = const_addr {
-                            if (1..=8).contains(&size) {
-                                let slot = MemorySlot::Global { address, size };
-                                let stored = if conditional {
-                                    self.graph.add(
-                                        Some(slot.varnode()),
-                                        Definition::Clobber { pc },
-                                        vec![val_id],
-                                    )
-                                } else {
-                                    val_id
-                                };
-                                self.write_slot(start, slot, stored, pc);
-                            } else if size > 8 {
-                                let slot = MemorySlot::Global { address, size };
-                                let clobber = self.graph.add(
-                                    Some(slot.varnode()),
-                                    Definition::Clobber { pc },
-                                    vec![val_id],
-                                );
-                                self.write_slot(start, slot, clobber, pc);
-                            } else {
-                                self.clobber_globals(start, pc);
-                            }
-                        } else {
-                            self.clobber_globals(start, pc);
-                            if self.escaped || self.stack_derived[addr_id] {
-                                self.clobber_all_stack(start, pc);
-                            }
+                Opcode::Store => match self.facts.accesses.get(&op_id).copied() {
+                    Some(Access::Known(slot)) => {
+                        let val = self.graph.values[op_id].inputs[2];
+                        self.store(start, slot, val, pc, conditional);
+                    }
+                    Some(Access::Unknown { stack_derived }) => {
+                        self.clobber_globals(start, pc);
+                        if self.facts.escaped || stack_derived {
+                            self.clobber_all_stack(start, pc);
                         }
                     }
-                }
+                    None => {}
+                },
                 Opcode::Call | Opcode::Callind => {
                     self.clobber_globals(start, pc);
-                    if self.escaped {
-                        self.clobber_all_stack(start, pc);
-                    } else if let Some(&sp_id) = call_sp.get(&pc)
-                        && let Some(sp_off) = self.graph.values[sp_id].stack_offset
+                    if !self.facts.escaped
+                        && let Some(&off) = self.facts.call_sp.get(&pc)
+                        && let Some(threshold) = off.checked_add(self.call_clobber_offset)
                     {
-                        self.clobber_stack_below(
-                            start,
-                            sp_off.wrapping_add(self.call_clobber_offset),
-                            pc,
-                        );
+                        self.clobber_stack_below(start, threshold, pc);
                     } else {
                         self.clobber_all_stack(start, pc);
                     }
@@ -541,45 +499,20 @@ impl<'a> MemBuilder<'a> {
                 }
                 _ => {}
             }
-            // Direct RAM output writes (e.g. x86-64 RIP-relative `mov [rip+var], 1`).
             if let Some(out) = op.output
                 && out.space == RAM
             {
-                if (1..=8).contains(&out.size) {
-                    let slot = MemorySlot::Global {
-                        address: out.offset,
-                        size: out.size,
-                    };
-                    let stored = if conditional {
-                        self.graph.add(
-                            Some(slot.varnode()),
-                            Definition::Clobber { pc },
-                            vec![op_id],
-                        )
-                    } else {
-                        op_id
-                    };
-                    self.write_slot(start, slot, stored, pc);
-                } else if out.size > 8 {
-                    let slot = MemorySlot::Global {
-                        address: out.offset,
-                        size: out.size,
-                    };
-                    let clobber = self.graph.add(
-                        Some(slot.varnode()),
-                        Definition::Clobber { pc },
-                        vec![op_id],
-                    );
-                    self.write_slot(start, slot, clobber, pc);
-                } else {
-                    self.clobber_globals(start, pc);
-                }
+                let slot = MemorySlot::Global {
+                    address: out.offset,
+                    size: out.size,
+                };
+                self.store(start, slot, op_id, pc, conditional);
             }
             conditional |= matches!(op.opcode, Opcode::Branch | Opcode::Cbranch);
         }
     }
 
-    fn finish(mut self) -> usize {
+    fn finish(mut self) -> MemoryPass {
         while let Some((block, slot, id)) = self.phis.pop() {
             let mut inputs = Vec::new();
             if block == self.entry {
@@ -593,47 +526,31 @@ impl<'a> MemBuilder<'a> {
             }
             self.graph.values[id].inputs = inputs;
         }
-        let mut count = 0;
-        for (load_id, mem_val) in self.resolved_loads {
-            match mem_val {
-                Some(mem_val) if self.graph.values[load_id].inputs.len() == 2 => {
-                    self.graph.values[load_id].inputs.push(mem_val);
-                    self.graph.values[mem_val].users.push(load_id);
-                    count += 1;
-                }
-                Some(mem_val) => {
-                    let old = self.graph.values[load_id].inputs[2];
-                    if old != mem_val {
-                        remove_user(self.graph, old, load_id);
-                        self.graph.values[load_id].inputs[2] = mem_val;
-                        self.graph.values[mem_val].users.push(load_id);
-                        count += 1;
-                    }
-                }
-                None if self.graph.values[load_id].inputs.len() >= 3 => {
-                    let old = self.graph.values[load_id].inputs.pop().unwrap();
-                    remove_user(self.graph, old, load_id);
-                    count += 1;
-                }
-                None => {}
-            }
-        }
-        for (op_id, slot_idx, mem_val) in self.resolved_direct {
-            let old = self.graph.values[op_id].inputs[slot_idx];
-            if old != mem_val {
-                remove_user(self.graph, old, op_id);
-                self.graph.values[op_id].inputs[slot_idx] = mem_val;
-                self.graph.values[mem_val].users.push(op_id);
-                count += 1;
-            }
-        }
-        count
+        self.pass
     }
 }
 
-fn remove_user(graph: &mut Ssa, target: ValueId, user: ValueId) {
-    if let Some(pos) = graph.values[target].users.iter().position(|&u| u == user) {
-        graph.values[target].users.remove(pos);
+/// A pass only appends values and edits operands of loads and direct reads.
+pub(super) struct MemoryPass {
+    base_len: usize,
+    loads: Vec<ValueId>,
+    direct: Vec<(ValueId, usize, ValueId)>,
+}
+
+impl MemoryPass {
+    pub(super) fn changed(&self, graph: &Ssa) -> bool {
+        graph.values.len() != self.base_len || !self.loads.is_empty() || !self.direct.is_empty()
+    }
+
+    /// Restore register SSA operands. Rebuild users before propagating again.
+    pub(super) fn undo(self, graph: &mut Ssa) {
+        graph.values.truncate(self.base_len);
+        for load in self.loads {
+            graph.values[load].inputs.pop();
+        }
+        for (op, i, original) in self.direct {
+            graph.values[op].inputs[i] = original;
+        }
     }
 }
 
@@ -659,12 +576,13 @@ fn compute_stack_derived(graph: &Ssa) -> Vec<bool> {
     }
     while let Some(id) = work.pop_front() {
         for &user in &graph.values[id].users {
-            if derived[user] {
+            if derived[user] || graph.values[user].constant.is_some() {
                 continue;
             }
             let u = &graph.values[user];
             let propagates = match u.definition {
                 Definition::Phi { .. }
+                | Definition::Clobber { .. }
                 | Definition::Extract { .. }
                 | Definition::StackAdjust { .. } => true,
                 Definition::Op { opcode, .. } => match opcode {
@@ -680,12 +598,7 @@ fn compute_stack_derived(graph: &Ssa) -> Vec<bool> {
                     | Opcode::Ptradd
                     | Opcode::Ptrsub
                     | Opcode::Piece
-                    | Opcode::Subpiece => {
-                        !(opcode == Opcode::IntSub
-                            && u.inputs.len() >= 2
-                            && derived[u.inputs[0]]
-                            && derived[u.inputs[1]])
-                    }
+                    | Opcode::Subpiece => true,
                     Opcode::Load => u.inputs.get(2) == Some(&id),
                     _ => false,
                 },
@@ -700,76 +613,93 @@ fn compute_stack_derived(graph: &Ssa) -> Vec<bool> {
     derived
 }
 
-pub(super) fn stack_escaped(graph: &Ssa, call_args: &[ValueId], has_calls: bool) -> bool {
-    let derived = compute_stack_derived(graph);
-    if graph.returns.values().any(|&id| derived[id]) {
-        return true;
-    }
-    if call_args.iter().any(|&id| derived[id]) {
-        return true;
-    }
-    for v in &graph.values {
-        if let Definition::Op {
-            opcode: Opcode::Store,
-            ..
-        } = v.definition
-            && v.inputs.len() >= 3
-            && derived[v.inputs[2]]
-        {
-            // Storing a stack-derived pointer to non-stack memory escapes it.
-            // Storing one to the stack in a function that makes calls can pass
-            // it as a stack argument (e.g. x86 cdecl `push &local; call foo`).
-            if graph.values[v.inputs[1]].stack_offset.is_none() || has_calls {
-                return true;
-            }
-        }
-    }
-    false
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Access {
+    Known(MemorySlot),
+    Unknown { stack_derived: bool },
 }
 
-/// Snapshot of memory-relevant address and escape facts for fixed-point convergence.
+/// All variable inputs to a memory pass. An unresolved store can start
+/// aliasing the stack even if its exact address remains unknown.
 #[derive(Eq, PartialEq)]
 pub(super) struct MemSnapshot {
-    escaped: bool,
-    addrs: Vec<(Option<i64>, Option<u64>)>,
+    pub(super) escaped: bool,
+    accesses: HashMap<ValueId, Access>,
+    call_sp: BTreeMap<u64, i64>,
 }
 
-pub(super) fn snapshot(graph: &Ssa, call_args: &[ValueId], has_calls: bool) -> MemSnapshot {
-    let escaped = stack_escaped(graph, call_args, has_calls);
-    let mut addrs = Vec::new();
+pub(super) fn snapshot(
+    graph: &Ssa,
+    call_args: &[ValueId],
+    has_calls: bool,
+    call_sp: &BTreeMap<u64, ValueId>,
+) -> MemSnapshot {
+    let derived = compute_stack_derived(graph);
+    let mut escaped = graph
+        .returns
+        .values()
+        .chain(call_args)
+        .any(|&id| derived[id]);
+    let mut accesses = HashMap::new();
     for &op_id in graph.operations.values() {
         let v = &graph.values[op_id];
-        if matches!(
-            v.definition,
-            Definition::Op {
-                opcode: Opcode::Load | Opcode::Store,
-                ..
-            }
-        ) && v.inputs.len() >= 2
-        {
-            let addr = &graph.values[v.inputs[1]];
-            addrs.push((addr.stack_offset, addr.constant));
+        // A direct RAM output can publish a pointer without a STORE op.
+        if derived[op_id] && v.storage.is_some_and(|out| out.space == RAM) {
+            escaped = true;
         }
+        let Definition::Op {
+            opcode: opcode @ (Opcode::Load | Opcode::Store),
+            ..
+        } = v.definition
+        else {
+            continue;
+        };
+        if graph.values[v.inputs[0]].constant != Some(u64::from(RAM)) {
+            continue;
+        }
+        let addr_id = v.inputs[1];
+        let addr = &graph.values[addr_id];
+        let size = if opcode == Opcode::Store {
+            let value = v.inputs[2];
+            // A stack spill can also pass the pointer as a stack argument.
+            if derived[value] && (addr.stack_offset.is_none() || has_calls) {
+                escaped = true;
+            }
+            graph.values[value].storage.map_or(0, |s| s.size)
+        } else {
+            v.storage.map_or(0, |s| s.size)
+        };
+        let access = if let Some(offset) = addr.stack_offset {
+            Access::Known(MemorySlot::Stack { offset, size })
+        } else if let Some(address) = addr.constant {
+            Access::Known(MemorySlot::Global { address, size })
+        } else {
+            Access::Unknown {
+                stack_derived: derived[addr_id],
+            }
+        };
+        accesses.insert(op_id, access);
     }
-    MemSnapshot { escaped, addrs }
+    let call_sp = call_sp
+        .iter()
+        .filter_map(|(&pc, &id)| graph.values[id].stack_offset.map(|off| (pc, off)))
+        .collect();
+    MemSnapshot {
+        escaped,
+        accesses,
+        call_sp,
+    }
 }
 
-/// Run one pass of demand-driven Memory SSA, wiring reaching definitions into
-/// `LOAD` operations and direct `RAM` reads. Returns `(updated_count, escaped)`.
+/// Wire reaching definitions into loads and direct RAM reads.
 pub(super) fn build_pass(
     function: &Function,
     program: &Program<'_>,
     graph: &mut Ssa,
     big: bool,
     call_clobber_offset: i64,
-    call_sp: &BTreeMap<u64, ValueId>,
-    call_args: &[ValueId],
-    direct_reads: &HashMap<ValueId, Vec<(usize, Varnode)>>,
-    has_calls: bool,
-) -> (usize, bool) {
-    let escaped = stack_escaped(graph, call_args, has_calls);
-    let stack_derived = compute_stack_derived(graph);
-    let start_len = graph.values.len();
+    facts: &MemSnapshot,
+) -> MemoryPass {
     let mut blocks = BTreeMap::new();
     for (&start, pred) in &graph.predecessors {
         blocks.insert(
@@ -784,15 +714,17 @@ pub(super) fn build_pass(
         entry: function.entry,
         big,
         call_clobber_offset,
-        escaped,
-        stack_derived,
+        facts,
         seq: 0,
         blocks,
         phis: Vec::new(),
         views: HashMap::new(),
+        pass: MemoryPass {
+            base_len: graph.values.len(),
+            loads: Vec::new(),
+            direct: Vec::new(),
+        },
         graph,
-        resolved_loads: Vec::new(),
-        resolved_direct: Vec::new(),
     };
     let mut pending = VecDeque::from([function.entry]);
     let mut visited = BTreeSet::new();
@@ -803,17 +735,10 @@ pub(super) fn build_pass(
         let block = &function.blocks[&start];
         pending.extend(block.successors());
         for (&pc, ins) in function.instructions.range(start..=block.end) {
-            builder.instruction(start, pc, ins, program, call_sp, direct_reads);
+            builder.instruction(start, pc, ins, program);
         }
     }
-    let resolved = builder.finish();
-    for id in start_len..graph.values.len() {
-        for i in 0..graph.values[id].inputs.len() {
-            let input = graph.values[id].inputs[i];
-            graph.values[input].users.push(id);
-        }
-    }
-    (resolved, escaped)
+    builder.finish()
 }
 
 /// Recover the function's stack frame layout from the finalized SSA graph.

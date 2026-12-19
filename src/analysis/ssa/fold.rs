@@ -83,6 +83,11 @@ fn evaluate(
     };
     let mask = u64::MAX >> (64 - dst.size * 8);
     let known = |n| Known(n & mask);
+    // Stack displacements wrap at the same width as the pointer arithmetic.
+    let stack = |off: i64| {
+        let shift = 64 - dst.size * 8;
+        Stack((off << shift) >> shift)
+    };
     let opcode = match v.definition {
         Definition::Input if dst.space == RAM => {
             return read_constant(program, dst.offset, dst.size).map_or(Unknown, Known);
@@ -103,7 +108,7 @@ fn evaluate(
         }
         Definition::StackAdjust { delta, .. } => {
             return match facts[v.inputs[0]] {
-                Stack(off) => Stack(off.wrapping_add(delta)),
+                Stack(off) => stack(off.wrapping_add(delta)),
                 Known(n) => known(n.wrapping_add_signed(delta)),
                 other => other,
             };
@@ -154,9 +159,9 @@ fn evaluate(
                 Stack(off)
             }
             (IntAdd, Stack(off), Some(Known(k))) | (IntAdd, Known(k), Some(Stack(off))) => {
-                Stack(off.wrapping_add(signed(k)))
+                stack(off.wrapping_add(signed(k)))
             }
-            (IntSub, Stack(off), Some(Known(k))) => Stack(off.wrapping_sub(signed(k))),
+            (IntSub, Stack(off), Some(Known(k))) => stack(off.wrapping_sub(signed(k))),
             (IntSub, Stack(a), Some(Stack(b))) => known(a.wrapping_sub(b) as u64),
             (IntEqual, Stack(a), Some(Stack(b))) => Known(u64::from(a == b)),
             (IntNotequal, Stack(a), Some(Stack(b))) => Known(u64::from(a != b)),
