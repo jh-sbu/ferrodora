@@ -313,6 +313,8 @@ cargo run -- analyze tests/parity/fixtures/flow.elf 0x401000
 cargo run -- analyze tests/parity/fixtures/diamond.elf 0x401000
 cargo run -- analyze tests/parity/fixtures/calls.elf 0x401000
 cargo run -- analyze tests/parity/fixtures/switch.elf 0x401000
+cargo run -- analyze --structure tests/parity/fixtures/diamond.elf 0x401000
+cargo run -- analyze --structure tests/parity/fixtures/loop.elf 0x401000
 cargo run -- analyze --dot tests/parity/fixtures/relative.elf 0x401000 > switch.dot
 cargo run -- analyze --dot tests/parity/fixtures/loop.elf 0x401000 > loop.dot
 cargo run -- project tests/parity/fixtures/diamond.elf 0x401000 diamond.frd
@@ -343,6 +345,33 @@ delay slot. A call can occur inside a basic block. The graph shows only
 control flow within the caller. Call targets may be unmapped.
 Use [`callgraph`](#discover-functions-and-export-a-call-graph) to follow
 known calls, or `analyze` with a callee's entry to inspect its instructions.
+
+Use `analyze --structure` or `Function::structure()` to recover control-flow
+regions after computed jumps stabilize. The pass follows local edges, including
+switch destinations. It leaves the original blocks and branch directions intact.
+
+- `idom` and `ipdom` give the immediate dominator and post-dominator when
+  there is a real parent block. The Rust trees expose `parent`, `contains`
+  (inclusive ancestry) and `subtree`. Returns and unresolved jumps lead to
+  a hidden exit. Each block with no path to a terminal also leads to that
+  exit, so an endless alternative cannot force a false join.
+- `loop:HEADER:latches` lists the sources of back edges to a dominating
+  header. `enclosing-loop:BLOCK` identifies the nearest enclosing header,
+  or the outer loop for a nested header. In Rust, `loop_body` includes
+  nested loops and `loop_exits` yields all edges leaving the body.
+- `if:HEAD:taken` and `if:HEAD:fallthrough` identify nonempty arms. Each
+  arm consists of its entry and that entry's dominator subtree descendants.
+  An edge directly to `if:HEAD:join` has no arm. Independent exits have
+  no join. Branches with side entries or crossing arms stay in the CFG
+  without an inferred conditional region.
+
+For example, the branch in `diamond.elf` has two arms and a shared return.
+
+```text
+if:401000:taken=40100c
+if:401000:fallthrough=401004
+if:401000:join=401011
+```
 
 Use `cargo run -- analyze --ssa tests/parity/fixtures/arithmetic.elf 0x401000`
 to inspect register and temporary definitions, operands, users and folded
@@ -563,9 +592,10 @@ Function analysis covers branches, joins, loops, computed transfers and
 bounded jump tables. Automatic discovery follows direct and resolved
 indirect calls from a root. Register and memory SSA support def-use queries,
 constant propagation, stack-frame recovery, ABI-aware call preservation and
-function signature recovery. Single-function snapshots and terminal navigation
-are initial implementations. General decompilation (structured control flow
-and C emission), multi-program projects, desktop UI and plugin compatibility
+function signature recovery. Control-flow structuring recovers dominators,
+post-dominators, natural loops and conditional regions. Single-function
+snapshots and terminal navigation are initial implementations. General
+expression recovery and C emission, multi-program projects, desktop UI and plugin compatibility
 remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
 comparisons and outstanding modules and language IDs.

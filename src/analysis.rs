@@ -7,6 +7,7 @@ mod packed;
 mod riscv_csr;
 mod sleigh;
 pub mod ssa;
+mod structure;
 mod table;
 use crate::address::AddressRange;
 use crate::binary::Endian;
@@ -23,6 +24,7 @@ pub use indirect::Indirect;
 pub use ssa::{StackFrame, StackSlot, StackSlotKind};
 use std::error::Error;
 use std::io::{self, Write};
+pub use structure::{BlockTree, Conditional, ControlFlowStructure, NaturalLoop};
 pub use table::JumpTable;
 
 // LOAD and STORE use these local space IDs as their first constant operand.
