@@ -599,6 +599,10 @@ impl Architecture {
         self.language().symbols[0]
     }
 
+    pub(super) fn big_endian(self) -> bool {
+        self.language().big_endian
+    }
+
     pub(super) fn unique_mask(self) -> u64 {
         self.language().unique_mask
     }
@@ -786,6 +790,7 @@ impl Reader {
 }
 
 struct Language {
+    big_endian: bool,
     arena: Vec<Node>,
     symbols: Vec<Node>,
     names: Vec<&'static str>,
@@ -969,6 +974,7 @@ fn parse(arch: Architecture) -> Language {
         }
     }
     Language {
+        big_endian,
         arena,
         symbols,
         names,

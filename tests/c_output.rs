@@ -1,0 +1,250 @@
+use ferrodora::analysis::{Function, LocalKind, analyze};
+use ferrodora::program::Program;
+use std::process::Command;
+
+fn render(f: &Function) -> String {
+    let mut bytes = vec![];
+    f.write_c(&mut bytes).unwrap();
+    String::from_utf8(bytes).unwrap()
+}
+
+fn raw(code: &[u8]) -> Function {
+    analyze(&Program::from_raw(code, 0).unwrap(), 0).unwrap()
+}
+
+fn fixture(bytes: &[u8]) -> Function {
+    analyze(&Program::from_bytes(bytes).unwrap(), 0x401000).unwrap()
+}
+
+#[test]
+fn collapsed_diamond_omits_empty_arms_and_machine_return() {
+    let f = fixture(include_bytes!("parity/fixtures/diamond.elf"));
+    assert_eq!(
+        render(&f),
+        "uint64_t sub_401000(uint32_t arg0) {\n    return 0x2a;\n}\n"
+    );
+    assert_eq!(
+        render(&raw(&[0xc3])),
+        "void sub_0(void) {\n    return;\n}\n"
+    );
+}
+
+#[test]
+fn distinct_returns_assign_both_edges_before_the_shared_return() {
+    // test edi,edi / jz second / mov eax,1 / jmp join / second: mov eax,2 / join: ret
+    let f = raw(&[
+        0x85, 0xff, 0x74, 7, 0xb8, 1, 0, 0, 0, 0xeb, 5, 0xb8, 2, 0, 0, 0, 0xc3,
+    ]);
+    let s = f.statements();
+    let id = s.edges[&(Some(4), 16)][0].local;
+    let c = render(&f);
+    assert!(c.contains(&format!("if (arg0 == 0x0) {{\n        v{id} = 0x2;\n    }} else {{\n        v{id} = 0x1;\n    }}\n    return v{id};")), "{c}");
+    assert_eq!(c.matches("return ").count(), 1);
+    assert!(!c.contains("goto"));
+}
+
+#[test]
+fn critical_edge_has_its_own_assignments() {
+    // mov rax,rdi / test edx,edx / jz join / mov rax,rsi / join: ret
+    let f = raw(&[
+        0x48, 0x89, 0xf8, 0x85, 0xd2, 0x74, 3, 0x48, 0x89, 0xf0, 0xc3,
+    ]);
+    let c = render(&f);
+    let (taken, other) = c.split_once("} else {").unwrap();
+    assert!(taken.contains("= arg0;"));
+    assert!(other.contains("= arg1;"));
+}
+
+#[test]
+fn pretest_loop_skips_body_on_exit_and_repeats_header_effects() {
+    // test edi,edi / jz exit / dec edi / jmp test / exit: mov eax,42 / ret
+    let c = render(&raw(&[
+        0x85, 0xff, 0x74, 4, 0xff, 0xcf, 0xeb, 0xf8, 0xb8, 42, 0, 0, 0, 0xc3,
+    ]));
+    assert!(c.contains("while (") && !c.contains("goto"), "{c}");
+    assert!(c.find("while (").unwrap() < c.find(" - 0x1").unwrap());
+    assert!(c.contains("    }\n    return 0x2a;"));
+    // Load and test the pointed-to value on every iteration.
+    let c = render(&raw(&[
+        0x8b, 7, 0x85, 0xc0, 0x74, 3, 0x90, 0xeb, 0xf7, 0xc3,
+    ]));
+    assert!(c.contains("while (1) {\n        v"), "{c}");
+    assert!(c.find("load32(").unwrap() < c.find("break;").unwrap());
+    assert_eq!(c.matches("load32(").count(), 1);
+    assert!(render(&raw(&[0xeb, 0xfe])).contains("while (1) {"));
+}
+
+#[test]
+fn posttest_loop_checks_old_values_and_only_swaps_on_the_back_edge() {
+    // Exchange RDI and RSI through RAX, decrement EDX and repeat.
+    let f = raw(&[
+        0x48, 0x89, 0xf8, 0x48, 0x89, 0xf7, 0x48, 0x89, 0xc6, 0xff, 0xca, 0x75, 0xf3, 0x48, 0x89,
+        0xf8, 0xc3,
+    ]);
+    let s = f.statements();
+    let c = render(&f);
+    let (_, tail) = c.split_once("do {").unwrap();
+    let (test, body) = tail.split_once("if (repeat_0) {").unwrap();
+    assert!(test.contains("!= 0x1"));
+    let (mut updates, exit) = body.split_once("} while (repeat_0);").unwrap();
+    for a in &s.edges[&(Some(0), 0)] {
+        if s.locals.contains_key(&a.value) {
+            let line = format!("v{} = v{};", a.local, a.value);
+            updates = updates.split_once(&line).unwrap().1;
+        }
+    }
+    assert!(s.locals.values().any(|&k| k == LocalKind::Scratch));
+    assert!(exit.contains("return v"));
+    assert!(!c.contains("goto"));
+}
+
+#[test]
+fn absolute_and_relative_tables_emit_matching_cases_and_default() {
+    let a = render(&fixture(include_bytes!("parity/fixtures/switch.elf")));
+    let b = render(&fixture(include_bytes!("parity/fixtures/relative.elf")));
+    assert_eq!(a, b);
+    assert!(a.contains("switch (arg0) {"));
+    assert!(a.contains("case 0:\n        case 2:\n            return 0xa;"));
+    assert!(a.contains("case 1:\n            return 0x14;"));
+    assert!(a.contains("case 3:\n            return 0x1e;"));
+    assert!(a.contains("default:\n            return 0x28;"));
+    assert_eq!(a.matches("return ").count(), 4);
+    assert!(!a.contains("load") && !a.contains("goto"));
+}
+
+#[test]
+fn masked_switch_cases_break_after_join_assignments() {
+    // AND EAX,1 / JMP [RAX*8+24] / two different results / shared RET.
+    let mut code = vec![
+        0x83, 0xe0, 1, 0xff, 0x24, 0xc5, 24, 0, 0, 0, 0xb8, 42, 0, 0, 0, 0xeb, 5, 0xb8, 7, 0, 0, 0,
+        0xc3, 0x90,
+    ];
+    code.extend(10u64.to_le_bytes());
+    code.extend(17u64.to_le_bytes());
+    let c = render(&raw(&code));
+    assert!(c.contains("switch (") && c.contains(" & 0x1"), "{c}");
+    assert!(c.contains("= 0x2a;\n            break;"), "{c}");
+    assert!(c.contains("= 0x7;\n            break;"));
+    assert_eq!(c.matches("return ").count(), 1);
+    assert!(!c.contains("default:"));
+}
+
+#[test]
+fn irreducible_cycle_keeps_labels_and_unknown_jump_stays_explicit() {
+    // Both nodes of the cycle can be entered directly from the branch.
+    let c = render(&raw(&[
+        0x85, 0xff, 0x74, 2, 0xeb, 2, 0xeb, 0xfc, 0x75, 0xfc, 0xc3,
+    ]));
+    assert!(c.contains("goto L_"), "{c}");
+    for line in c.lines().filter_map(|l| l.trim().strip_prefix("goto ")) {
+        let label = line.trim_end_matches(';');
+        assert_eq!(c.matches(&format!("{label}:")).count(), 1);
+    }
+    assert_eq!(c.matches("return;").count(), 1);
+    let c = render(&raw(&[0xff, 0xe0]));
+    assert!(c.contains("jump_indirect(in_reg_0_8);"));
+    assert!(!c.contains("return"));
+}
+
+#[test]
+fn calls_and_memory_operations_stay_in_program_order() {
+    let c = render(&fixture(include_bytes!("parity/fixtures/calls.elf")));
+    assert_eq!(c.matches("sub_401014()").count(), 2);
+    let (first, second) = c.split_once("if (").unwrap();
+    assert!(first.contains("= sub_401014();"));
+    assert!(second.contains("sub_401014();\n    }\n    return 0x2a;"));
+    assert!(!c.contains("store64"));
+    let c = render(&raw(&[0xff, 0xd7, 0xc3]));
+    assert_eq!(c.matches("call_indirect(").count(), 1);
+    let c = render(&raw(&[
+        0x48, 0x8b, 7, 0x48, 0x89, 0x37, 0x48, 1, 0xc0, 0xc3,
+    ]));
+    let (read, write) = c.split_once("store64(arg0, arg1);").unwrap();
+    assert_eq!(read.matches("load64(arg0)").count(), 1);
+    assert!(write.contains("return "));
+    assert!(!write.contains("load64"));
+}
+
+#[test]
+fn signed_extension_and_truncation_preserve_intermediate_widths() {
+    let c = render(&raw(&[0x48, 0x63, 0xc7, 0xc3]));
+    assert!(c.contains("((uint64_t)(int32_t)arg0)"), "{c}");
+    let c = render(&raw(&[0x89, 0xf8, 0x01, 0xf0, 0xc3]));
+    assert!(c.contains("((uint64_t)((uint32_t)"), "{c}");
+}
+
+#[test]
+fn cli_matches_api_and_does_not_modify_analysis() {
+    let f = fixture(include_bytes!("parity/fixtures/loop.elf"));
+    let before = f.statements();
+    let c = render(&f);
+    assert_eq!(before, f.statements());
+    let result = Command::new(env!("CARGO_BIN_EXE_ferrodora"))
+        .args([
+            "analyze",
+            "--c",
+            "tests/parity/fixtures/loop.elf",
+            "0x401000",
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, c.as_bytes());
+}
+
+#[test]
+fn long_expressions_render_iteratively() {
+    let mut code = vec![0x48, 0x89, 0xf8];
+    for _ in 0..2_000 {
+        code.extend([0x48, 0x83, 0xc0, 1]);
+    }
+    code.push(0xc3);
+    assert_eq!(render(&raw(&code)).matches(" + 0x1").count(), 2_000);
+}
+
+#[test]
+fn nested_loops_route_the_inner_exit_to_the_outer_update() {
+    // for (; edi; --edi) for (ecx=esi; ecx; --ecx) {}
+    let c = render(&raw(&[
+        0x85, 0xff, 0x74, 14, 0x89, 0xf1, 0x85, 0xc9, 0x74, 4, 0xff, 0xc9, 0xeb, 0xf8, 0xff, 0xcf,
+        0xeb, 0xee, 0xb8, 42, 0, 0, 0, 0xc3,
+    ]));
+    assert_eq!(c.matches("while (").count(), 2, "{c}");
+    assert!(
+        c.contains("\n        while (") && !c.contains("goto"),
+        "{c}"
+    );
+    assert_eq!(c.matches(" - 0x1").count(), 2);
+    assert!(c.ends_with("    }\n    return 0x2a;\n}\n"));
+}
+
+#[test]
+fn mips_branch_likely_keeps_delay_slot_store_on_taken_edge() {
+    let mut image = include_bytes!("parity/fixtures/mips-delay.o").to_vec();
+    // BEQL a0,a1,join / SW a2,0(a0) / NOP / join: JR ra / NOP
+    let words = [0x50850002u32, 0xac860000, 0, 0x03e00008, 0];
+    image[0x40..0x54].copy_from_slice(&words.map(u32::to_be_bytes).concat());
+    let f = analyze(&Program::from_bytes(&image).unwrap(), 0x10000).unwrap();
+    let c = render(&f);
+    assert!(
+        c.contains("if (!(arg0 != arg1)) {\n        store32("),
+        "{c}"
+    );
+    assert_eq!(c.matches("store32(").count(), 1);
+}
+
+#[test]
+fn deep_conditionals_fall_back_to_referenced_labels() {
+    let mut code = vec![];
+    for _ in 0..100 {
+        // TEST EDI,EDI / JNZ next / RET
+        code.extend([0x85, 0xff, 0x75, 1, 0xc3]);
+    }
+    code.push(0xc3);
+    let c = render(&raw(&code));
+    assert_eq!(c.matches("return;").count(), 101);
+    assert!(c.contains("goto L_"));
+    for label in c.lines().filter_map(|l| l.trim().strip_prefix("goto ")) {
+        assert!(c.contains(&format!("{}:", label.trim_end_matches(';'))));
+    }
+}

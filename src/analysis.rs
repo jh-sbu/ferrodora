@@ -1,5 +1,6 @@
 //! Native SLEIGH lifting, function control flow and call graphs.
 mod abi;
+mod c;
 mod callgraph;
 mod cfg;
 mod expressions;

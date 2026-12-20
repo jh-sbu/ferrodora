@@ -1,0 +1,149 @@
+//! Lower anchored operations before arranging blocks into regions.
+use super::*;
+
+impl Emitter<'_> {
+    pub(super) fn prepare(&mut self) {
+        let f = self.function;
+        let s = &self.statements;
+        let mut uses = BTreeMap::<ValueId, usize>::new();
+        for &id in s
+            .values
+            .values()
+            .flat_map(|n| &n.inputs)
+            .chain(s.edges.values().flatten().map(|a| &a.value))
+        {
+            *uses.entry(id).or_default() += 1;
+        }
+        let mut loads = BTreeMap::new();
+        for block in s.blocks.values() {
+            for stmt in block {
+                let e = match &stmt.kind {
+                    StatementKind::Return { effect, value } => {
+                        if let Some(id) = value {
+                            *uses.entry(*id).or_default() += 1;
+                        }
+                        effect
+                    }
+                    StatementKind::Effect(e) | StatementKind::Call { effect: e, .. } => e,
+                    StatementKind::Assign(a) => {
+                        *uses.entry(a.value).or_default() += 1;
+                        continue;
+                    }
+                };
+                if e.opcode == Opcode::Load
+                    && let Some(id) = e.result
+                {
+                    loads.insert(id, e.inputs[1]);
+                }
+                for &id in e
+                    .inputs
+                    .iter()
+                    .chain(e.possible_inputs.iter().map(|(_, v)| v))
+                {
+                    *uses.entry(id).or_default() += 1;
+                }
+            }
+        }
+        for (&pc, transfer) in &f.indirect {
+            if let Indirect::Table(table) = transfer
+                && let Some(dispatch) = switch::recover(s, pc, table, &uses, &loads)
+            {
+                self.omitted.insert(dispatch.load);
+                self.switches.insert(pc, dispatch);
+            }
+        }
+        for (&start, statements) in &s.blocks {
+            let mut block = Block::default();
+            for stmt in statements {
+                let pc = stmt.pc;
+                let ins = &f.instructions[&pc];
+                let op = &ins.ops[stmt.index];
+                let arch = ins.context.architecture();
+                let code = if block.inverted {
+                    &mut block.taken
+                } else {
+                    &mut block.code
+                };
+                match &stmt.kind {
+                    StatementKind::Assign(a) => code.push(s.assignment(a)),
+                    StatementKind::Return { value, .. } => code.push(match value {
+                        Some(id) => format!("return {};", s.expr(*id)),
+                        None => "return;".into(),
+                    }),
+                    StatementKind::Call { effect, results } => {
+                        let call = match f.call(pc, ins) {
+                            Some((address, _)) => format!("sub_{address:x}()"),
+                            None => format!("call_indirect({})", s.operand(effect, 0)),
+                        };
+                        match results.as_slice() {
+                            [] => code.push(format!("{call};")),
+                            [id] if result_shift(arch, s.values[id].storage) == 0 => {
+                                code.push(format!("v{id} = {call};"))
+                            }
+                            _ => {
+                                // One call can have multiple live register views.
+                                self.declarations.push(format!("uint64_t result_{pc:x};"));
+                                code.push(format!("result_{pc:x} = {call};"));
+                                for id in results {
+                                    let shift = result_shift(arch, s.values[id].storage);
+                                    code.push(format!("v{id} = result_{pc:x} >> {shift};"));
+                                }
+                            }
+                        }
+                    }
+                    StatementKind::Effect(e) => match e.opcode {
+                        Opcode::Branch if op.inputs[0].space == RAM => {}
+                        Opcode::Cbranch if op.inputs[0].space == RAM => {
+                            if let Flow::Conditional { target, .. } = ins.flow {
+                                block.condition = Some(e.inputs[1]);
+                                block.inverted = op.inputs[0].offset != target;
+                            } else {
+                                code.push(s.effect_c(e));
+                            }
+                        }
+                        Opcode::Branchind => block.indirect = Some(e.inputs[0]),
+                        Opcode::Load if e.result.is_some_and(|id| self.omitted.contains(&id)) => {}
+                        // The x86 return-address pop and call-site push are
+                        // implicit in the corresponding C transfers.
+                        Opcode::Load
+                            if return_pop(ins, op)
+                                && e.result.is_none_or(|id| uses.get(&id) == Some(&1)) =>
+                        {
+                            self.omitted.extend(e.result);
+                        }
+                        Opcode::Store if return_push(ins, e, s) => {}
+                        _ => code.push(s.effect_c(e)),
+                    },
+                }
+            }
+            self.blocks.insert(start, block);
+        }
+    }
+}
+
+fn result_shift(arch: Architecture, v: Varnode) -> u64 {
+    let reg = abi::return_register(arch).unwrap();
+    let offset = v.offset - reg.offset;
+    if arch.big_endian() {
+        (u64::from(reg.size - v.size) - offset) * 8
+    } else {
+        offset * 8
+    }
+}
+
+fn return_pop(ins: &Instruction, op: &PcodeOp) -> bool {
+    ins.context.architecture().is_x86()
+        && ins.flow == Flow::Return
+        && ins.ops.iter().any(|transfer| {
+            transfer.opcode == Opcode::Return && transfer.inputs.first() == op.output.as_ref()
+        })
+}
+
+fn return_push(ins: &Instruction, e: &Effect, s: &Statements) -> bool {
+    let Flow::Call { fallthrough, .. } = ins.flow else {
+        return false;
+    };
+    ins.context.architecture().is_x86()
+        && matches!(s.values[&e.inputs[1]].kind, ExpressionKind::StackAddress(_))
+        && s.values[&e.inputs[2]].kind == ExpressionKind::Constant(fallthrough)
+}

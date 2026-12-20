@@ -319,6 +319,8 @@ cargo run -- analyze --expressions tests/parity/fixtures/diamond.elf 0x401000
 cargo run -- analyze --expressions tests/parity/fixtures/relative.elf 0x401000
 cargo run -- analyze --statements tests/parity/fixtures/loop.elf 0x401000
 cargo run -- analyze --statements tests/parity/fixtures/calls.elf 0x401000
+cargo run -- analyze --c tests/parity/fixtures/loop.elf 0x401000
+cargo run -- analyze --c tests/parity/fixtures/relative.elf 0x401000
 cargo run -- analyze --dot tests/parity/fixtures/relative.elf 0x401000 > switch.dot
 cargo run -- analyze --dot tests/parity/fixtures/loop.elf 0x401000 > loop.dot
 cargo run -- project tests/parity/fixtures/diamond.elf 0x401000 diamond.frd
@@ -425,6 +427,27 @@ The exit edge leaves `v2` unchanged. In Rust, `Statements::edges` is keyed by
 invocation. Run only the selected edge's assignments, in list order.
 Scratch locals preserve old values when updates depend on one another.
 This intermediate representation retains p-code for branches and effects.
+
+Use `analyze --c` or `Function::write_c()` to emit one C function. The
+emitter uses `if` and `else` for conditional regions, `while` for header
+tests and endless loops, and `do`/`while` for latch tests. When a loop has
+back-edge assignments, it saves the test result before updating the locals.
+Shared tails appear once. Labels and `goto` preserve unstructured transfers
+and bound the nesting depth on large graphs.
+
+The absolute and relative jump-table fixtures produce the same switch.
+Cases with a shared target use consecutive labels. An unsigned range check
+becomes the default arm only when it tests the same selector and bound
+and the path to dispatch has no other work. If the selector cannot be
+recovered, the switch uses the computed destination and address labels.
+
+The output uses fixed-width types from `<stdint.h>`. External calls and
+machine inputs need declarations from the surrounding program. Calls omit
+unconfirmed arguments. Memory operations use helpers such as `load32` and
+`store64`. Unresolved transfers use `call_indirect` or a nonreturning
+`jump_indirect`. Unknown values, unusual widths and operations without a
+direct C translation use symbolic names or helpers. These functions need
+target-specific definitions to compile and execute.
 
 Integer arithmetic, bit operations, comparisons, extensions and reads of
 initialized, read-only image bytes can produce constants up to 64 bits.
@@ -642,8 +665,10 @@ function signature recovery. Control-flow structuring recovers dominators,
 post-dominators, natural loops and conditional regions. Expression recovery
 builds shared, width-preserving expressions from SSA. Statement recovery
 introduces locals, calls, returns and ordered assignments on CFG edges.
-Single-function snapshots and terminal navigation are initial implementations. General C
-emission, multi-program projects, desktop UI and plugin compatibility remain
-open. Run
+Structured C emission covers conditional regions, loops, switches and
+labeled jumps. Type recovery and broader comparisons of decompiled bodies
+remain open. Single-function snapshots and terminal navigation are initial
+implementations. Multi-program projects, desktop UI and plugin compatibility
+remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
 comparisons and outstanding modules and language IDs.
