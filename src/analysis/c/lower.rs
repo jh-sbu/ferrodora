@@ -65,20 +65,22 @@ impl Emitter<'_> {
                     &mut block.code
                 };
                 match &stmt.kind {
-                    StatementKind::Assign(a) => code.push(s.assignment(a)),
+                    StatementKind::Assign(a) => code.push(self.assignment(a)),
                     StatementKind::Return { value, .. } => code.push(match value {
-                        Some(id) => format!("return {};", s.expr(*id)),
+                        Some(id) => {
+                            format!("return {};", self.expr_as(*id, self.types.return_type))
+                        }
                         None => "return;".into(),
                     }),
                     StatementKind::Call { effect, results } => {
                         let call = match f.call(pc, ins) {
                             Some((address, _)) => format!("sub_{address:x}()"),
-                            None => format!("call_indirect({})", s.operand(effect, 0)),
+                            None => format!("call_indirect({})", self.operand(effect, 0)),
                         };
                         match results.as_slice() {
                             [] => code.push(format!("{call};")),
                             [id] if result_shift(arch, s.values[id].storage) == 0 => {
-                                code.push(format!("v{id} = {call};"))
+                                code.push(format!("{};", self.assign_result(*id, call)))
                             }
                             _ => {
                                 // One call can have multiple live register views.
@@ -86,7 +88,8 @@ impl Emitter<'_> {
                                 code.push(format!("result_{pc:x} = {call};"));
                                 for id in results {
                                     let shift = result_shift(arch, s.values[id].storage);
-                                    code.push(format!("v{id} = result_{pc:x} >> {shift};"));
+                                    let rhs = format!("(result_{pc:x} >> {shift})");
+                                    code.push(format!("{};", self.assign_result(*id, rhs)));
                                 }
                             }
                         }
@@ -98,7 +101,7 @@ impl Emitter<'_> {
                                 block.condition = Some(e.inputs[1]);
                                 block.inverted = op.inputs[0].offset != target;
                             } else {
-                                code.push(s.effect_c(e));
+                                code.push(self.effect_c(e));
                             }
                         }
                         Opcode::Branchind => block.indirect = Some(e.inputs[0]),
@@ -112,7 +115,7 @@ impl Emitter<'_> {
                             self.omitted.extend(e.result);
                         }
                         Opcode::Store if return_push(ins, e, s) => {}
-                        _ => code.push(s.effect_c(e)),
+                        _ => code.push(self.effect_c(e)),
                     },
                 }
             }

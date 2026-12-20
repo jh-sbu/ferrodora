@@ -30,28 +30,15 @@ pub(super) fn rewrite(
         }
         return None;
     }
+    if let Op(op) = expr.kind
+        && let Some(src) = super::identity(op, &expr.inputs, constant).filter(|&src| same(src))
+    {
+        return Some(src);
+    }
     match (&expr.kind, expr.inputs.as_slice()) {
-        (Op(Copy | Cast | IntZext | IntSext), &[x]) if same(x) => return Some(x),
         (Op(Subpiece), &[x, offset]) if constant(offset) == Some(0) => {
             expr.kind = Extract { shift: 0 };
             expr.inputs = vec![x];
-        }
-        (Op(IntOr | IntAnd | BoolOr | BoolAnd), &[a, b]) if a == b && same(a) => return Some(a),
-        (Op(IntAdd | IntOr | IntXor | IntSub | IntLeft | IntRight | IntSright), &[x, k])
-            if constant(k) == Some(0) && same(x) =>
-        {
-            return Some(x);
-        }
-        (Op(IntAdd | IntOr | IntXor), &[k, x]) if constant(k) == Some(0) && same(x) => {
-            return Some(x);
-        }
-        (Op(IntMult), &[a, b]) => {
-            if constant(a) == Some(1) && same(b) {
-                return Some(b);
-            }
-            if constant(b) == Some(1) && same(a) {
-                return Some(a);
-            }
         }
         (Op(IntEqual | IntNotequal), &[a, b]) => {
             // A zero flag after a full-width subtraction compares its inputs.

@@ -4,7 +4,7 @@ pub(super) use display::Renderer;
 mod simplify;
 
 use super::ssa::{Definition, Ssa, ValueId};
-use super::{CONSTANT, Function, ParameterLocation, RAM, REGISTER, STACK, UNIQUE};
+use super::{CONSTANT, Function, RAM, REGISTER, UNIQUE};
 use crate::pcode::{Opcode, Varnode};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -82,15 +82,7 @@ impl Function {
         let mut params = HashMap::new();
         if let Some(signature) = &self.signature {
             for parameter in &signature.parameters {
-                let v = match parameter.location {
-                    ParameterLocation::Register { varnode, .. } => varnode,
-                    ParameterLocation::Stack { offset, size } => Varnode {
-                        space: STACK,
-                        offset: offset as u64,
-                        size,
-                    },
-                };
-                params.insert(v, parameter.index);
+                params.insert(parameter.storage(), parameter.index);
             }
         }
         let mut result = Expressions::default();
@@ -104,15 +96,7 @@ impl Function {
         for (&site, &id) in &self.ssa.operations {
             let value = &self.ssa.values[id];
             let op = &self.instructions[&site.0].ops[site.1];
-            if op
-                .output
-                .is_some_and(|v| matches!(v.space, REGISTER | UNIQUE))
-                && op
-                    .inputs
-                    .iter()
-                    .all(|v| matches!(v.space, REGISTER | UNIQUE | CONSTANT))
-                && pure(op.opcode)
-            {
+            if !is_effect(op) {
                 continue;
             }
             let possible_inputs = self
@@ -151,6 +135,39 @@ impl Function {
         result.recover(&self.ssa, &params);
         result
     }
+}
+
+// Shared by expression simplification and type propagation. The caller
+// checks that the source and destination have the same width.
+pub(super) fn identity(
+    op: Opcode,
+    inputs: &[ValueId],
+    constant: impl Fn(ValueId) -> Option<u64>,
+) -> Option<ValueId> {
+    use Opcode::*;
+    match (op, inputs) {
+        (Copy | Cast | IntZext | IntSext, &[x]) => Some(x),
+        (IntOr | IntAnd | BoolOr | BoolAnd, &[a, b]) if a == b => Some(a),
+        (IntAdd | IntOr | IntXor | IntSub | IntLeft | IntRight | IntSright, &[x, k])
+            if constant(k) == Some(0) =>
+        {
+            Some(x)
+        }
+        (IntAdd | IntOr | IntXor, &[k, x]) if constant(k) == Some(0) => Some(x),
+        (IntMult, &[a, b]) if constant(a) == Some(1) => Some(b),
+        (IntMult, &[a, b]) if constant(b) == Some(1) => Some(a),
+        _ => None,
+    }
+}
+
+pub(super) fn is_effect(op: &super::PcodeOp) -> bool {
+    !op.output
+        .is_some_and(|v| matches!(v.space, REGISTER | UNIQUE))
+        || op
+            .inputs
+            .iter()
+            .any(|v| !matches!(v.space, REGISTER | UNIQUE | CONSTANT))
+        || !pure(op.opcode)
 }
 
 // Keep reads, writes, transfers, potentially trapping division and unfamiliar

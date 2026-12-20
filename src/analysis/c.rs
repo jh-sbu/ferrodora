@@ -6,7 +6,6 @@ mod values;
 use super::ssa::ValueId;
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
-use values::ty;
 
 // Bound indentation as well as the call stack. Deeper regions remain
 // representable with labels and gotos. Straight-line paths are iterative.
@@ -25,6 +24,7 @@ struct Emitter<'a> {
     function: &'a Function,
     structure: ControlFlowStructure<'a>,
     statements: Statements,
+    types: Types,
     blocks: BTreeMap<u64, Block>,
     switches: BTreeMap<u64, switch::Dispatch>,
     omitted: BTreeSet<ValueId>,
@@ -58,13 +58,14 @@ impl Function {
         String::from_utf8(bytes).expect("the C emitter writes UTF-8 text")
     }
 
-    /// Write a C function using fixed-width integers and symbolic helpers
+    /// Write C using recovered types, fixed-width arithmetic and symbolic helpers
     /// for machine operations without a portable C equivalent.
     pub fn write_c(&self, out: &mut impl Write) -> io::Result<()> {
         let mut c = Emitter {
             function: self,
             structure: self.structure(),
             statements: self.statements(),
+            types: self.types(),
             blocks: BTreeMap::new(),
             switches: BTreeMap::new(),
             omitted: BTreeSet::new(),
@@ -73,6 +74,16 @@ impl Function {
             declarations: vec![],
             lines: vec![],
         };
+        // A scratch saves the RHS for a single merge destination. It has no
+        // SSA definition of its own, but must use the destination's C type.
+        for a in c.statements.edges.values().flatten() {
+            if c.statements.locals.get(&a.value) == Some(&LocalKind::Scratch) {
+                c.types
+                    .values
+                    .resize(c.types.values.len().max(a.value + 1), None);
+                c.types.values[a.value] = c.types.values[a.local];
+            }
+        }
         c.prepare();
         c.copies(None, self.entry, 1);
         c.path(self.entry, None, 1, false);
@@ -89,35 +100,23 @@ impl Function {
 impl Emitter<'_> {
     fn write(&self, out: &mut impl Write) -> io::Result<()> {
         let f = self.function;
-        let result = self
-            .statements
-            .blocks
-            .values()
-            .flatten()
-            .find_map(|s| match s.kind {
-                StatementKind::Return {
-                    value: Some(id), ..
-                } => Some(ty(self.statements.values[&id].storage.size)),
-                _ => None,
-            })
-            .unwrap_or_else(|| "void".into());
+        let name = format!("sub_{:x}", f.entry);
+        let result = match self.types.return_type {
+            Some(ty) => self.declare(ty, &name),
+            None => format!("void {name}"),
+        };
         let mut params = vec![];
-        if let Some(sig) = &f.signature {
-            for p in &sig.parameters {
-                params.push(format!("{} arg{}", ty(p.size), p.index));
-            }
+        for (i, &ty) in self.types.parameters.iter().enumerate() {
+            params.push(self.declare(ty, &format!("arg{i}")));
         }
         if params.is_empty() {
             params.push("void".into());
         }
-        writeln!(out, "{result} sub_{:x}({}) {{", f.entry, params.join(", "))?;
+        writeln!(out, "{result}({}) {{", params.join(", "))?;
         for &id in self.statements.locals.keys() {
             if !self.omitted.contains(&id) {
-                writeln!(
-                    out,
-                    "    {} v{id};",
-                    ty(self.statements.values[&id].storage.size)
-                )?;
+                let ty = self.types.values[id].unwrap();
+                writeln!(out, "    {};", self.declare(ty, &format!("v{id}")))?;
             }
         }
         for declaration in &self.declarations {
@@ -155,8 +154,7 @@ impl Emitter<'_> {
             }
         }
         for a in &self.statements.edges[&(from, to)] {
-            self.lines
-                .push(Line::Code(depth, self.statements.assignment(a)));
+            self.lines.push(Line::Code(depth, self.assignment(a)));
         }
     }
 
@@ -266,10 +264,7 @@ impl Emitter<'_> {
                 (Some(t), _) | (_, Some(t)) => t,
                 (None, None) => {
                     if let Some(id) = self.blocks[&pc].indirect {
-                        self.line(
-                            depth,
-                            format!("jump_indirect({});", self.statements.expr(id)),
-                        );
+                        self.line(depth, format!("jump_indirect({});", self.expr(id)));
                     }
                     return false;
                 }
@@ -281,9 +276,7 @@ impl Emitter<'_> {
 
     fn test(&self, pc: u64, cond: Option<ValueId>, inverted: bool) -> String {
         match cond {
-            Some(id) => self
-                .statements
-                .condition(id, inverted ^ self.blocks[&pc].inverted),
+            Some(id) => self.condition(id, inverted ^ self.blocks[&pc].inverted),
             None => format!("({}branch_taken({pc:#x}))", if inverted { "!" } else { "" }),
         }
     }
@@ -326,7 +319,7 @@ impl Emitter<'_> {
             let copies = !self.statements.edges[&(Some(test), head)].is_empty()
                 || !self.blocks[&test].taken.is_empty();
             if copies {
-                self.declarations.push(format!("int repeat_{head:x};"));
+                self.declarations.push(format!("_Bool repeat_{head:x};"));
             }
             self.line(depth, "do {");
             if head != test {

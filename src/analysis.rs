@@ -12,6 +12,7 @@ pub mod ssa;
 mod statements;
 mod structure;
 mod table;
+mod types;
 use crate::address::AddressRange;
 use crate::binary::Endian;
 use crate::elf::Class;
@@ -31,6 +32,7 @@ use std::error::Error;
 use std::io::{self, Write};
 pub use structure::{BlockTree, Conditional, ControlFlowStructure, NaturalLoop};
 pub use table::JumpTable;
+pub use types::{RecoveredType, TypeKind, Types};
 
 // LOAD and STORE use these local space IDs as their first constant operand.
 pub const RAM: u32 = 0;

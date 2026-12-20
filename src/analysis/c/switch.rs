@@ -181,10 +181,7 @@ impl Emitter<'_> {
             unreachable!()
         };
         let join = self.structure.post_dominators.parent(head);
-        self.line(
-            depth,
-            format!("switch ({}) {{", self.statements.expr(sw.selector)),
-        );
+        self.line(depth, format!("switch ({}) {{", self.expr(sw.selector)));
         let mut groups = BTreeMap::<u64, Vec<usize>>::new();
         for (slot, &target) in table.targets.iter().enumerate() {
             groups.entry(target).or_default().push(slot);

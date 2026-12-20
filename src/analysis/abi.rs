@@ -503,6 +503,19 @@ pub struct Parameter {
     pub size: u32,
 }
 
+impl Parameter {
+    pub(super) fn storage(&self) -> Varnode {
+        match self.location {
+            ParameterLocation::Register { varnode, .. } => varnode,
+            ParameterLocation::Stack { offset, size } => Varnode {
+                space: STACK,
+                offset: offset as u64,
+                size,
+            },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SavedRegister {
     pub varnode: Varnode,

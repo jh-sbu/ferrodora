@@ -1,0 +1,468 @@
+//! Local type recovery over register and memory SSA.
+use super::ssa::{Definition, Ssa, ValueId};
+use super::{Function, Opcode, RAM, expressions};
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::io::{self, Write};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypeKind {
+    /// No evidence, or incompatible uses of the same bits.
+    Unknown,
+    Signed,
+    Unsigned,
+    /// A proven zero-or-one result of a predicate.
+    Bool,
+    Pointer {
+        space: u32,
+        /// Access width in bytes, absent for mixed or unknown widths.
+        pointee_size: Option<u32>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecoveredType {
+    /// Machine width in bytes, including for widened predicates.
+    pub size: u32,
+    pub kind: TypeKind,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Types {
+    /// Indexed by SSA value ID. Operations without storage have no type.
+    pub values: Vec<Option<RecoveredType>>,
+    /// Indexed by ABI argument number, including gaps in register use.
+    pub parameters: Vec<RecoveredType>,
+    /// Common ABI result across return sites, excluding the return address.
+    pub return_type: Option<RecoveredType>,
+}
+
+impl fmt::Display for RecoveredType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            TypeKind::Unknown => write!(f, "unknown"),
+            TypeKind::Signed => write!(f, "signed"),
+            TypeKind::Unsigned => write!(f, "unsigned"),
+            TypeKind::Bool => write!(f, "bool"),
+            TypeKind::Pointer {
+                space,
+                pointee_size,
+            } => {
+                write!(f, "pointer(space={space}")?;
+                if let Some(size) = pointee_size {
+                    write!(f, ",access={size}")?;
+                }
+                write!(f, ")")
+            }
+        }?;
+        write!(f, ":{}", self.size)
+    }
+}
+
+impl Types {
+    pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
+        for (i, ty) in self.parameters.iter().enumerate() {
+            writeln!(out, "arg{i} {ty}")?;
+        }
+        match self.return_type {
+            Some(ty) => writeln!(out, "return {ty}")?,
+            None => writeln!(out, "return void")?,
+        }
+        for (id, ty) in self.values.iter().enumerate() {
+            if let Some(ty) = ty {
+                writeln!(out, "%{id} {ty}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Hint<T> {
+    #[default]
+    None,
+    One(T),
+    Mixed,
+}
+
+impl<T: Copy + Eq> Hint<T> {
+    fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::None, x) | (x, Self::None) => x,
+            (x, y) if x == y => x,
+            _ => Self::Mixed,
+        }
+    }
+}
+
+// A predicate can join a literal zero or one. Any other possible source
+// rules out _Bool, since converting to it would discard machine bits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Range {
+    #[default]
+    Pending,
+    ZeroOrOne,
+    Predicate,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Fact {
+    signed: Hint<bool>,
+    // Ordinary arithmetic carries weaker evidence than an explicit use
+    // such as a signed comparison. Index signedness cannot erase a pointer.
+    arithmetic: Hint<bool>,
+    space: Hint<u32>,
+    access: Hint<u32>,
+    range: Range,
+}
+
+impl Fact {
+    fn merge(&mut self, other: Fact) {
+        self.signed = self.signed.join(other.signed);
+        self.arithmetic = self.arithmetic.join(other.arithmetic);
+        self.space = self.space.join(other.space);
+        self.access = self.access.join(other.access);
+        self.range = self.range.max(other.range);
+    }
+
+    fn ty(self, size: u32) -> RecoveredType {
+        use Hint::One;
+        let kind = match (self.range, self.space, self.signed) {
+            (Range::Predicate, _, _) => TypeKind::Bool,
+            (_, One(space), Hint::None) => TypeKind::Pointer {
+                space,
+                pointee_size: match self.access {
+                    One(n) => Some(n),
+                    _ => None,
+                },
+            },
+            (_, Hint::None, _) => match self.signed.join(self.arithmetic) {
+                One(true) => TypeKind::Signed,
+                One(false) => TypeKind::Unsigned,
+                _ => TypeKind::Unknown,
+            },
+            _ => TypeKind::Unknown,
+        };
+        RecoveredType { size, kind }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Edge {
+    // Copies carry value ranges forward and usage constraints both ways.
+    Copy,
+    Use,
+    Range,
+    Address,
+    Arithmetic,
+}
+
+impl Edge {
+    fn transfer(self, fact: Fact) -> Fact {
+        match self {
+            Self::Copy => fact,
+            Self::Use => Fact {
+                range: Range::Pending,
+                ..fact
+            },
+            Self::Range => Fact {
+                range: fact.range,
+                ..Fact::default()
+            },
+            Self::Arithmetic => Fact {
+                arithmetic: fact.signed.join(fact.arithmetic),
+                ..Fact::default()
+            },
+            Self::Address => Fact {
+                space: fact.space,
+                access: fact.access,
+                ..Fact::default()
+            },
+        }
+    }
+}
+
+struct Inference<'a> {
+    ssa: &'a Ssa,
+    facts: Vec<Fact>,
+    edges: Vec<Vec<(ValueId, Edge)>>,
+}
+
+impl Function {
+    /// Infer machine types without modifying the function or its signature.
+    pub fn types(&self) -> Types {
+        let ssa = &self.ssa;
+        let n = ssa.values.len();
+        let mut pass = Inference {
+            ssa,
+            facts: vec![Fact::default(); n],
+            edges: vec![vec![]; n],
+        };
+        let live = self.live_values();
+        let params = self.signature.as_ref().map_or(&[][..], |s| &s.parameters);
+        let by_storage: HashMap<_, _> = params.iter().map(|p| (p.storage(), p.index)).collect();
+        let mut inputs = vec![Fact::default(); params.len()];
+        for (id, v) in ssa.values.iter().enumerate() {
+            pass.seed(id, live[id]);
+            if v.stack_offset.is_some() {
+                pass.pointer(id, RAM, None);
+            }
+        }
+        pass.solve();
+        let mut values = Vec::with_capacity(n);
+        for (id, v) in ssa.values.iter().enumerate() {
+            values.push(v.storage.map(|storage| {
+                let fact = pass.facts[id];
+                if v.definition == Definition::Input
+                    && let Some(&i) = by_storage.get(&storage)
+                {
+                    inputs[i].merge(fact);
+                }
+                fact.ty(storage.size)
+            }));
+        }
+        let mut result = Fact::default();
+        let mut size = None;
+        if self.signature.as_ref().is_none_or(|s| s.has_return_value) {
+            for &id in ssa.returns.values() {
+                if let Some(storage) = ssa.values[id].storage {
+                    result.merge(pass.facts[id]);
+                    size = Some(storage.size);
+                }
+            }
+        }
+        Types {
+            values,
+            parameters: params.iter().map(|p| inputs[p.index].ty(p.size)).collect(),
+            return_type: size.map(|n| result.ty(n)),
+        }
+    }
+
+    fn live_values(&self) -> Vec<bool> {
+        let ssa = &self.ssa;
+        // Dead flag calculations frequently test the same operands for both
+        // signed and unsigned overflow. Only live uses constrain their inputs.
+        let mut live = vec![false; ssa.values.len()];
+        let mut work = Vec::new();
+        for (&(pc, index), &id) in &ssa.operations {
+            if expressions::is_effect(&self.instructions[&pc].ops[index]) {
+                work.push(id);
+            }
+        }
+        work.extend(ssa.returns.values().copied());
+        work.extend(ssa.call_inputs.values().flatten().copied());
+        while let Some(id) = work.pop() {
+            if !std::mem::replace(&mut live[id], true) {
+                if let Some(src) = original_view(ssa, id) {
+                    work.push(src);
+                } else {
+                    work.extend(&ssa.values[id].inputs);
+                }
+            }
+        }
+
+        live
+    }
+}
+
+// A write to a subregister may implicitly extend it to the parent register.
+// Reading back just those low bits gives no evidence about signedness.
+fn original_view(ssa: &Ssa, id: ValueId) -> Option<ValueId> {
+    let value = &ssa.values[id];
+    if !matches!(value.definition, Definition::Extract { shift: 0 }) {
+        return None;
+    }
+    let parent = &ssa.values[value.inputs[0]];
+    if let Definition::Op {
+        opcode: Opcode::IntSext | Opcode::IntZext,
+        ..
+    } = parent.definition
+        && let &[src] = parent.inputs.as_slice()
+        && ssa.values[src].storage?.size == value.storage?.size
+    {
+        return Some(src);
+    }
+    None
+}
+
+impl Inference<'_> {
+    fn size(&self, id: ValueId) -> u32 {
+        self.ssa.values[id].storage.map_or(0, |s| s.size)
+    }
+
+    fn pointer(&mut self, id: ValueId, space: u32, size: Option<u32>) {
+        let fact = &mut self.facts[id];
+        fact.space = fact.space.join(Hint::One(space));
+        if let Some(size) = size {
+            fact.access = fact.access.join(Hint::One(size));
+        }
+    }
+
+    fn address_pair(&mut self, a: ValueId, b: ValueId) {
+        if self.size(a) == self.size(b) {
+            self.edges[a].push((b, Edge::Address));
+            self.edges[b].push((a, Edge::Address));
+        }
+    }
+
+    fn copy(&mut self, dst: ValueId, src: ValueId) {
+        if self.size(dst) == self.size(src) {
+            self.edges[src].push((dst, Edge::Copy));
+            self.edges[dst].push((src, Edge::Use));
+            self.facts[dst].range = Range::Pending;
+        }
+    }
+
+    fn seed(&mut self, id: ValueId, live: bool) {
+        use Opcode::*;
+        let v = &self.ssa.values[id];
+        let args = v.inputs.as_slice();
+        self.facts[id].range = match v.constant {
+            Some(0 | 1) => Range::ZeroOrOne,
+            _ => Range::Other,
+        };
+        let op = match v.definition {
+            Definition::Phi { .. } => {
+                for &src in args {
+                    self.copy(id, src);
+                }
+                return;
+            }
+            Definition::Op { opcode, .. } => opcode,
+            Definition::Extract { shift: 0 } => {
+                if let Some(src) = original_view(self.ssa, id) {
+                    self.copy(id, src);
+                    return;
+                }
+                self.facts[id].range = Range::Pending;
+                self.edges[args[0]].push((id, Edge::Range));
+                return;
+            }
+            _ => return,
+        };
+        if let Some(src) = expressions::identity(op, args, |i| self.ssa.values[i].constant)
+            && self.size(id) == self.size(src)
+        {
+            self.copy(id, src);
+            return;
+        }
+        if matches!(
+            op,
+            IntEqual
+                | IntNotequal
+                | IntSless
+                | IntSlessequal
+                | IntLess
+                | IntLessequal
+                | IntCarry
+                | IntScarry
+                | IntSborrow
+                | BoolNegate
+                | BoolXor
+                | BoolAnd
+                | BoolOr
+                | FloatEqual
+                | FloatNotequal
+                | FloatLess
+                | FloatLessequal
+                | FloatNan
+        ) {
+            self.facts[id].range = Range::Predicate;
+        }
+        match (op, args) {
+            (Load | Store, &[space, address, ..]) => {
+                if let Some(space) = self.ssa.values[space]
+                    .constant
+                    .and_then(|n| u32::try_from(n).ok())
+                {
+                    let size = if op == Store {
+                        self.size(args[2])
+                    } else {
+                        self.size(id)
+                    };
+                    self.pointer(address, space, Some(size));
+                }
+                // Memory SSA supplies an exact reaching version as LOAD's
+                // third input. STORE's third input is the data, never an alias.
+                if op == Load
+                    && let Some(&src) = args.get(2)
+                {
+                    self.copy(id, src);
+                }
+            }
+            (Ptradd | Ptrsub, &[base, ..]) => {
+                self.pointer(id, RAM, None);
+                self.address_pair(id, base);
+            }
+            (IntAdd | IntSub, &[a, b]) if v.stack_offset.is_none() => {
+                // Distinct known stack offsets have independent access widths.
+                // Propagate an address through a displacement, never into
+                // an index or both inputs of an ambiguous sum.
+                let offset = |i: ValueId| {
+                    let value = &self.ssa.values[i];
+                    value.constant.is_some()
+                        || matches!(
+                            value.definition,
+                            Definition::Op {
+                                opcode: IntMult | IntLeft | IntZext | IntSext,
+                                ..
+                            }
+                        )
+                };
+                match (offset(a), offset(b)) {
+                    (false, true) => self.address_pair(id, a),
+                    (true, false) if op == IntAdd => self.address_pair(id, b),
+                    _ => {}
+                }
+            }
+            (IntEqual | IntNotequal, &[a, b]) if live => self.address_pair(a, b),
+            (IntZext | IntSext, &[src]) => {
+                self.facts[id].range = Range::Pending;
+                self.edges[src].push((id, Edge::Range));
+            }
+            _ => {}
+        }
+
+        if matches!(op, IntAdd | IntSub | IntMult | Int2Comp) {
+            for &src in args {
+                if self.size(src) == self.size(id) {
+                    self.edges[src].push((id, Edge::Arithmetic));
+                }
+            }
+        }
+
+        let signed = match op {
+            IntSless | IntSlessequal | IntScarry | IntSborrow | IntSdiv | IntSrem | IntSright
+            | IntSext => true,
+            IntLess | IntLessequal | IntCarry | IntDiv | IntRem | IntRight | IntZext => false,
+            _ => return,
+        };
+        if self.facts[id].range != Range::Predicate {
+            self.facts[id].signed = self.facts[id].signed.join(Hint::One(signed));
+        }
+        if live {
+            for (slot, &input) in args.iter().enumerate() {
+                let sign = signed && !(slot == 1 && op == IntSright);
+                let hint = &mut self.facts[input].signed;
+                *hint = hint.join(Hint::One(sign));
+            }
+        }
+    }
+
+    fn solve(&mut self) {
+        // Each field can only move up its finite lattice. Send changes along
+        // individual edges so a wide loop phi never rescans all predecessors.
+        let mut pending: VecDeque<_> = (0..self.facts.len()).collect();
+        while let Some(id) = pending.pop_front() {
+            for &(dst, edge) in &self.edges[id] {
+                let old = self.facts[dst];
+                let update = edge.transfer(self.facts[id]);
+                self.facts[dst].merge(update);
+                if self.facts[dst] != old {
+                    pending.push_back(dst);
+                }
+            }
+        }
+    }
+}

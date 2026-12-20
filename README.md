@@ -334,6 +334,7 @@ cargo run -- analyze tests/parity/fixtures/calls.elf 0x401000
 cargo run -- analyze tests/parity/fixtures/switch.elf 0x401000
 cargo run -- analyze --structure tests/parity/fixtures/diamond.elf 0x401000
 cargo run -- analyze --structure tests/parity/fixtures/loop.elf 0x401000
+cargo run -- analyze --types tests/parity/fixtures/relative.elf 0x401000
 cargo run -- analyze --expressions tests/parity/fixtures/diamond.elf 0x401000
 cargo run -- analyze --expressions tests/parity/fixtures/relative.elf 0x401000
 cargo run -- analyze --statements tests/parity/fixtures/loop.elf 0x401000
@@ -405,6 +406,24 @@ values. Storage uses the numeric space ID, hexadecimal offset and byte size.
 including stores and transfers. Phi operands identify the incoming block
 or external entry. A temporary belongs to one instruction.
 
+Use `analyze --types` or `Function::types()` to inspect parameter types, the
+common ABI return type and the type of each SSA value with storage. For
+example, `arg0 unsigned:4` in `relative.elf` is a four-byte argument used
+in an unsigned comparison. The suffix always gives the machine width in
+bytes. A `pointer(space=0,access=4):8` is an eight-byte address used for
+four-byte RAM accesses. Mixed access widths leave out `access`. The Rust
+`Types` result indexes `parameters` by argument number and `values` by SSA
+ID. A missing `return_type` means no ABI result was recovered.
+
+The pass follows copies, register and memory joins, and exact reaching
+stores. Live comparisons, shifts, extensions and division supply signedness
+evidence. Predicate results remain boolean through widening and joins with
+zero or one. A branch test alone cannot narrow an arbitrary integer to a
+boolean. Stack addresses and memory accesses identify pointers, including
+bases with constant displacements or scaled indexes. Conflicting or absent
+evidence produces `unknown`. Inference is local to one function and does
+not recover structure layouts or callee prototypes.
+
 Use `analyze --expressions` or `Function::expressions()` to follow the values
 used by control transfers, memory operations, calls and ABI returns. For
 example, the branch and result in `diamond.elf` reduce to these expressions.
@@ -459,7 +478,13 @@ becomes the default arm only when it tests the same selector and bound
 and the path to dispatch has no other work. If the selector cannot be
 recovered, the switch uses the computed destination and address labels.
 
-The output uses fixed-width types from `<stdint.h>`. External calls and
+The emitter uses recovered types for parameters, locals and returns. It
+uses `_Bool` for proven predicates, fixed-width integers from `<stdint.h>`
+for scalars, and C pointers for native-width RAM addresses. The pointee
+type reflects access width only. Mixed or unknown widths use `void *`.
+Other spaces and uncertain scalar types retain their machine widths.
+Pointer arithmetic uses `uintptr_t` to preserve byte displacements. Memory
+helpers must accept both pointer and integer addresses. External calls and
 machine inputs need declarations from the surrounding program. Calls omit
 unconfirmed arguments. Memory operations use helpers such as `load32` and
 `store64`. Unresolved transfers use `call_indirect` or a nonreturning
@@ -684,9 +709,10 @@ post-dominators, natural loops and conditional regions. Expression recovery
 builds shared, width-preserving expressions from SSA. Statement recovery
 introduces locals, calls, returns and ordered assignments on CFG edges.
 Structured C emission covers conditional regions, loops, switches and
-labeled jumps. Type recovery and broader comparisons of decompiled bodies
-remain open. Single-function snapshots and terminal navigation are initial
-implementations. Multi-program projects, desktop UI and plugin compatibility
+labeled jumps. Local type recovery covers integer signedness, predicates
+and pointers. Broader comparisons of decompiled bodies remain open.
+Single-function snapshots and terminal navigation are initial implementations.
+Multi-program projects, desktop UI and plugin compatibility
 remain open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
 comparisons and outstanding modules and language IDs.
