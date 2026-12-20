@@ -657,8 +657,68 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 | Headless import foundation | `Framework/SoftwareModeling` address model and `Features/Base` loaders | Inspect and read raw, ELF, PE, and thin Mach-O fixtures. Exercise widths, byte orders, truncation, mapping boundaries, and ELF table references. |
 | Program model and loader parity | `Framework/SoftwareModeling` and `Features/Base` importers | Compare addresses, sections, symbols, and relocations with Ghidra on a pinned fixture corpus. Cover relocatable objects, PE alignment and directories, universal Mach-O containers, and distinct address spaces. |
 | Processor lifting | `Framework/SoftwareModeling` SLEIGH and p-code, and `Processors` | Match instruction text and p-code for a representative language first, then expand to the mirrored language catalog. Check context changes and address-space semantics. |
-| Analysis and decompilation | `Features/Base` analyzers and `Features/Decompiler` | Compare function boundaries, references, control-flow graphs, and decompiler output for representative programs with normalized output and explicit parity tolerances. |
+| Analysis and decompilation | `Features/Base` analyzers and `Features/Decompiler` | Meet the [comprehensive decompiler parity criteria](#comprehensive-decompiler-parity) across architectures, calling conventions, compiler builds and real programs. |
 | Projects, UI, and extensibility | `Framework/DB`, `Project`, `Docking`, and feature modules | Verify project persistence and migrations, repeatable headless analysis, interactive code navigation, and extension and scripting interfaces. Track each mirrored module until it has a parity test. |
+
+### Comprehensive decompiler parity
+
+**This milestone remains open.** The [current decompiler checks](tests/parity/README.md#decompiled-c)
+compare normalized C signatures and bodies for 15 System V AMD64 functions
+in nine cases. The 502 facts across 40 cases also include loader, lifting,
+control-flow and call-graph checks. Track decompiler coverage separately by
+function and target.
+
+#### Coverage plan
+
+1. **Inventory targets.** Start with the 202 language IDs in the pinned
+   Ghidra mirror. Record each applicable compiler specification and calling
+   convention, including execution mode, endianness, address spaces and
+   pointer width. Extend the runner first to all conventions in
+   [`src/analysis/abi.rs`](src/analysis/abi.rs), then to every remaining target
+   where Ghidra can decompile functions. Require an end-to-end comparison
+   for each applicable combination. Document evidence for inapplicable
+   combinations. Missing Ferrodora support stays open.
+2. **Build a compiler matrix.** Pin source, toolchain versions, build flags,
+   binary hashes and function entries. Compile the feature suite with GCC
+   and Clang at `-O0`, `-O1`, `-O2`, `-O3` and `-Os` wherever supported.
+   Include stripped and symbolized builds. Use target-specific toolchains
+   or assembly for targets those compilers cannot generate.
+3. **Exercise language and machine behavior.** Cover signed and unsigned
+   arithmetic, conversions, floating point, pointers, aliasing, arrays,
+   structures, unions and bit fields. Include nested branches and loops,
+   switches, irreducible flow, direct and indirect calls, recursion, tail
+   calls, variadic arguments, stack parameters and aggregate returns.
+   Check each applicable feature per ABI and verify that optimized binaries
+   still exercise the intended behavior.
+4. **Scale to real programs.** Pin at least 2,000 distinct functions from
+   at least three redistributable projects across at least three processor
+   families. Select and record entries before comparing results. Count
+   repeated builds of the same source function once toward this target.
+
+#### Comparison and completion criteria
+
+- Run both tools on identical inputs with recorded analysis settings and
+  the [pinned Ghidra revision](#reference-and-comparisons). Check function
+  discovery and boundaries, references, CFG edges and call targets. Compare
+  parameter and return types, ABI storage and complete decompiled bodies.
+  Require deterministic output on repeated Ferrodora runs.
+- Document each normalization rule and add a negative test that changes
+  behavior. When the normalized bodies differ, test both decompilers' output
+  against the original function in an isolated target harness. Compare return values,
+  memory writes, ordered external calls and termination on boundary cases
+  and reproducible generated inputs. Record seeds and explicit floating-point
+  tolerances. Accept a structural difference only with a documented explanation
+  and passing semantic checks. Keep inconclusive comparisons open.
+- Automate a fast regression suite for changes and the full matrix for
+  releases. Publish per-target, ABI, compiler, optimization and feature counts
+  for planned, passed, failed, skipped and inconclusive checks. Retain failing
+  inputs and diffs. Add a minimized regression case for each confirmed defect.
+- Close the milestone when **100% of applicable coverage requirements and
+  pinned comparisons pass** in a full run. A missing function, crash, timeout,
+  skipped required check or unexplained mismatch blocks completion. Review
+  changes to the corpus, exclusions and tolerances alongside the results.
+
+### Current coverage
 
 The headless import foundation and the planned loader checks are implemented
 for the pinned corpus. Loader coverage is scoped to the formats, architectures
