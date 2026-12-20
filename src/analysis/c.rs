@@ -40,6 +40,24 @@ enum Line {
 }
 
 impl Function {
+    /// Return the structured C for this function, including its final newline.
+    /// Use [`Self::write_c`] to stream the same output to a writer.
+    ///
+    /// ```
+    /// use ferrodora::{analysis::analyze, program::Program};
+    ///
+    /// let program = Program::from_raw(&[0xb8, 42, 0, 0, 0, 0xc3], 0)?;
+    /// let function = analyze(&program, 0)?;
+    /// assert!(function.decompile().contains("return 0x2a;"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn decompile(&self) -> String {
+        let mut bytes = Vec::new();
+        self.write_c(&mut bytes)
+            .expect("writing to a Vec cannot fail");
+        String::from_utf8(bytes).expect("the C emitter writes UTF-8 text")
+    }
+
     /// Write a C function using fixed-width integers and symbolic helpers
     /// for machine operations without a portable C equivalent.
     pub fn write_c(&self, out: &mut impl Write) -> io::Result<()> {

@@ -177,19 +177,23 @@ fn signed_extension_and_truncation_preserve_intermediate_widths() {
 fn cli_matches_api_and_does_not_modify_analysis() {
     let f = fixture(include_bytes!("parity/fixtures/loop.elf"));
     let before = f.statements();
-    let c = render(&f);
+    let c = f.decompile();
+    assert_eq!(c, render(&f));
     assert_eq!(before, f.statements());
-    let result = Command::new(env!("CARGO_BIN_EXE_ferrodora"))
-        .args([
-            "analyze",
-            "--c",
-            "tests/parity/fixtures/loop.elf",
-            "0x401000",
-        ])
-        .output()
-        .unwrap();
-    assert!(result.status.success());
-    assert_eq!(result.stdout, c.as_bytes());
+    let path = "tests/parity/fixtures/loop.elf";
+    for args in [
+        &["analyze", "--c", path, "0x401000"][..],
+        &["decompile", path],
+        &["decompile", path, "0x401000"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_ferrodora"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{args:?}");
+        assert!(result.stderr.is_empty());
+        assert_eq!(result.stdout, c.as_bytes());
+    }
 }
 
 #[test]

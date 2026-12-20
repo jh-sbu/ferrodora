@@ -6,6 +6,7 @@ without external Rust dependencies.
 
 ```sh
 cargo run -- info /path/to/program
+cargo run -- decompile tests/parity/fixtures/relative.elf
 cargo run -- read /path/to/program 0x401000 64
 cargo run -- symbols /path/to/elf
 cargo run -- symbols /path/to/library.dll
@@ -306,6 +307,24 @@ matched Ghidra on these samples.
 When Ghidra emits `UNIMPLEMENTED`, the lifter preserves that
 operation and function analysis stops.
 
+## Decompile a function
+
+`decompile FILE [ADDRESS]` writes one C function to standard output.
+Omit the address to use the nonzero entry point of an ELF executable,
+ELF shared object or PE image. Supply a physical instruction address in
+decimal or hexadecimal to select another function or to decompile a
+relocatable ELF object or thin Mach-O image.
+
+```sh
+cargo run -- decompile tests/parity/fixtures/calls.elf
+cargo run -- decompile tests/parity/fixtures/calls.elf 0x401014
+```
+
+The first command decompiles the caller. The second selects its helper,
+which returns `0x7`. For the same entry, `analyze --c FILE ADDRESS` produces
+identical output. In Rust, call `Function::decompile()` to get a `String`
+or `Function::write_c(&mut writer)` to stream the C directly.
+
 ## Analyze and navigate a function
 
 ```sh
@@ -428,8 +447,7 @@ invocation. Run only the selected edge's assignments, in list order.
 Scratch locals preserve old values when updates depend on one another.
 This intermediate representation retains p-code for branches and effects.
 
-Use `analyze --c` or `Function::write_c()` to emit one C function. The
-emitter uses `if` and `else` for conditional regions, `while` for header
+The [C emitter](#decompile-a-function) uses `if` and `else` for conditional regions, `while` for header
 tests and endless loops, and `do`/`while` for latch tests. When a loop has
 back-edge assignments, it saves the test result before updating the locals.
 Shared tails appear once. Labels and `goto` preserve unstructured transfers

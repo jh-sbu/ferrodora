@@ -86,6 +86,65 @@ fn analysis_commands_reject_universal_macho() {
 }
 
 #[test]
+fn decompile_selects_one_function_by_entry_or_address() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/calls.elf"));
+    let caller = fixture.run(&["decompile", "{file}"]);
+    assert!(caller.status.success());
+    assert!(stdout(&caller).starts_with("uint64_t sub_401000(void) {"));
+    assert!(stdout(&caller).ends_with("    return 0x2a;\n}\n"));
+    for address in ["0x401014", "4198420"] {
+        let helper = fixture.run(&["decompile", "{file}", address]);
+        assert!(helper.status.success());
+        assert_eq!(
+            stdout(&helper),
+            "uint64_t sub_401014(void) {\n    return 0x7;\n}\n"
+        );
+    }
+}
+
+#[test]
+fn decompile_reports_invalid_inputs_without_writing_c() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/calls.elf"));
+    for (args, expected) in [
+        (&["decompile"][..], "decompile FILE [ADDRESS]"),
+        (
+            &["decompile", "{file}", "0", "1"],
+            "decompile FILE [ADDRESS]",
+        ),
+        (&["decompile", "{file}", "0xZZ"], "invalid number"),
+        (
+            &["decompile", "{file}", "0x400000"],
+            "outside executable block",
+        ),
+    ] {
+        let result = fixture.run(args);
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(expected));
+    }
+    let fat = Fixture::new(include_bytes!("parity/fixtures/sample.fat"));
+    let result = fat.run(&["decompile", "{file}"]);
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("decompile requires a thin Mach-O image")
+    );
+}
+
+#[test]
+fn decompile_needs_an_address_without_an_image_entry() {
+    let fixture = Fixture::new(include_bytes!("parity/fixtures/sample.macho"));
+    let missing = fixture.run(&["decompile", "{file}"]);
+    assert!(!missing.status.success());
+    assert!(missing.stdout.is_empty());
+    let error = String::from_utf8_lossy(&missing.stderr);
+    assert!(error.contains("no default entry") && error.contains("decompile"));
+    let explicit = fixture.run(&["decompile", "{file}", "0x2000"]);
+    assert!(explicit.status.success());
+    assert_eq!(stdout(&explicit), "void sub_2000(void) {\n    return;\n}\n");
+}
+
+#[test]
 fn callgraph_uses_the_image_entry_or_an_explicit_root() {
     let fixture = Fixture::new(include_bytes!("parity/fixtures/calls.elf"));
     let out = fixture.run(&["callgraph", "{file}"]);
@@ -117,20 +176,28 @@ fn callgraph_uses_the_image_entry_or_an_explicit_root() {
 }
 
 #[test]
-fn callgraph_uses_the_physical_address_of_a_thumb_entry() {
+fn callgraph_and_decompile_use_the_physical_address_of_a_thumb_entry() {
     let mut pe = include_bytes!("parity/fixtures/config32.pe").to_vec();
     // The physical address is halfword-aligned but invalid for A32.
     pe[0x202..0x204].copy_from_slice(&[0x70, 0x47]); // Thumb BX lr
     for (machine, rva) in [(0x1c0, 0x1003), (0x1c2, 0x1002), (0x1c4, 0x1003)] {
         put16(&mut pe, 0x84, machine);
         put32(&mut pe, 0xa8, rva);
-        let out = Fixture::new(&pe).run(&["callgraph", "{file}"]);
+        let fixture = Fixture::new(&pe);
+        let out = fixture.run(&["callgraph", "{file}"]);
         assert!(
             out.status.success(),
             "{machine:#x}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         assert_eq!(stdout(&out), "root=401002\nfunction:401002=401002-401003\n");
+        let c = fixture.run(&["decompile", "{file}"]);
+        assert!(
+            c.status.success(),
+            "{machine:#x}: {}",
+            String::from_utf8_lossy(&c.stderr)
+        );
+        assert!(stdout(&c).starts_with("void sub_401002(void) {"));
     }
 }
 

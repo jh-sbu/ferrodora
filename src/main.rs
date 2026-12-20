@@ -20,6 +20,7 @@ const USAGE: &str = "Usage
   ferrodora relocations FILE
   ferrodora lift [--raw BASE | --raw-x86-64-compat32 BASE | --raw-x86-32 BASE | --raw-x86-32-smm BASE | --raw-x86-16-protected BASE | --raw-x86-16-real BASE | --raw-aarch64 BASE | --raw-aarch64-be BASE | --raw-aarch64-le-ilp32 BASE | --raw-aarch64-be-ilp32 BASE | --raw-aarch64-apple BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-arm-v8-be BASE | --raw-arm-v8t-be BASE | --raw-arm-v8-lebe BASE | --raw-arm-v8m-le BASE | --raw-arm-v8m-be BASE | --raw-arm-v7-le BASE | --raw-arm-v7-be BASE | --raw-arm-v7-lebe BASE | --raw-arm-cortex-le BASE | --raw-arm-cortex-be BASE | --raw-arm-v6-le BASE | --raw-arm-v6-be BASE | --raw-arm-v5t-le BASE | --raw-arm-v5t-be BASE | --raw-arm-v5-le BASE | --raw-arm-v5-be BASE | --raw-arm-v4t-le BASE | --raw-arm-v4t-be BASE | --raw-arm-v4-le BASE | --raw-arm-v4-be BASE | --raw-powerpc32 BASE | --raw-powerpc32-le BASE | --raw-powerpc32-be-4xx BASE | --raw-powerpc32-le-4xx BASE | --raw-powerpc32-be-mpc8270 BASE | --raw-powerpc32-be-quicc BASE | --raw-powerpc32-le-quicc BASE | --raw-powerpc32-be-e500 BASE | --raw-powerpc32-le-e500 BASE | --raw-powerpc32-be-e500mc BASE | --raw-powerpc32-le-e500mc BASE | --raw-powerpc64 BASE | --raw-powerpc64-le BASE | --raw-powerpc64-be-32addr BASE | --raw-powerpc64-le-32addr BASE | --raw-powerpc64-be-a2-32addr BASE | --raw-powerpc64-le-a2-32addr BASE | --raw-powerpc64-be-a2alt BASE | --raw-powerpc64-le-a2alt BASE | --raw-powerpc64-be-a2alt-32addr BASE | --raw-powerpc64-le-a2alt-32addr BASE | --raw-powerpc64-be-vle-32addr BASE | --raw-powerpc64-be-vlealt-32addr BASE | --raw-riscv32 BASE | --raw-riscv32-andestar-v5 BASE | --raw-riscv32-i BASE | --raw-riscv32-ic BASE | --raw-riscv32-imc BASE | --raw-riscv32-g BASE | --raw-riscv32-gc BASE | --raw-riscv64 BASE | --raw-riscv64-i BASE | --raw-riscv64-ic BASE | --raw-riscv64-g BASE | --raw-riscv64-gc BASE | --raw-mips32-be BASE | --raw-mips32-le BASE | --raw-mips32-be-16e BASE | --raw-mips32-le-16e BASE | --raw-mips32-be-r6 BASE | --raw-mips32-le-r6 BASE | --raw-mips32-be-micro BASE | --raw-mips32-le-micro BASE | --raw-mips64-be BASE | --raw-mips64-le BASE | --raw-mips64-be-16e BASE | --raw-mips64-le-16e BASE | --raw-mips64-be-micro BASE | --raw-mips64-le-micro BASE | --raw-mips64-be-r6 BASE | --raw-mips64-le-r6 BASE | --raw-mips64-be-32addr BASE | --raw-mips64-le-32addr BASE | --raw-mips64-be-micro-32addr BASE | --raw-mips64-le-micro-32addr BASE | --raw-mips64-be-r6-32addr BASE | --raw-mips64-le-r6-32addr BASE | --raw-ti-msp430 BASE | --raw-ti-msp430x BASE | --raw-avr32 BASE | --raw-avr8 BASE | --raw-avr8-extended BASE | --raw-avr8-atmega256 BASE | --raw-avr8-xmega BASE | --raw-pic12c5xx BASE | --raw-pic16 BASE | --raw-pic16c5x BASE | --raw-pic16f BASE | --raw-pic17c7xx BASE | --raw-pic18 BASE | --raw-pic24e BASE | --raw-pic24f BASE | --raw-pic24h BASE | --raw-dspic30f BASE | --raw-dspic33f BASE | --raw-dspic33e BASE | --raw-dspic33c BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
   ferrodora analyze [--dot|--ssa|--frame|--signature|--structure|--expressions|--statements|--c] FILE ADDRESS
+  ferrodora decompile FILE [ADDRESS]
   ferrodora callgraph [--dot] FILE [ADDRESS]
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -43,7 +44,7 @@ fn number(value: &OsString) -> Result<u64, Box<dyn Error>> {
 
 // CLI imports use the preferred PE image base. ARM entry pointers can
 // carry the Thumb mode bit, while analysis uses physical byte addresses.
-fn image_entry(program: &Program<'_>) -> Result<u64, Box<dyn Error>> {
+fn image_entry(program: &Program<'_>, command: &str) -> Result<u64, Box<dyn Error>> {
     let (entry, arm) = match &program.format {
         Format::Elf(elf) if matches!(elf.header.file_type, 2 | 3) && elf.header.entry != 0 => {
             (elf.header.entry, elf.header.machine == 40)
@@ -54,7 +55,11 @@ fn image_entry(program: &Program<'_>) -> Result<u64, Box<dyn Error>> {
                 .ok_or("PE entry overflow")?,
             matches!(pe.machine, 0x1c0 | 0x1c2 | 0x1c4),
         ),
-        _ => return Err("no default entry for this image, supply a callgraph address".into()),
+        _ => {
+            return Err(
+                format!("no default entry for this image, use {command} FILE ADDRESS").into(),
+            );
+        }
     };
     Ok(if arm { entry & !1 } else { entry })
 }
@@ -1179,7 +1184,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
             [path],
         ) => (path, None),
         ("analyze" | "lift", [path, _]) => (path, None),
-        ("callgraph", [path] | [path, _]) => (path, None),
+        ("callgraph" | "decompile", [path] | [path, _]) => (path, None),
         ("read", [path, address, len]) => {
             let address_str = address.to_str().ok_or("address is not valid UTF-8")?;
             let (space, address) = if let Some((space, offset)) = address_str.split_once(':') {
@@ -1350,7 +1355,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         }
         Input::Auto if is_universal(&bytes) => {
             let universal = Universal::parse(&bytes)?;
-            if matches!(command, "analyze" | "callgraph") {
+            if matches!(command, "analyze" | "callgraph" | "decompile") {
                 return Err(format!("{command} requires a thin Mach-O image").into());
             }
             if read.is_some() || command == "lift" {
@@ -1370,11 +1375,16 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
             _ => lift(&program, pc),
         }?
         .write_lift(out)?;
-    } else if command == "callgraph" {
+    } else if matches!(command, "callgraph" | "decompile") {
         let root = match args.get(1) {
             Some(address) => number(address)?,
-            None => image_entry(&program)?,
+            None => image_entry(&program, command)?,
         };
+        if command == "decompile" {
+            let function = ferrodora::analysis::analyze(&program, root)?;
+            function.write_c(out)?;
+            return Ok(());
+        }
         let graph = ferrodora::analysis::discover(&program, root)?;
         if mode == Some("--dot") {
             graph.write_dot(out)?;
