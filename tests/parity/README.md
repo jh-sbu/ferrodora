@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **463 facts across
-39 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **502 facts across
+40 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -47,6 +47,7 @@ cannot pass as a shorter set of facts.
 | `flow.elf` | x86-64 direct jump over unreachable padding, two basic blocks, constant return |
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
 | `diamond.elf` | x86-64 conditional jump, unreachable padding, two paths joining at a shared constant return |
+| `typed.elf` | Six System V x86-64 functions covering sign extension, unsigned and signed predicates, a 64-bit load, a 32-bit store and a returned pointer |
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
 | `calls.elf` | x86-64 caller with two direct references to one helper, a branch around the second call and a shared constant return. The call graph also checks the helper's body and both sites. |
@@ -872,7 +873,7 @@ The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
 
 The runner enables Ghidra automatic analysis at the known entry `0x401000`
 for `arithmetic.elf`, `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf`,
-`calls.elf`, `switch.elf` and `relative.elf`.
+`calls.elf`, `switch.elf`, `relative.elf` and `typed.elf`.
 It requires byte-identical output from repeated Ferrodora runs and compares
 facts by key, ignoring line order and rejecting duplicate keys. Function
 body ranges and basic block endpoints are inclusive. Jump and call references,
@@ -882,18 +883,60 @@ match exactly. For conditional blocks,
 from fallthrough, independently of iteration order. The exporter records
 call references by instruction address and excludes call edges from the
 local graph. In `calls.elf`, the first call is inside the entry block and
-the second returns to a branch target. The comparison covers the caller.
+the second returns to a branch target. The CFG checks cover the caller.
 Operand offsets are hexadecimal and sizes are bytes. LOAD and STORE space
 identifiers are normalized to zero only after checking that Ghidra selected
 default RAM.
 
-For `arithmetic.elf`, `flow.elf`, `width.elf` and `diamond.elf`, the runner
-compares the complete decompiled body inside the outer braces after trimming and collapsing
-whitespace. Function signatures, calling conventions and names are excluded.
-Ghidra also reconstructs a loop in `loop.elf` and a conditional and two calls
-in `calls.elf`. For these fixtures, the C comparison requires one terminal
-hexadecimal constant return and compares that statement only. The full local
-control-flow graph, references and p-code checks still apply.
+### Decompiled C
+
+The runner compares complete normalized C signatures and bodies for 15
+functions in the nine analysis cases. These include the helper in `calls.elf`
+and all six functions in `typed.elf`. The runner invokes
+`ferrodora decompile FILE ADDRESS` twice per function and requires identical
+output. The independent `analyze` constant-return checks still run for the
+six programs with a single constant result.
+
+`FlowFacts.java` decompiles functions from Ghidra's function table. The test
+programs use ordinary System V AMD64 arguments. In the temporary Ghidra
+project, the exporter changes the root's `processEntry` convention to the
+language's default function convention before decompilation. Otherwise
+Ghidra treats register arguments as implicit process inputs. The exporter
+does not provide parameter or return types. Comparisons cover the resulting
+C types and argument order. They exclude calling convention names.
+
+`decompiler.py` compares tokens after normalizing whitespace, decimal and
+hexadecimal integers, type spellings, function names by address and argument
+names by position. Ghidra's `undefined4` and `undefined8` match raw unsigned
+storage of the same width. The remaining tolerances are fixture-specific.
+
+- In `diamond`, the single unused 32-bit argument can disappear with the
+  redundant branch.
+- In `loop`, the counter can be signed or unsigned. The check equates a
+  decrement followed by a zero test with a test of the old counter against
+  one and a decrement on the back edge. The latter must save and reuse the
+  same condition. The comparison retains the step, exit value and return.
+- In `calls`, the 32-bit temporary is tested only for zero. Its signedness
+  and name can differ, and a negated equality can spell inequality. Both
+  call targets, order, conditional execution and return must agree.
+- In both switches, the selector, ordered labels, grouped cases, default
+  and all returned values must agree.
+- In `typed`, the normalizer recognizes the explicit casts for a sign
+  extension or widened predicate and the equivalent direct C expressions.
+  It matches a single `load64` through a temporary and a `store32` to
+  dereferences of matching pointer widths.
+
+Run `python3 tests/parity/test_decompiler.py` for offline tests that change
+these expressions, effects and signatures and check that mismatches survive
+normalization. To run only the C comparisons and their associated analysis
+checks with the headless setup above, use
+
+```sh
+python3 tests/parity/run.py --case arithmetic --case flow --case width \
+    --case diamond --case loop --case calls --case switch --case relative --case typed
+```
+
+### Jump tables and call graphs
 
 For `switch.elf` and `relative.elf`, `FlowFacts.java` records the decompiler's
 jump table base, entry width, count, case labels and destinations. The
@@ -901,9 +944,8 @@ unlabeled default must agree with the guard's other edge. The exporter
 walks backward from the dispatch through blocks with one predecessor.
 The fixtures place the guard at different addresses. The basic block
 model independently supplies the sorted set of distinct switch successors.
-Both switches have four slots and three destinations. The comparison
-includes all local CFG and p-code facts and excludes the reconstructed C
-switch body.
+Both switches have four slots and three destinations. These checks
+run alongside the local CFG, p-code and reconstructed C comparisons.
 
 The `calls-graph`, `recursive` and `indirect` cases run `callgraph` twice
 using the ELF entry point. After automatic analysis, `CallGraphFacts.java` enumerates
@@ -923,6 +965,8 @@ To rebuild the fixtures with GNU binutils, run these commands in `fixtures/`
 and review hashes before changing the pins.
 
 ```sh
+as --64 -o /tmp/ferrotyped.o typed.s
+ld --build-id=none -e extend_signed -o typed.elf /tmp/ferrotyped.o
 as --64 -o /tmp/ferroflow.o flow.s
 ld --build-id=none -e answer -o flow.elf /tmp/ferroflow.o
 as --64 -o /tmp/ferrowidth.o width.s

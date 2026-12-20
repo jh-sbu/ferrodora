@@ -9,9 +9,12 @@ import subprocess
 import struct
 import tempfile
 
+from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
     'switch.elf': '0bb5898c7b276fdd586eae2a9890a7d0a614d5ef2784fe3912bce86af76c830d',
     'indirect.elf': '51cb87974445fc8806f0016470be6abb267489fd94fc6bebc10a062242ab42ea',
@@ -48,7 +51,7 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-ANALYSIS = ('relative', 'switch', 'arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls')
+ANALYSIS = ('typed', 'relative', 'switch', 'arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls')
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),
@@ -112,6 +115,36 @@ def parse_facts(lines):
 
 def run(args, **kwargs):
     return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
+
+
+def repeat(command):
+    output = run(command, stdout=subprocess.PIPE).stdout
+    if output != run(command, stdout=subprocess.PIPE).stdout:
+        raise ValueError('output changed between runs: ' + str(command))
+    return output
+
+
+def compare_decompilation(kind, binary, fixture, ghidra, ferro):
+    entries = (ENTRY, *EXTRA_ENTRIES.get(kind, ()))
+    exported = {addr: ghidra.pop(f'c:{addr:x}') for addr in entries}
+    emitted = {}
+    for addr in entries:
+        code = repeat([binary, 'decompile', fixture, hex(addr)])
+        if split_function(code)[1] != f'sub_{addr:x}':
+            raise ValueError(f'wrong decompiled entry at {addr:#x}')
+        emitted[addr] = code
+    ghidra.update(c_facts(kind, exported))
+    ferro.update(c_facts(kind, emitted))
+
+    # Keep the existing constant-propagation check independently of the
+    # complete decompiler comparison, including for loops and calls.
+    if kind in ('arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls'):
+        body = split_function(exported[ENTRY])[3]
+        final = re.search(r'\breturn 0x[0-9a-f]+;$', body)
+        if not final or len(re.findall(r'\breturn\b', body)) != 1:
+            raise ValueError('expected a single terminal constant return: ' + body)
+        ghidra['statement'] = final.group()
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -179,19 +212,9 @@ def main():
                     command = [args.ferrodora, 'callgraph', fixture]
                 else:
                     command = [args.ferrodora, 'analyze', fixture, '0x401000']
-                facts = run(command, stdout=subprocess.PIPE).stdout
-                if facts != run(command, stdout=subprocess.PIPE).stdout:
-                    raise ValueError('analysis changed between runs')
-                ferro = parse_facts(facts.splitlines())
-                if kind in ('loop', 'calls'):
-                    # Ghidra also reconstructs loops and calls in C. Compare the
-                    # final constant return independently of those statements.
-                    for table in (ghidra, ferro):
-                        body = table.pop('statement')
-                        final = re.search(r'\breturn 0x[0-9a-f]+;$', body)
-                        if not final or len(re.findall(r'\breturn\b', body)) != 1:
-                            raise ValueError('expected a single terminal constant return: ' + body)
-                        table['final-return'] = final.group()
+                ferro = parse_facts(repeat(command).splitlines())
+                if kind in ANALYSIS:
+                    compare_decompilation(kind, args.ferrodora, fixture, ghidra, ferro)
             for address, length in addresses:
                 opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
                 if kind == 'fixups':

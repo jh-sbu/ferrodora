@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2] / 'ref' / 'ghidra'
 CHECKS = {
     'Ghidra/Features/Base': 'ExportFacts.java (loaders), FlowFacts.java (function analysis), CallGraphFacts.java (function discovery)',
     'Ghidra/Framework/SoftwareModeling': 'ExportFacts.java (memory), LiftFacts.java (p-code)',
-    'Ghidra/Features/Decompiler': 'FlowFacts.java (constant returns and jump tables)',
+    'Ghidra/Features/Decompiler': 'FlowFacts.java and decompiler.py (C signatures, bodies and jump tables)',
     'Ghidra/Processors/Atmel': 'avr.o (ELF code and data placement), LiftFacts.java (all 5 variants)',
     'Ghidra/Processors/PIC': 'pic30.o (ELF placement and RAM padding), LiftFacts.java (all 13 variants)',
     'Ghidra/Processors/6502': 'LiftFacts.java (both variants)',
@@ -107,7 +107,7 @@ LIFTING = {
     'ARM:BE:32:v4t': 'arm-v4t-be.hex, lifting.py',
     'ARM:LE:32:v4': 'arm-v4-le.hex, lifting.py',
     'ARM:BE:32:v4': 'arm-v4-be.hex, lifting.py',
-    'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf, diamond.elf, loop.elf, calls.elf, recursive.elf',
+    'x86:LE:64:default': 'lift.hex, lifting.py, flow.elf, width.elf, diamond.elf, loop.elf, calls.elf, switch.elf, relative.elf, typed.elf, recursive.elf',
     'x86:LE:64:compat32': 'x86-64-compat32.hex, lifting.py',
     'x86:LE:32:default': 'x86-32.hex, lifting.py',
     'x86:LE:32:System Management Mode': 'x86-32-smm.hex, lifting.py',

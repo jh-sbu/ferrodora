@@ -638,11 +638,14 @@ rebasing and x86-64 ELF object fixups. Six x86-64 programs compare lifting,
 control flow and constant returns, including a branch with a shared return,
 a countdown loop, integer arithmetic and two direct calls to one helper.
 Two more programs compare absolute and relative jump tables, including
-duplicate destinations. Call graph checks cover that caller and helper,
+duplicate destinations. The runner compares the [normalized C signatures
+and bodies](tests/parity/README.md#decompiled-c) of 15 functions, including
+six examples of sign extension, predicates, loads, stores and pointer
+returns. Call graph checks cover that caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 463 facts matched across 39 cases** against the local Ghidra 12.3 DEV
+**All 502 facts matched across 40 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -710,7 +713,8 @@ builds shared, width-preserving expressions from SSA. Statement recovery
 introduces locals, calls, returns and ordered assignments on CFG edges.
 Structured C emission covers conditional regions, loops, switches and
 labeled jumps. Local type recovery covers integer signedness, predicates
-and pointers. Broader comparisons of decompiled bodies remain open.
+and pointers. The pinned x86-64 corpus checks complete normalized C
+bodies and signatures. Other architectures still need decompiler comparisons.
 Single-function snapshots and terminal navigation are initial implementations.
 Multi-program projects, desktop UI and plugin compatibility
 remain open. Run

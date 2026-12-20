@@ -4,6 +4,7 @@ import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.block.BasicBlockModel;
+import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
 import java.io.PrintWriter;
 
@@ -92,17 +93,24 @@ public class FlowFacts extends GhidraScript {
                     out.printf("edge:%x:switch=%s%n", start, list);
                 }
             }
+            // These ELF entry points are ordinary test functions. Use the
+            // language's default ABI so the decompiler can recover parameters.
+            if ("processEntry".equals(function.getCallingConventionName()))
+                function.setCallingConvention(Function.DEFAULT_CALLING_CONVENTION_STRING);
             var decompiler = new DecompInterface();
             try {
                 decompiler.toggleJumpLoads(true);
-                decompiler.openProgram(currentProgram);
-                var result = decompiler.decompileFunction(function, 30, monitor);
-                var tables = result.getHighFunction().getJumpTables();
-                if (tables == null || tables.length == 0) {
+                if (!decompiler.openProgram(currentProgram))
+                    throw new Exception(decompiler.getLastMessage());
+                for (var f : currentProgram.getFunctionManager().getFunctions(true)) {
+                    var result = decompiler.decompileFunction(f, 30, monitor);
+                    if (!result.decompileCompleted() || result.getDecompiledFunction() == null)
+                        throw new Exception("Decompilation failed for " + f + ": " + result.getErrorMessage());
                     String code = result.getDecompiledFunction().getC();
-                    String statement = code.substring(code.indexOf('{') + 1, code.lastIndexOf('}')).trim();
-                    out.println("statement=" + statement.replaceAll("\\s+", " "));
-                } else {
+                    out.printf("c:%x=%s%n", f.getEntryPoint().getOffset(), code.trim().replaceAll("\\s+", " "));
+                    if (!f.getEntryPoint().equals(function.getEntryPoint())) continue;
+                    var tables = result.getHighFunction().getJumpTables();
+                    if (tables == null) continue;
                     for (var table : tables) {
                         long site = table.getSwitchAddress().getOffset();
                         var cases = table.getCases();

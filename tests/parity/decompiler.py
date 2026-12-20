@@ -1,0 +1,123 @@
+"""Compare the small C subset emitted for the pinned x86-64 programs.
+
+Keep all tokens by default. Each non-lexical rewrite below requires the
+specific widths and statement shape that make the two spellings equivalent.
+"""
+import re
+
+ENTRY = 0x401000
+EXTRA_ENTRIES = {
+    'calls': (0x401014,),
+    'typed': (0x401004, 0x40100d, 0x401016, 0x40101a, 0x40101d),
+}
+
+# The gcc x86-64 language uses 64-bit long. Ghidra's undefinedN is raw
+# storage, which Ferrodora prints as a fixed-width unsigned integer.
+TYPES = {
+    'undefined8': 'u64', 'uint64_t': 'u64', 'long': 'i64', 'int64_t': 'i64',
+    'undefined4': 'u32', 'uint': 'u32', 'uint32_t': 'u32', 'int': 'i32', 'int32_t': 'i32',
+    'bool': 'bool', '_Bool': 'bool', 'void': 'void',
+}
+TOKEN = re.compile(r'0x[0-9a-fA-F]+|[0-9]+|[A-Za-z_]\w*|==|!=|<=|>=|\S')
+IDENT = re.compile(r'[A-Za-z_]\w*')
+
+
+def declaration(text):
+    tokens = TOKEN.findall(text)
+    if (len(tokens) not in (2, 3) or tokens[0] not in TYPES or
+            tokens[1:-1] not in ([], ['*']) or not IDENT.fullmatch(tokens[-1])):
+        raise ValueError('unsupported C declaration: ' + text)
+    return TYPES[tokens[0]] + ''.join(tokens[1:-1]), tokens[-1]
+
+
+def split_function(code):
+    header, brace, rest = code.strip().partition('{')
+    match = re.fullmatch(r'([^()]+)\(([^()]*)\)\s*', header)
+    if not match or not brace or not rest.endswith('}'):
+        raise ValueError('expected a complete C function: ' + code)
+    result, name = declaration(match[1])
+    params = [] if match[2].strip() == 'void' else [declaration(p) for p in match[2].split(',')]
+    if len({n for _, n in params}) != len(params):
+        raise ValueError('duplicate parameter in ' + header)
+    return result, name, params, rest[:-1].strip()
+
+
+def tokens(body, names):
+    def normalize(word):
+        if word[0].isdigit():
+            return str(int(word, 0))
+        return names.get(word, TYPES.get(word, word))
+    return ' '.join(map(normalize, TOKEN.findall(body)))
+
+
+def countdown(body):
+    # The loop counter is dead at exit. Ferrodora tests the old counter
+    # and only commits the decrement on the back edge. Ghidra decrements
+    # on every iteration and tests the new counter. Compare the post-test.
+    m = re.fullmatch(
+        r'u32 (v\d+) ; bool (repeat_[0-9a-f]+) ; \1 = arg0 ; '
+        r'do \{ \2 = \( \1 != (\d+) \) ; if \( \2 \) \{ '
+        r'\1 = \( \( u32 \) \( \( u64 \) \1 - (\d+) \) \) ; '
+        r'\} \} while \( \2 \) ; return (\d+) ;', body)
+    if m:
+        old, step, result = map(int, m.groups()[2:])
+        if old < 2**32 and step < 2**32:
+            stop = (old - step) % 2**32
+            return f'do {{ arg0 = arg0 - {step} ; }} while ( arg0 != {stop} ) ; return {result} ;'
+    return body.replace('arg0 = arg0 + - ', 'arg0 = arg0 - ')
+
+
+def calls(body):
+    # The only use of the 32-bit result is a zero test.
+    m = re.fullmatch(
+        r'[iu]32 (v\d+|iVar\d+) ; \1 = (sub_[0-9a-f]+) \( \) ; '
+        r'if \( (?:! \( \1 == 0 \)|\1 != 0) \) \{ (sub_[0-9a-f]+) \( \) ; \} '
+        r'return (\d+) ;', body)
+    if not m:
+        return body
+    return f'u32 tmp = {m[2]} ( ) ; if ( tmp != 0 ) {{ {m[3]} ( ) ; }} return {m[4]} ;'
+
+
+def typed_body(result, args, body):
+    if result == 'i64' and args == ['i32']:
+        # Sign extend to 64 bits, then interpret those bits as the signed result.
+        if body == 'return ( ( u64 ) ( i32 ) arg0 ) ;':
+            return 'return ( i64 ) arg0 ;'
+    if result == 'bool':
+        # Widening a comparison preserves its zero-or-one range.
+        if args == ['u32', 'u32'] and body == 'return ( ( u64 ) ( ( u32 ) ( arg0 < arg1 ) ) ) ;':
+            return 'return arg0 < arg1 ;'
+        if args == ['i32'] and body == 'return ( ( u64 ) ( ( u32 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ) ;':
+            return 'return arg0 < 0 ;'
+    if result == 'u64' and args == ['u64*']:
+        if re.fullmatch(r'u64 (v\d+) ; \1 = load64 \( arg0 \) ; return \1 ;', body):
+            return 'return * arg0 ;'
+    if args == ['u32*', 'u32']:
+        return body.replace('store32 ( arg0 , arg1 ) ;', '* arg0 = arg1 ;')
+    return body
+
+
+def c_facts(kind, functions):
+    """Normalize one export independently. Function names map to entry addresses."""
+    parsed = {addr: split_function(code) for addr, code in functions.items()}
+    symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
+    if len(symbols) != len(parsed):
+        raise ValueError('duplicate decompiled function name')
+    facts = {}
+    for addr, (result, _, params, source) in parsed.items():
+        names = {name: f'arg{i}' for i, (_, name) in enumerate(params)}
+        args = [t for t, _ in params]
+        body = tokens(source, {**symbols, **names})
+        if kind == 'diamond' and args == ['u32'] and 'arg0' not in body.split():
+            # Ghidra eliminates the unused argument along with the two identical arms.
+            args = []
+        if kind == 'loop' and args in (['i32'], ['u32']):
+            args = ['bits32']
+            body = countdown(body)
+        if kind == 'calls' and addr == ENTRY:
+            body = calls(body)
+        if kind == 'typed':
+            body = typed_body(result, args, body)
+        facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
+        facts[f'c:{addr:x}:body'] = body
+    return facts
