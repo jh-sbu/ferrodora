@@ -1,5 +1,6 @@
 //! Width-preserving expression recovery over the final register and memory SSA.
 mod display;
+pub(super) use display::Renderer;
 mod simplify;
 
 use super::ssa::{Definition, Ssa, ValueId};
@@ -18,6 +19,8 @@ pub struct Expression {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExpressionKind {
+    /// A read of the local with this value ID, after statement recovery.
+    Local,
     Constant(u64),
     /// Displacement from the stack pointer on entry.
     StackAddress(i64),

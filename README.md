@@ -317,6 +317,8 @@ cargo run -- analyze --structure tests/parity/fixtures/diamond.elf 0x401000
 cargo run -- analyze --structure tests/parity/fixtures/loop.elf 0x401000
 cargo run -- analyze --expressions tests/parity/fixtures/diamond.elf 0x401000
 cargo run -- analyze --expressions tests/parity/fixtures/relative.elf 0x401000
+cargo run -- analyze --statements tests/parity/fixtures/loop.elf 0x401000
+cargo run -- analyze --statements tests/parity/fixtures/calls.elf 0x401000
 cargo run -- analyze --dot tests/parity/fixtures/relative.elf 0x401000 > switch.dot
 cargo run -- analyze --dot tests/parity/fixtures/loop.elf 0x401000 > loop.dot
 cargo run -- project tests/parity/fixtures/diamond.elf 0x401000 diamond.frd
@@ -405,6 +407,24 @@ operations stay at their instruction and p-code index. A known stack value
 can replace a load's result while the read remains visible. At calls,
 `may-read` lists possible reaching register definitions. Multiple definitions
 may reach the same register on different paths.
+
+Use `analyze --statements` or `Function::statements()` to recover assignments,
+calls and returns in each basic block. Local names use `v` followed by a
+value ID. Declarations give the width in bytes. Shared computations and
+live results of memory reads and other effects get locals at their defining
+operations. Calls retain possible register inputs. A `CallResult` names an
+observed view of the ABI result register after the call. The callee's
+prototype is still unknown. The printed `return` shows the recovered ABI
+value, if present. The Rust API also retains the machine return transfer.
+
+Register and memory phi nodes become assignments on incoming edges.
+For example, in `loop.elf` the first edge into the loop sets `v2 = arg0:4`.
+The loop tests `v2` before its back edge updates `v2 = INT_SUB:4(v2, 0x1:4)`.
+The exit edge leaves `v2` unchanged. In Rust, `Statements::edges` is keyed by
+`(Some(predecessor), successor)`, with `(None, entry)` for the initial
+invocation. Run only the selected edge's assignments, in list order.
+Scratch locals preserve old values when updates depend on one another.
+This intermediate representation retains p-code for branches and effects.
 
 Integer arithmetic, bit operations, comparisons, extensions and reads of
 initialized, read-only image bytes can produce constants up to 64 bits.
@@ -620,8 +640,9 @@ indirect calls from a root. Register and memory SSA support def-use queries,
 constant propagation, stack-frame recovery, ABI-aware call preservation and
 function signature recovery. Control-flow structuring recovers dominators,
 post-dominators, natural loops and conditional regions. Expression recovery
-builds shared, width-preserving expressions from SSA. Single-function
-snapshots and terminal navigation are initial implementations. General C
+builds shared, width-preserving expressions from SSA. Statement recovery
+introduces locals, calls, returns and ordered assignments on CFG edges.
+Single-function snapshots and terminal navigation are initial implementations. General C
 emission, multi-program projects, desktop UI and plugin compatibility remain
 open. Run
 `python3 tests/parity/inventory.py` with the mirror present to list scoped
