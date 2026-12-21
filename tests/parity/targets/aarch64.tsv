@@ -1,0 +1,12 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+AARCH64:BE:32:ilp32	default	AARCH64_ilp32.cspec	big,instr=little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:32	sp	32	32	__cdecl	__cdecl	__thiscall=__cdecl	-
+AARCH64:BE:32:ilp32	golang	AARCH64_golang.cspec	big,instr=little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:32	sp	32	64	abi-internal	abi-internal,abi0,gcwrite_batch,gcwrite_buffered,duffzero,duffcopy	__thiscall=abi-internal	-
+AARCH64:BE:64:v8A	default	AARCH64.cspec	big,instr=little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:64	sp	64	64	__cdecl	__cdecl	__thiscall=__cdecl	-
+AARCH64:BE:64:v8A	golang	AARCH64_golang.cspec	big,instr=little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:64	sp	64	64	abi-internal	abi-internal,abi0,gcwrite_batch,gcwrite_buffered,duffzero,duffcopy	__thiscall=abi-internal	-
+AARCH64:LE:32:ilp32	default	AARCH64_ilp32.cspec	little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:32	sp	32	32	__cdecl	__cdecl	__thiscall=__cdecl	-
+AARCH64:LE:32:ilp32	golang	AARCH64_golang.cspec	little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:32	sp	32	64	abi-internal	abi-internal,abi0,gcwrite_batch,gcwrite_buffered,duffzero,duffcopy	__thiscall=abi-internal	-
+AARCH64:LE:64:AppleSilicon	default	AARCH64_apple.cspec	little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:64	sp	64	64	__cdecl	__cdecl	__thiscall=__cdecl	-
+AARCH64:LE:64:AppleSilicon	golang	AARCH64_golang.cspec	little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:64	sp	64	64	abi-internal	abi-internal,abi0,gcwrite_batch,gcwrite_buffered,duffzero,duffcopy	__thiscall=abi-internal	-
+AARCH64:LE:64:v8A	default	AARCH64.cspec	little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:64	sp	64	64	__cdecl	__cdecl	__thiscall=__cdecl	-
+AARCH64:LE:64:v8A	golang	AARCH64_golang.cspec	little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:64	sp	64	64	abi-internal	abi-internal,abi0,gcwrite_batch,gcwrite_buffered,duffzero,duffcopy	__thiscall=abi-internal	-
+AARCH64:LE:64:v8A	windows	AARCH64_win.cspec	little	ShowPAC=0,PAC_clobber=0,ShowBTI=0,ShowMemTag=0	ram:64	sp	64	64	__cdecl	__cdecl	__stdcall=__cdecl,__thiscall=__cdecl	-
