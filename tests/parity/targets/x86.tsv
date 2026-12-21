@@ -1,0 +1,16 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+x86:LE:16:Protected Mode	default	x86-16.cspec	little	addrsize=0,opsize=0,protectedMode=1	ram:32	SP	16	16	__stdcall16near	__stdcall16near,__cdecl16near,__stdcall16far,__cdecl16far,__regcall	__thiscall=__stdcall16near	-
+x86:LE:16:Real Mode	default	x86-16.cspec	little	addrsize=0,opsize=0,protectedMode=0	ram:21	SP	16	16	__stdcall16near	__stdcall16near,__cdecl16near,__stdcall16far,__cdecl16far,__regcall	__thiscall=__stdcall16near	-
+x86:LE:32:System Management Mode	default	x86-16.cspec	little	addrsize=0,opsize=0,protectedMode=1	ram:32	SP	16	16	__stdcall16near	__stdcall16near,__cdecl16near,__stdcall16far,__cdecl16far,__regcall	__thiscall=__stdcall16near	-
+x86:LE:32:default	borlandcpp	x86borland.cspec	little	addrsize=1,opsize=1	ram:32	ESP	32	32	__fastcall	__fastcall,__stdcall,__cdecl,__thiscall	-	__stdcall/__fastcall=__stdcall+__fastcall
+x86:LE:32:default	borlanddelphi	x86delphi.cspec	little	addrsize=1,opsize=1	ram:32	ESP	32	32	__register	__register,__stdcall,__cdecl	__thiscall=__register	-
+x86:LE:32:default	clangwindows	x86win.cspec	little	addrsize=1,opsize=1	ram:32	ESP	32	32	__stdcall	__stdcall,__cdecl,__fastcall,__thiscall	-	__fastcall/__thiscall/__stdcall=__stdcall+__fastcall+__thiscall
+x86:LE:32:default	gcc	x86gcc.cspec	little	addrsize=1,opsize=1	ram:32	ESP	32	32	__cdecl	__cdecl,__cdeclf,__thiscall,__regparm3,__regparm2,__regparm1,syscall,processEntry	-	__cdecl/__regparm=__cdecl+__regparm3+__regparm2+__regparm1
+x86:LE:32:default	golang	x86-32-golang.cspec	little	addrsize=1,opsize=1	ram:32	ESP	32	32	abi0	abi0,gcwrite_batch,gcwrite_buffered,duffzero,duffcopy,__cdeclf,__thiscall,__regparm3,__regparm2,__regparm1,syscall	-	-
+x86:LE:32:default	windows	x86win.cspec	little	addrsize=1,opsize=1	ram:32	ESP	32	32	__stdcall	__stdcall,__cdecl,__fastcall,__thiscall	-	__fastcall/__thiscall/__stdcall=__stdcall+__fastcall+__thiscall
+x86:LE:64:compat32	gcc	x86gcc.cspec	little	addrsize=1,opsize=1,longMode=0	ram:64	ESP	32	32	__cdecl	__cdecl,__cdeclf,__thiscall,__regparm3,__regparm2,__regparm1,syscall,processEntry	-	__cdecl/__regparm=__cdecl+__regparm3+__regparm2+__regparm1
+x86:LE:64:compat32	windows	x86win.cspec	little	addrsize=1,opsize=1,longMode=0	ram:64	ESP	32	32	__stdcall	__stdcall,__cdecl,__fastcall,__thiscall	-	__fastcall/__thiscall/__stdcall=__stdcall+__fastcall+__thiscall
+x86:LE:64:default	clangwindows	x86-64-win.cspec	little	addrsize=2,opsize=1,longMode=1	ram:64	RSP	64	64	__fastcall	__fastcall,__thiscall	__cdecl=__fastcall,__stdcall=__fastcall	-
+x86:LE:64:default	gcc	x86-64-gcc.cspec	little	addrsize=2,opsize=1,longMode=1	ram:64	RSP	64	64	__stdcall	__stdcall,MSABI,syscall,processEntry	__thiscall=__stdcall	-
+x86:LE:64:default	golang	x86-64-golang.cspec	little	addrsize=2,opsize=1,longMode=1	ram:64	RSP	64	64	abi-internal	abi-internal,abi0,gcwrite_batch,gcwrite_buffered,duffzero,duffcopy,__stdcall,MSABI,syscall	__thiscall=abi-internal	-
+x86:LE:64:default	windows	x86-64-win.cspec	little	addrsize=2,opsize=1,longMode=1	ram:64	RSP	64	64	__fastcall	__fastcall,__thiscall	__cdecl=__fastcall,__stdcall=__fastcall	-

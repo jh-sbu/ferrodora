@@ -666,7 +666,8 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 compare normalized C signatures and bodies for 15 System V AMD64 functions
 in nine cases. The 502 facts across 40 cases also include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
-function and target.
+function and target. The [x86 target inventory](tests/parity/targets/x86.md)
+records all 15 language and compiler ID pairs and their selectable conventions.
 
 #### Coverage plan
 
