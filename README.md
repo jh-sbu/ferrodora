@@ -668,9 +668,10 @@ in nine cases. The 502 facts across 40 cases also include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
 function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11
-[AARCH64](tests/parity/targets/aarch64.md) and 49
-[ARM](tests/parity/targets/arm.md) language and compiler ID pairs and their
-selectable conventions.
+[AARCH64](tests/parity/targets/aarch64.md), 49
+[ARM](tests/parity/targets/arm.md) and 12
+[RISCV](tests/parity/targets/riscv.md) language and compiler ID pairs and
+their selectable conventions.
 
 #### Coverage plan
 

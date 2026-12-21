@@ -1,0 +1,13 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+RISCV:LE:32:AndeStar_v5	gcc	riscv32-fp.cspec	little	MXL=1	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:32:RV32G	gcc	riscv32-fp.cspec	little	MXL=1	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:32:RV32GC	gcc	riscv32-fp.cspec	little	MXL=1	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:32:RV32I	gcc	riscv32.cspec	little	MXL=1	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:32:RV32IC	gcc	riscv32.cspec	little	MXL=1	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:32:RV32IMC	gcc	riscv32.cspec	little	MXL=1	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:32:default	gcc	riscv32-fp.cspec	little	MXL=1	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:64:RV64G	gcc	riscv64-fp.cspec	little	MXL=2	ram:64	sp	64	64	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:64:RV64GC	gcc	riscv64-fp.cspec	little	MXL=2	ram:64	sp	64	64	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:64:RV64I	gcc	riscv64.cspec	little	MXL=2	ram:64	sp	64	64	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:64:RV64IC	gcc	riscv64.cspec	little	MXL=2	ram:64	sp	64	64	__stdcall	__stdcall	__thiscall=__stdcall	-
+RISCV:LE:64:default	gcc	riscv64-fp.cspec	little	MXL=2	ram:64	sp	64	64	__stdcall	__stdcall	__thiscall=__stdcall	-
