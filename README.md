@@ -667,9 +667,10 @@ compare normalized C signatures and bodies for 15 System V AMD64 functions
 in nine cases. The 502 facts across 40 cases also include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
 function and target. The target inventories record all 15
-[x86](tests/parity/targets/x86.md) and 11
-[AARCH64](tests/parity/targets/aarch64.md) language and compiler ID pairs and
-their selectable conventions.
+[x86](tests/parity/targets/x86.md), 11
+[AARCH64](tests/parity/targets/aarch64.md) and 49
+[ARM](tests/parity/targets/arm.md) language and compiler ID pairs and their
+selectable conventions.
 
 #### Coverage plan
 
