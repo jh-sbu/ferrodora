@@ -1,0 +1,3 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+NDS32:BE:32:default	default	nds32.cspec	big	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+NDS32:LE:32:default	default	nds32.cspec	little,instr=big	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
