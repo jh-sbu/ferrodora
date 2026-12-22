@@ -1,0 +1,14 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+PIC-12:LE:16:PIC-12C5xx	default	pic12c5xx.cspec	little	-	CODE:16	STKPTR	8	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+PIC-16:LE:16:PIC-16	default	pic16.cspec	little	doPseudo=0	CODE:16	STKPTR	8	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+PIC-16:LE:16:PIC-16C5x	default	pic16c5x.cspec	little	-	CODE:16	STKPTR	8	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+PIC-16:LE:16:PIC-16F	default	pic16f.cspec	little	doPseudo=0	CODE:16	STKPTR	8	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+PIC-17:LE:16:PIC-17C7xx	default	pic17c7xx.cspec	little	-	CODE:16	STKPTR	8	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+PIC-18:LE:24:PIC-18	default	pic18.cspec	little	-	CODE:24	STKPTR	8	24	__stdcall	__stdcall	__thiscall=__stdcall	-
+PIC-24E:LE:24:default	default	PIC24.cspec	little	-	rom:24	W15	16	16	__fastcall	__fastcall,__stdcall	__thiscall=__fastcall	-
+PIC-24F:LE:24:default	default	PIC24.cspec	little	-	rom:24	W15	16	16	__fastcall	__fastcall,__stdcall	__thiscall=__fastcall	-
+PIC-24H:LE:24:default	default	PIC24.cspec	little	-	rom:24	W15	16	16	__fastcall	__fastcall,__stdcall	__thiscall=__fastcall	-
+dsPIC30F:LE:24:default	default	PIC24.cspec	little	-	rom:24	W15	16	16	__fastcall	__fastcall,__stdcall	__thiscall=__fastcall	-
+dsPIC33C:LE:24:default	default	PIC24.cspec	little	-	rom:24	W15	16	16	__fastcall	__fastcall,__stdcall	__thiscall=__fastcall	-
+dsPIC33E:LE:24:default	default	PIC24.cspec	little	-	rom:24	W15	16	16	__fastcall	__fastcall,__stdcall	__thiscall=__fastcall	-
+dsPIC33F:LE:24:default	default	PIC24.cspec	little	-	rom:24	W15	16	16	__fastcall	__fastcall,__stdcall	__thiscall=__fastcall	-

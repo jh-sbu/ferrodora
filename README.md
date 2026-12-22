@@ -694,8 +694,9 @@ function and target. The target inventories record all 15
 [M8C](tests/parity/targets/m8c.md), 3
 [MC6800](tests/parity/targets/mc6800.md), 1
 [MCS96](tests/parity/targets/mcs96.md), 2
-[NDS32](tests/parity/targets/nds32.md) and 1
-[PA-RISC](tests/parity/targets/pa-risc.md) language and compiler ID pairs and
+[NDS32](tests/parity/targets/nds32.md), 1
+[PA-RISC](tests/parity/targets/pa-risc.md) and 13
+[PIC](tests/parity/targets/pic.md) language and compiler ID pairs and
 their selectable conventions.
 
 #### Coverage plan
