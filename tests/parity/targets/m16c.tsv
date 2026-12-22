@@ -1,0 +1,3 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+M16C/60:LE:16:default	default	M16C_60.cspec	little	-	RAM:24	SP	16	24	__stdcall	__stdcall	__thiscall=__stdcall	-
+M16C/80:LE:16:default	default	M16C_80.cspec	little	-	RAM:24	SP	24	24	__stdcall	__stdcall	__thiscall=__stdcall	-
