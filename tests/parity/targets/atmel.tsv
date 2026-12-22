@@ -1,0 +1,8 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+avr32:BE:32:default	default	avr32a.cspec	big	-	RAM:32	SP	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+avr8:LE:16:atmega256	gcc	avr8egcc.cspec	little	-	code:24	SP	16	16	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+avr8:LE:16:default	gcc	avr8gcc.cspec	little	-	code:16	SP	16	16	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+avr8:LE:16:default	iarV1	avr8iarV1.cspec	little	-	code:16	Y	16	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+avr8:LE:16:default	imgCraftV8	avr8imgCraftV8.cspec	little	-	code:16	Y	16	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+avr8:LE:16:extended	gcc	avr8egcc.cspec	little	-	code:24	SP	16	16	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+avr8:LE:24:xmega	gcc	avr8egcc.cspec	little	-	code:24	SP	16	16	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
