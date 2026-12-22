@@ -1,0 +1,4 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+SuperH4:BE:32:default	default	SuperH4_be.cspec	big	-	ram:32	r15	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+SuperH4:LE:32:default	default	SuperH4_le.cspec	little	-	ram:32	r15	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+SuperH4:LE:32:default	windows	SuperH4_le.cspec	little	-	ram:32	r15	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
