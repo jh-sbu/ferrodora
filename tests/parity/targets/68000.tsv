@@ -1,0 +1,7 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+68000:BE:32:CPU32	default	68000.cspec	big	-	ram:32	SP	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+68000:BE:32:Coldfire	default	68000.cspec	big	-	ram:32	SP	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+68000:BE:32:Coldfire	register	68000_register.cspec	big	-	ram:32	SP	32	32	register	register,standard	__thiscall=register	-
+68000:BE:32:MC68020	default	68000.cspec	big	-	ram:32	SP	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+68000:BE:32:MC68030	default	68000.cspec	big	-	ram:32	SP	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+68000:BE:32:default	default	68000.cspec	big	-	ram:32	SP	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-

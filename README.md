@@ -672,8 +672,9 @@ function and target. The target inventories record all 15
 [ARM](tests/parity/targets/arm.md), 12
 [RISCV](tests/parity/targets/riscv.md), 56
 [MIPS](tests/parity/targets/mips.md), 31
-[PowerPC](tests/parity/targets/powerpc.md) and 2
-[6502](tests/parity/targets/6502.md) language and compiler ID pairs and
+[PowerPC](tests/parity/targets/powerpc.md), 2
+[6502](tests/parity/targets/6502.md) and 6
+[68000](tests/parity/targets/68000.md) language and compiler ID pairs and
 their selectable conventions.
 
 #### Coverage plan
