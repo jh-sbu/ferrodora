@@ -1,0 +1,14 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+Dalvik:LE:32:DEX_Android10	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_Android11	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_Android12	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_Android13	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_Base	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_KitKat	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_Lollipop	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_Nougat	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_Oreo	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:DEX_Pie	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:Marshmallow	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:ODEX_KitKat	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Dalvik:LE:32:default	default	Dalvik_Base.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
