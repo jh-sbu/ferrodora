@@ -1,0 +1,4 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+6805:BE:16:default	default	6805.cspec	big	-	RAM:16	SP	16	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+6809:BE:16:default	default	6809.cspec	big	-	RAM:16	S	16	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+H6309:BE:16:default	default	6809.cspec	big	-	RAM:16	S	16	16	__stdcall	__stdcall	__thiscall=__stdcall	-
