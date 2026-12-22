@@ -675,8 +675,9 @@ function and target. The target inventories record all 15
 [PowerPC](tests/parity/targets/powerpc.md), 2
 [6502](tests/parity/targets/6502.md), 6
 [68000](tests/parity/targets/68000.md), 1
-[8048](tests/parity/targets/8048.md) and 6
-[8051](tests/parity/targets/8051.md) language and compiler ID pairs and
+[8048](tests/parity/targets/8048.md), 6
+[8051](tests/parity/targets/8051.md) and 1
+[8085](tests/parity/targets/8085.md) language and compiler ID pairs and
 their selectable conventions.
 
 #### Coverage plan
