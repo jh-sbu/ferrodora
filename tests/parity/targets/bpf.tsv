@@ -1,0 +1,2 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+BPF:LE:32:default	default	BPF.cspec	little	-	ram:32	RS	32	64	__fastcall	__fastcall	__thiscall=__fastcall	-

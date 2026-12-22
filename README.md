@@ -677,8 +677,11 @@ function and target. The target inventories record all 15
 [68000](tests/parity/targets/68000.md), 1
 [8048](tests/parity/targets/8048.md), 6
 [8051](tests/parity/targets/8051.md), 1
-[8085](tests/parity/targets/8085.md) and 7
-[Atmel](tests/parity/targets/atmel.md) language and compiler ID pairs and
+[8085](tests/parity/targets/8085.md), 7
+[Atmel](tests/parity/targets/atmel.md), 1
+[BPF](tests/parity/targets/bpf.md), 1
+[CP1600](tests/parity/targets/cp1600.md) and 1
+[CR16](tests/parity/targets/cr16.md) language and compiler ID pairs and
 their selectable conventions.
 
 #### Coverage plan

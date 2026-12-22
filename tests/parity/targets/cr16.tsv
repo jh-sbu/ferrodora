@@ -1,0 +1,2 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+CR16C:LE:16:default	default	CR16.cspec	little	-	ram:32	SP	32	32	__ptrcall2	__ptrcall2,__ptrcall,__stdcall	__thiscall=__ptrcall2	__ptrcall/__ptrcall2/__stdcall=__stdcall+__ptrcall+__ptrcall2

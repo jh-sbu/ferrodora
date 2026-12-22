@@ -1,0 +1,2 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+CP1600:BE:16:default	default	CP1600.cspec	big	-	ram:16	R6	16	16	asm	asm	__thiscall=asm	-
