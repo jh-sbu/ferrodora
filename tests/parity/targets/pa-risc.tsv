@@ -1,0 +1,2 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+pa-risc:BE:32:default	default	pa-risc32.cspec	big	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
