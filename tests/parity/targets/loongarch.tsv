@@ -1,0 +1,5 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+Loongarch:LE:32:ilp32d	default	ilp32d.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Loongarch:LE:32:ilp32f	default	ilp32f.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+Loongarch:LE:64:lp64d	default	lp64d.cspec	little	-	ram:64	sp	64	64	__stdcall	__stdcall	__thiscall=__stdcall	-
+Loongarch:LE:64:lp64f	default	lp64f.cspec	little	-	ram:64	sp	64	64	__stdcall	__stdcall	__thiscall=__stdcall	-

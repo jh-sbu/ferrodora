@@ -687,8 +687,9 @@ function and target. The target inventories record all 15
 [eBPF](tests/parity/targets/ebpf.md), 6
 [HCS08](tests/parity/targets/hcs08.md), 4
 [HCS12](tests/parity/targets/hcs12.md), 1
-[Hexagon](tests/parity/targets/hexagon.md) and 1
-[JVM](tests/parity/targets/jvm.md) language and compiler ID pairs and
+[Hexagon](tests/parity/targets/hexagon.md), 1
+[JVM](tests/parity/targets/jvm.md) and 4
+[Loongarch](tests/parity/targets/loongarch.md) language and compiler ID pairs and
 their selectable conventions.
 
 #### Coverage plan
