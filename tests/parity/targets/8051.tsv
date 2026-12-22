@@ -1,0 +1,7 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+80251:BE:24:default	default	80251.cspec	big	-	RAM:24	SPX	24	24	__stdcall	__stdcall	__thiscall=__stdcall	-
+80390:BE:24:default	default	80390.cspec	big	-	CODE:24	SP	8	24	__stdcall	__stdcall	__thiscall=__stdcall	-
+8051:BE:16:default	Archimedes	8051_archimedes.cspec	big	-	CODE:16	SP	8	16	ret_in_r7	ret_in_r7,ret_in_a	__thiscall=ret_in_r7	-
+8051:BE:16:default	default	8051.cspec	big	-	CODE:16	SP	8	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+8051:BE:24:cip-51	default	keil-cx51.cspec	big	-	CODE:16	SP	8	16	__stdcall	__stdcall	__thiscall=__stdcall	-
+8051:BE:24:mx51	default	mx51.cspec	big	-	RAM:24	SP	24	24	__keilmxs3	__keilmxs3,__keilmxs2p1	__thiscall=__keilmxs3	-
