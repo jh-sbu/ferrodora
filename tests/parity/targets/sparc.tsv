@@ -1,0 +1,3 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+sparc:BE:32:default	default	SparcV9_32.cspec	big	-	ram:32	sp	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+sparc:BE:64:default	default	SparcV9_64.cspec	big	-	ram:64	sp	64	64	__stdcall	__stdcall,__nonwindowcall	__thiscall=__stdcall	-
