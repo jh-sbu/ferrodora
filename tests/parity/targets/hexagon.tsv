@@ -1,0 +1,2 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+Hexagon:LE:32:default	default	hexagon.cspec	little	packetOffset=0,packetOffset1=0,packetOffset0=0	ram:32	SP	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
