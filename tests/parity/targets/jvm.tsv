@@ -1,0 +1,2 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+JVM:BE:32:default	default	JVM.cspec	big	-	ram:32	SP	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
