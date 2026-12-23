@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **1,919 facts across
-46 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **2,485 facts across
+48 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -52,6 +52,8 @@ cannot pass as a shorter set of facts.
 | `cdecl.elf` | Seven x86-32 `gcc` `__cdecl` functions covering four stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, stores and pointer returns |
 | `aapcs64.elf` | Seven AArch64 `default` `__cdecl` functions covering eight register and two stack arguments, 32-to-64-bit sign extension, predicates, 64-bit loads, 32-bit stores and pointer returns |
 | `aapcs.elf` | Seven ARM32 `default` `__stdcall` functions covering four register and two stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, 32-bit stores and pointer returns |
+| `rv32.elf` | Seven RV32 `gcc` `__stdcall` functions covering eight register and two stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, 32-bit stores and pointer returns |
+| `rv64.elf` | Seven RV64 `gcc` `__stdcall` functions covering eight register and two stack arguments, 32-to-64-bit sign extension, predicates, 64-bit loads, 32-bit stores and pointer returns |
 | `typed.elf` | Six System V x86-64 functions covering sign extension, unsigned and signed predicates, a 64-bit load, a 32-bit store and a returned pointer |
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
@@ -902,7 +904,7 @@ seven exports. This gives 30 comparisons across 23 distinct functions.
 
 For each function the runner invokes `decompile` and `analyze --storage` twice
 with explicit `--abi sysv-amd64`, `--abi win64`, `--abi x86-cdecl`,
-`--abi aapcs64` or `--abi aapcs` and once
+`--abi aapcs64`, `--abi aapcs` or `--abi riscv` and once
 with automatic selection. All three outputs for each command must agree byte
 for byte. The independent `analyze` constant-return checks still run for the
 six programs with a single constant result.
@@ -1006,6 +1008,30 @@ functions.
   `0x401028` and `0x401038`, a 32-bit load at `0x401048`, a void 32-bit store
   at `0x401050` and a store returning its 32-bit pointer in `r0` at `0x401058`.
 
+#### RISC-V storage (RV32 and RV64)
+
+The `rv32` and `rv64` cases import `rv32.elf` as `RISCV:LE:32:default`
+and `rv64.elf` as `RISCV:LE:64:default` with the `gcc` compiler specification
+and select `__stdcall` without supplying parameter or return types. Each case
+compares 283 facts, including 236 ABI facts across seven functions.
+
+- On RV32 (`0x401000`), the ten-argument XOR reads `a0`–`a7` and two 32-bit
+  stack slots at entry `sp` plus 0 and 4 bytes, with `extrapop=0`,
+  `sp=register:2008:4`, `return_address=register:2004:4` (`ra`), and all 26
+  preserved registers (`gp`, `tp`, `s0`–`s11` and `fs0`–`fs11`). The other six
+  functions check 16-to-32-bit sign extension (`register:2028:2`) at `0x401030`,
+  Boolean results in byte 0 of `a0` (`register:2028:1`) at `0x40103c` and
+  `0x401044`, a 32-bit load at `0x40104c`, a void 32-bit store at `0x401054`
+  and a store returning its 32-bit pointer in `a0` at `0x40105c`.
+- On RV64 (`0x401000`), the ten-argument XOR reads `a0`–`a7` and two 64-bit
+  stack slots at entry `sp` plus 0 and 8 bytes, with `extrapop=0`,
+  `sp=register:2010:8`, `return_address=register:2008:8` (`ra`), and all 26
+  preserved registers (`gp`, `tp`, `s0`–`s11` and `fs0`–`fs11`). The other six
+  functions check 32-to-64-bit sign extension (`register:2050:4`) at `0x401030`,
+  Boolean results in byte 0 of `a0` (`register:2050:1`) at `0x401038` and
+  `0x401040`, a 64-bit load at `0x401048`, a void 32-bit store at `0x401050`
+  and a store returning its 64-bit pointer in `a0` at `0x401058`.
+
 #### C normalization
 
 `decompiler.py` compares tokens after normalizing whitespace, decimal and
@@ -1014,11 +1040,11 @@ names by position. Ghidra's `undefined2`, `undefined4` and `undefined8` match
 raw unsigned storage of the same width. The remaining tolerances are
 fixture-specific.
 
-- Ghidra's `long` and `ulong` are 64 bits on System V AMD64 and AArch64 and
-  32 bits on Win64, x86-32 and ARM32. Its `longlong` and `ulonglong` are 64 bits on
-  all five. Accept the exact nested unsigned casts around the eight-operand
+- Ghidra's `long` and `ulong` are 64 bits on System V AMD64, AArch64 and RV64 and
+  32 bits on Win64, x86-32, ARM32 and RV32. Its `longlong` and `ulonglong` are 64 bits on
+  all seven. Accept the exact nested unsigned casts around the eight-operand
   System V XOR, six-operand Win64 XOR, four-operand x86-32 XOR, ten-operand
-  AArch64 XOR or six-operand ARM32 XOR. Check each operand, its order and the operator.
+  AArch64 XOR, six-operand ARM32 XOR or ten-operand RV32/RV64 XOR. Check each operand, its order and the operator.
 - In `diamond`, the single unused 32-bit argument can disappear with the
   redundant branch. When Ghidra drops it, the exporter queries the compiler
   model separately for its storage. The `unused_param:0` fact checks the
@@ -1045,7 +1071,8 @@ checks with the headless setup above, use
 ```sh
 python3 tests/parity/run.py --case sysv --case arithmetic --case flow --case width \
     --case diamond --case loop --case calls --case switch --case relative --case typed \
-    --case win64 --case win64-clang --case cdecl --case aapcs64 --case aapcs
+    --case win64 --case win64-clang --case cdecl --case aapcs64 --case aapcs \
+    --case rv32 --case rv64
 ```
 
 ### Jump tables and call graphs

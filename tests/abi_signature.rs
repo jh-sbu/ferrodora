@@ -733,3 +733,166 @@ fn aapcs_storage_covers_registers_stack_preservation_and_typed_returns() {
     let err = analyze_with_convention(&x64, 0x401000, CallingConvention::Aapcs).unwrap_err();
     assert!(err.to_string().contains("incompatible"), "{err}");
 }
+
+#[test]
+fn riscv_storage_covers_rv32_rv64_registers_stack_preservation_and_typed_returns() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention};
+    use ferrodora::pcode::Varnode;
+
+    let rv32 = Program::from_bytes(include_bytes!("parity/fixtures/rv32.elf")).unwrap();
+    let storage32 = |entry| {
+        let auto = analyze(&rv32, entry).unwrap();
+        let explicit = analyze_with_convention(&rv32, entry, CallingConvention::Riscv).unwrap();
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        auto.write_storage(&mut a).unwrap();
+        explicit.write_storage(&mut b).unwrap();
+        assert_eq!(a, b);
+        String::from_utf8(a).unwrap()
+    };
+    let facts32 = storage32(0x401000);
+    assert!(
+        facts32.starts_with(
+            "convention=riscv\nextrapop=0\nsp=register:2008:4\nreturn_address=register:2004:4\n"
+        ),
+        "{facts32}"
+    );
+    assert!(
+        facts32.contains("preserved:3040=register:3040:8\n"),
+        "{facts32}"
+    );
+    assert!(
+        facts32.contains("preserved:30d8=register:30d8:8\n"),
+        "{facts32}"
+    );
+    assert!(
+        facts32.ends_with(concat!(
+            "param:0=register:2028:4\nparam:1=register:202c:4\n",
+            "param:2=register:2030:4\nparam:3=register:2034:4\n",
+            "param:4=register:2038:4\nparam:5=register:203c:4\n",
+            "param:6=register:2040:4\nparam:7=register:2044:4\n",
+            "param:8=stack:0:4\nparam:9=stack:4:4\nreturn=register:2028:4\n",
+        )),
+        "{facts32}"
+    );
+    for (entry, expected) in [
+        (
+            0x401030,
+            "param:0=register:2028:2\nreturn=register:2028:4\n",
+        ),
+        (
+            0x40103c,
+            "param:0=register:2028:4\nparam:1=register:202c:4\nreturn=register:2028:1\n",
+        ),
+        (
+            0x401044,
+            "param:0=register:2028:4\nreturn=register:2028:1\n",
+        ),
+        (
+            0x40104c,
+            "param:0=register:2028:4\nreturn=register:2028:4\n",
+        ),
+        (
+            0x401054,
+            "param:0=register:2028:4\nparam:1=register:202c:4\nreturn=void\n",
+        ),
+        (
+            0x40105c,
+            "param:0=register:2028:4\nparam:1=register:202c:4\nreturn=register:2028:4\n",
+        ),
+    ] {
+        let facts = storage32(entry);
+        assert!(facts.ends_with(expected), "rv32 {entry:#x}: {facts}");
+    }
+
+    let rv64 = Program::from_bytes(include_bytes!("parity/fixtures/rv64.elf")).unwrap();
+    let storage64 = |entry| {
+        let auto = analyze(&rv64, entry).unwrap();
+        let explicit = analyze_with_convention(&rv64, entry, CallingConvention::Riscv).unwrap();
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        auto.write_storage(&mut a).unwrap();
+        explicit.write_storage(&mut b).unwrap();
+        assert_eq!(a, b);
+        String::from_utf8(a).unwrap()
+    };
+    let facts64 = storage64(0x401000);
+    assert!(
+        facts64.starts_with(
+            "convention=riscv\nextrapop=0\nsp=register:2010:8\nreturn_address=register:2008:8\n"
+        ),
+        "{facts64}"
+    );
+    assert!(
+        facts64.contains("preserved:3040=register:3040:8\n"),
+        "{facts64}"
+    );
+    assert!(
+        facts64.contains("preserved:30d8=register:30d8:8\n"),
+        "{facts64}"
+    );
+    assert!(
+        facts64.ends_with(concat!(
+            "param:0=register:2050:8\nparam:1=register:2058:8\n",
+            "param:2=register:2060:8\nparam:3=register:2068:8\n",
+            "param:4=register:2070:8\nparam:5=register:2078:8\n",
+            "param:6=register:2080:8\nparam:7=register:2088:8\n",
+            "param:8=stack:0:8\nparam:9=stack:8:8\nreturn=register:2050:8\n",
+        )),
+        "{facts64}"
+    );
+    for (entry, expected) in [
+        (
+            0x401030,
+            "param:0=register:2050:4\nreturn=register:2050:8\n",
+        ),
+        (
+            0x401038,
+            "param:0=register:2050:8\nparam:1=register:2058:8\nreturn=register:2050:1\n",
+        ),
+        (
+            0x401040,
+            "param:0=register:2050:8\nreturn=register:2050:1\n",
+        ),
+        (
+            0x401048,
+            "param:0=register:2050:8\nreturn=register:2050:8\n",
+        ),
+        (
+            0x401050,
+            "param:0=register:2050:8\nparam:1=register:2058:4\nreturn=void\n",
+        ),
+        (
+            0x401058,
+            "param:0=register:2050:4\nparam:1=register:2058:8\nreturn=register:2050:8\n",
+        ),
+    ] {
+        let facts = storage64(entry);
+        assert!(facts.ends_with(expected), "rv64 {entry:#x}: {facts}");
+    }
+
+    // Hard-float variants preserve fs0-fs11; deprecated soft-float variants omit them.
+    let fp32 = Abi::for_convention(Architecture::RiscV32, CallingConvention::Riscv).unwrap();
+    let fs0 = fp32
+        .callee_saved
+        .iter()
+        .find(|r| r.name == "fs0")
+        .unwrap()
+        .varnode;
+    assert_eq!(fs0.offset, 0x3040);
+    assert_eq!(fs0.size, 8);
+    assert!(fp32.is_callee_saved(fs0));
+    assert!(!fp32.is_callee_saved(Varnode {
+        offset: 0x3050,
+        ..fs0
+    })); // fa0
+    let soft32 = Abi::for_convention(Architecture::RiscV32I, CallingConvention::Riscv).unwrap();
+    assert!(!soft32.callee_saved.iter().any(|r| r.name == "fs0"));
+    let soft64 = Abi::for_convention(Architecture::RiscV64I, CallingConvention::Riscv).unwrap();
+    assert!(!soft64.callee_saved.iter().any(|r| r.name == "fs0"));
+
+    // riscv is rejected on x86-64.
+    let x64 = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
+    let err = analyze_with_convention(&x64, 0x401000, CallingConvention::Riscv).unwrap_err();
+    assert!(err.to_string().contains("incompatible"), "{err}");
+}

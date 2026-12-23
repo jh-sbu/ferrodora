@@ -61,6 +61,8 @@ pub struct Abi {
     pub convention: CallingConvention,
     pub stack_pointer: NamedRegister,
     pub return_register: NamedRegister,
+    /// Dedicated link/return-address register when the Ghidra `.cspec` declares `<returnaddress>`.
+    pub return_address_register: Option<NamedRegister>,
     pub param_registers: &'static [NamedRegister],
     pub callee_saved: &'static [NamedRegister],
     /// Bytes popped from the stack by a callee's return instruction (e.g. 8 on x86-64).
@@ -277,6 +279,7 @@ const RISCV32_PARAMS: &[NamedRegister] = &[
     reg(0x2044, 4, "a7"),
 ];
 
+// riscv32.cspec (soft-float RV32I/IC/IMC) preserves sp, gp, tp and s0-s11.
 const RISCV32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x2008, 4, "sp"),
     reg(0x200c, 4, "gp"),
@@ -295,6 +298,37 @@ const RISCV32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x206c, 4, "s11"),
 ];
 
+// riscv32-fp.cspec (default, AndeStar_v5, RV32G/GC) also preserves fs0-fs11 (FLEN=8).
+const RISCV32_FP_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x2008, 4, "sp"),
+    reg(0x200c, 4, "gp"),
+    reg(0x2010, 4, "tp"),
+    reg(0x2020, 4, "s0"),
+    reg(0x2024, 4, "s1"),
+    reg(0x2048, 4, "s2"),
+    reg(0x204c, 4, "s3"),
+    reg(0x2050, 4, "s4"),
+    reg(0x2054, 4, "s5"),
+    reg(0x2058, 4, "s6"),
+    reg(0x205c, 4, "s7"),
+    reg(0x2060, 4, "s8"),
+    reg(0x2064, 4, "s9"),
+    reg(0x2068, 4, "s10"),
+    reg(0x206c, 4, "s11"),
+    reg(0x3040, 8, "fs0"),
+    reg(0x3048, 8, "fs1"),
+    reg(0x3090, 8, "fs2"),
+    reg(0x3098, 8, "fs3"),
+    reg(0x30a0, 8, "fs4"),
+    reg(0x30a8, 8, "fs5"),
+    reg(0x30b0, 8, "fs6"),
+    reg(0x30b8, 8, "fs7"),
+    reg(0x30c0, 8, "fs8"),
+    reg(0x30c8, 8, "fs9"),
+    reg(0x30d0, 8, "fs10"),
+    reg(0x30d8, 8, "fs11"),
+];
+
 const RISCV64_PARAMS: &[NamedRegister] = &[
     reg(0x2050, 8, "a0"),
     reg(0x2058, 8, "a1"),
@@ -306,6 +340,7 @@ const RISCV64_PARAMS: &[NamedRegister] = &[
     reg(0x2088, 8, "a7"),
 ];
 
+// riscv64.cspec (soft-float RV64I/IC) preserves sp, gp, tp and s0-s11.
 const RISCV64_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x2010, 8, "sp"),
     reg(0x2018, 8, "gp"),
@@ -322,6 +357,37 @@ const RISCV64_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x20c8, 8, "s9"),
     reg(0x20d0, 8, "s10"),
     reg(0x20d8, 8, "s11"),
+];
+
+// riscv64-fp.cspec (default, RV64G/GC) also preserves fs0-fs11 (FLEN=8).
+const RISCV64_FP_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x2010, 8, "sp"),
+    reg(0x2018, 8, "gp"),
+    reg(0x2020, 8, "tp"),
+    reg(0x2040, 8, "s0"),
+    reg(0x2048, 8, "s1"),
+    reg(0x2090, 8, "s2"),
+    reg(0x2098, 8, "s3"),
+    reg(0x20a0, 8, "s4"),
+    reg(0x20a8, 8, "s5"),
+    reg(0x20b0, 8, "s6"),
+    reg(0x20b8, 8, "s7"),
+    reg(0x20c0, 8, "s8"),
+    reg(0x20c8, 8, "s9"),
+    reg(0x20d0, 8, "s10"),
+    reg(0x20d8, 8, "s11"),
+    reg(0x3040, 8, "fs0"),
+    reg(0x3048, 8, "fs1"),
+    reg(0x3090, 8, "fs2"),
+    reg(0x3098, 8, "fs3"),
+    reg(0x30a0, 8, "fs4"),
+    reg(0x30a8, 8, "fs5"),
+    reg(0x30b0, 8, "fs6"),
+    reg(0x30b8, 8, "fs7"),
+    reg(0x30c0, 8, "fs8"),
+    reg(0x30c8, 8, "fs9"),
+    reg(0x30d0, 8, "fs10"),
+    reg(0x30d8, 8, "fs11"),
 ];
 
 const MIPS32_PARAMS: &[NamedRegister] = &[
@@ -456,6 +522,7 @@ impl Abi {
                 convention: CallingConvention::Win64,
                 stack_pointer: reg(0x20, 8, "RSP"),
                 return_register: reg(0, 8, "RAX"),
+                return_address_register: None,
                 param_registers: WIN64_PARAMS,
                 callee_saved: WIN64_CALLEE_SAVED,
                 extrapop: 8,
@@ -466,6 +533,7 @@ impl Abi {
                 convention: CallingConvention::SysVAmd64,
                 stack_pointer: reg(0x20, 8, "RSP"),
                 return_register: reg(0, 8, "RAX"),
+                return_address_register: None,
                 param_registers: SYSV_AMD64_PARAMS,
                 callee_saved: SYSV_AMD64_CALLEE_SAVED,
                 extrapop: 8,
@@ -476,6 +544,7 @@ impl Abi {
                 convention: CallingConvention::X86Cdecl,
                 stack_pointer: reg(0x20, 4, "ESP"),
                 return_register: reg(0, 4, "EAX"),
+                return_address_register: None,
                 param_registers: &[],
                 callee_saved: X86_64_COMPAT32_CALLEE_SAVED,
                 extrapop: 4,
@@ -486,6 +555,7 @@ impl Abi {
                 convention: CallingConvention::X86Cdecl,
                 stack_pointer: reg(0x10, 4, "ESP"),
                 return_register: reg(0, 4, "EAX"),
+                return_address_register: None,
                 param_registers: &[],
                 callee_saved: X86_32_CALLEE_SAVED,
                 extrapop: 4,
@@ -496,6 +566,7 @@ impl Abi {
                 convention: CallingConvention::Aapcs64,
                 stack_pointer: reg(0x08, 8, "sp"),
                 return_register: reg(0x4000, 8, "x0"),
+                return_address_register: None,
                 param_registers: AARCH64_PARAMS,
                 callee_saved: if matches!(a, Architecture::AArch64Be | Architecture::AArch64BeIlp32)
                 {
@@ -511,6 +582,7 @@ impl Abi {
                 convention: CallingConvention::Aapcs,
                 stack_pointer: reg(0x54, 4, "sp"),
                 return_register: reg(0x20, 4, "r0"),
+                return_address_register: None,
                 param_registers: ARM_PARAMS,
                 callee_saved: match a {
                     Architecture::ArmV6Le
@@ -538,8 +610,16 @@ impl Abi {
                 convention: CallingConvention::Riscv,
                 stack_pointer: reg(0x2008, 4, "sp"),
                 return_register: reg(0x2028, 4, "a0"),
+                return_address_register: Some(reg(0x2004, 4, "ra")),
                 param_registers: RISCV32_PARAMS,
-                callee_saved: RISCV32_CALLEE_SAVED,
+                callee_saved: if matches!(
+                    a,
+                    Architecture::RiscV32I | Architecture::RiscV32IC | Architecture::RiscV32IMC
+                ) {
+                    RISCV32_CALLEE_SAVED
+                } else {
+                    RISCV32_FP_CALLEE_SAVED
+                },
                 extrapop: 0,
                 stack_param_offset: 0,
                 stack_param_align: 4,
@@ -548,8 +628,13 @@ impl Abi {
                 convention: CallingConvention::Riscv,
                 stack_pointer: reg(0x2010, 8, "sp"),
                 return_register: reg(0x2050, 8, "a0"),
+                return_address_register: Some(reg(0x2008, 8, "ra")),
                 param_registers: RISCV64_PARAMS,
-                callee_saved: RISCV64_CALLEE_SAVED,
+                callee_saved: if matches!(a, Architecture::RiscV64I | Architecture::RiscV64IC) {
+                    RISCV64_CALLEE_SAVED
+                } else {
+                    RISCV64_FP_CALLEE_SAVED
+                },
                 extrapop: 0,
                 stack_param_offset: 0,
                 stack_param_align: 8,
@@ -558,6 +643,7 @@ impl Abi {
                 convention: CallingConvention::Mips64,
                 stack_pointer: reg(0xe8, 8, "sp"),
                 return_register: reg(0x10, 8, "v0"),
+                return_address_register: None,
                 param_registers: MIPS64_PARAMS,
                 callee_saved: MIPS64_CALLEE_SAVED,
                 extrapop: 0,
@@ -568,6 +654,7 @@ impl Abi {
                 convention: CallingConvention::MipsO32,
                 stack_pointer: reg(0x74, 4, "sp"),
                 return_register: reg(0x08, 4, "v0"),
+                return_address_register: None,
                 param_registers: MIPS32_PARAMS,
                 callee_saved: MIPS32_CALLEE_SAVED,
                 extrapop: 0,
@@ -578,6 +665,7 @@ impl Abi {
                 convention: CallingConvention::PowerPc64,
                 stack_pointer: reg(0x08, 8, "r1"),
                 return_register: reg(0x18, 8, "r3"),
+                return_address_register: None,
                 param_registers: PPC64_PARAMS,
                 callee_saved: PPC64_CALLEE_SAVED,
                 extrapop: 0,
@@ -588,6 +676,7 @@ impl Abi {
                 convention: CallingConvention::PowerPc32,
                 stack_pointer: reg(0x04, 4, "r1"),
                 return_register: reg(0x0c, 4, "r3"),
+                return_address_register: None,
                 param_registers: PPC32_PARAMS,
                 callee_saved: PPC32_CALLEE_SAVED,
                 extrapop: 0,
@@ -861,6 +950,9 @@ impl Function {
         writeln!(out, "convention={}", sig.convention)?;
         writeln!(out, "extrapop={}", abi.extrapop)?;
         writeln!(out, "sp={}", operand(arch, abi.stack_pointer.varnode))?;
+        if let Some(ra) = abi.return_address_register {
+            writeln!(out, "return_address={}", operand(arch, ra.varnode))?;
+        }
         for slot in &self.frame.slots {
             if slot.kind == StackSlotKind::ReturnAddress {
                 writeln!(out, "return_address=stack:{:x}:{}", slot.offset, slot.size)?;
@@ -887,7 +979,7 @@ impl Function {
             let mut v = reg.varnode;
             // A proven C predicate occupies the low byte of the return register
             // even when the machine code widens it into the full SSA register.
-            if matches!(
+            if (matches!(
                 arch,
                 Architecture::X86_64
                     | Architecture::X86_64Compat32
@@ -905,10 +997,11 @@ impl Function {
                     | Architecture::ArmV5Le
                     | Architecture::ArmV4tLe
                     | Architecture::ArmV4Le
-            ) && self
-                .types()
-                .return_type
-                .is_some_and(|ty| ty.kind == TypeKind::Bool)
+            ) || arch.is_riscv())
+                && self
+                    .types()
+                    .return_type
+                    .is_some_and(|ty| ty.kind == TypeKind::Bool)
             {
                 v.size = 1;
             }
@@ -940,7 +1033,7 @@ fn has_effective_use(ssa: &Ssa, input_id: ValueId, results: &HashSet<ValueId>) -
             match u.definition {
                 Definition::Extract { .. } | Definition::Phi { .. } => stack.push(user),
                 Definition::Op {
-                    opcode: Opcode::Copy | Opcode::Cast,
+                    opcode: Opcode::Copy | Opcode::Cast | Opcode::IntLeft,
                     ..
                 } if !u.storage.is_some_and(|v| v.space == RAM) => stack.push(user),
                 Definition::Op { opcode, .. }

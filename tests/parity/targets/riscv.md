@@ -96,14 +96,19 @@ of soft-float vs. hard-float target spec.
 
 | Ferrodora | Selection | Ghidra target |
 | --- | --- | --- |
-| `riscv` (32-bit) | All 7 `is_riscv32()` variants | `riscv32.cspec` / `riscv32-fp.cspec` `__stdcall` (`a0`–`a7` integer arguments, `a0` return, `sp`/`gp`/`tp`/`s0`–`s11` callee-saved, 4-byte stack alignment) |
-| `riscv` (64-bit) | All 5 `is_riscv64()` variants | `riscv64.cspec` / `riscv64-fp.cspec` `__stdcall` (`a0`–`a7` integer arguments, `a0` return, `sp`/`gp`/`tp`/`s0`–`s11` callee-saved, 8-byte stack alignment) |
+| `riscv` (32-bit) | All 7 `is_riscv32()` variants; `--abi riscv` selects `riscv` explicitly | `RISCV:LE:32:default` / `gcc` / `__stdcall` (`a0`–`a7` integer arguments, `a0` return, `ra` return address, 4-byte stack alignment; `sp`/`gp`/`tp`/`s0`–`s11`/`fs0`–`fs11` callee-saved on hard-float variants, without `fs0`–`fs11` on `RV32I`/`RV32IC`/`RV32IMC`) |
+| `riscv` (64-bit) | All 5 `is_riscv64()` variants; `--abi riscv` selects `riscv` explicitly | `RISCV:LE:64:default` / `gcc` / `__stdcall` (`a0`–`a7` integer arguments, `a0` return, `ra` return address, 8-byte stack alignment; `sp`/`gp`/`tp`/`s0`–`s11`/`fs0`–`fs11` callee-saved on hard-float variants, without `fs0`–`fs11` on `RV64I`/`RV64IC`) |
 
-No RISCV decompiled-C parity comparisons exist yet. Hard-float storage
-(`fa0`–`fa7`, `fa0`–`fa1` and `fs0`–`fs11` preservation), multi-register
-`a1:a0` returns, HFA and large aggregate pointer conversion, variadic alignment
-rules, `csreg` global/nohighptr semantics, `gp`/`tp` global handling and
-explicit convention selection remain open.
+The `rv32` and `rv64` parity cases compare 14 functions across
+`RISCV:LE:32:default` (`rv32.elf`, 283 facts including 236 ABI facts) and
+`RISCV:LE:64:default` (`rv64.elf`, 283 facts including 236 ABI facts),
+covering eight register and two stack arguments, sign extension, predicates,
+loads, stores, pointer returns, `ra` return-address reporting and integer +
+`fs0`–`fs11` register preservation. Hard-float argument/return storage
+(`fa0`–`fa7` and `fa0`–`fa1`), multi-register `a1:a0` returns, HFA and large
+aggregate pointer conversion, variadic alignment rules, `csreg`
+global/nohighptr semantics, `gp`/`tp` global handling and the remaining 10
+language/compiler pairs remain open.
 
 ## Reproduce the inventory
 

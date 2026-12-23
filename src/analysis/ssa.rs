@@ -284,6 +284,19 @@ impl Builder {
         view
     }
 
+    fn sub_input(&mut self, sub: Varnode) -> ValueId {
+        if let Some(&existing) = self.blocks[&self.entry].incoming.get(&sub) {
+            return existing;
+        }
+        let input = self.graph.add(Some(sub), Definition::Input, vec![]);
+        self.blocks
+            .get_mut(&self.entry)
+            .unwrap()
+            .incoming
+            .insert(sub, input);
+        input
+    }
+
     fn extract(&mut self, v: Varnode, id: ValueId) -> ValueId {
         let source = &self.graph.values[id];
         let written = source.storage.unwrap();
@@ -313,16 +326,7 @@ impl Builder {
                     offset: reg.offset + offset,
                     size: v.size,
                 };
-                if let Some(&existing) = self.blocks[&self.entry].incoming.get(&sub) {
-                    return existing;
-                }
-                let input = self.graph.add(Some(sub), Definition::Input, vec![]);
-                self.blocks
-                    .get_mut(&self.entry)
-                    .unwrap()
-                    .incoming
-                    .insert(sub, input);
-                return input;
+                return self.sub_input(sub);
             }
             let bytes = if self.big {
                 written.size - v.size - offset as u32
@@ -473,15 +477,80 @@ impl Builder {
                 };
                 inputs.push(id);
             }
-            let id = self.graph.add(
-                op.output,
-                Definition::Op {
-                    pc,
-                    index,
-                    opcode: op.opcode,
-                },
-                inputs,
-            );
+            let (opcode, inputs) = match (op.opcode, op.output, inputs.as_slice()) {
+                // SUBPIECE(Input(reg), k) reads a narrow sub-register directly.
+                (Opcode::Subpiece, Some(out), &[src, off])
+                    if self.graph.values[src].definition == Definition::Input
+                        && let Some(reg) = self.graph.values[src].storage
+                        && reg.space == REGISTER
+                        && let Some(shift_bytes) = literal_const(&self.graph, off)
+                        && shift_bytes + u64::from(out.size) <= u64::from(reg.size) =>
+                {
+                    let byte_off = if self.big {
+                        u64::from(reg.size - out.size) - shift_bytes
+                    } else {
+                        shift_bytes
+                    };
+                    let sub = self.sub_input(Varnode {
+                        space: REGISTER,
+                        offset: reg.offset + byte_off,
+                        size: out.size,
+                    });
+                    (Opcode::Copy, vec![sub])
+                }
+                // INT_SRIGHT(INT_LEFT(x, k), k) sign-extends the low (width - k/8) bytes.
+                (Opcode::IntSright, Some(out), &[lhs, rhs])
+                    if let Some(shift) = literal_const(&self.graph, rhs)
+                        && shift > 0
+                        && shift % 8 == 0
+                        && shift < u64::from(out.size) * 8
+                        && matches!(out.size - (shift / 8) as u32, 1 | 2 | 4)
+                        && matches!(
+                            self.graph.values[lhs].definition,
+                            Definition::Op {
+                                opcode: Opcode::IntLeft,
+                                ..
+                            }
+                        )
+                        && let &[orig, lshift] = self.graph.values[lhs].inputs.as_slice()
+                        && literal_const(&self.graph, lshift) == Some(shift)
+                        && self.graph.values[orig]
+                            .storage
+                            .is_some_and(|s| s.size == out.size) =>
+                {
+                    let narrow = out.size - (shift / 8) as u32;
+                    let src = if self.graph.values[orig].definition == Definition::Input
+                        && let Some(reg) = self.graph.values[orig].storage
+                        && reg.space == REGISTER
+                    {
+                        let byte_off = if self.big {
+                            u64::from(reg.size - narrow)
+                        } else {
+                            0
+                        };
+                        self.sub_input(Varnode {
+                            space: REGISTER,
+                            offset: reg.offset + byte_off,
+                            size: narrow,
+                        })
+                    } else {
+                        self.graph.add(
+                            Some(Varnode {
+                                space: UNIQUE,
+                                offset: 0,
+                                size: narrow,
+                            }),
+                            Definition::Extract { shift: 0 },
+                            vec![orig],
+                        )
+                    };
+                    (Opcode::IntSext, vec![src])
+                }
+                _ => (op.opcode, inputs),
+            };
+            let id = self
+                .graph
+                .add(op.output, Definition::Op { pc, index, opcode }, inputs);
             self.graph.operations.insert((pc, index), id);
             if matches!(op.opcode, Opcode::Call | Opcode::Callind) {
                 self.record_call_args(start, id);

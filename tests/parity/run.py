@@ -15,6 +15,8 @@ from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'rv64.elf': 'feeb972812c3157bad73881bb55f6dbc4c5885e50ec6a1519b2b8c389fc06d31',
+    'rv32.elf': 'c936e3ebe02686c3130fc6d791dcd995cad03c8f6db4fc33d2dc0b4da4b91725',
     'aapcs.elf': '6d22fbaf156b5e8534a0ad58801de1f089a39e545ec1fe9dc0cf9801e02c2478',
     'aapcs64.elf': '1f5fc80493529af3447b7007eaad1948d0864dbc55826e1de104ef5a728617d7',
     'cdecl.elf': 'cc03b4d5bc6c179f984150e6453aa9280bcf07c92b57cb095b417af6a22a914e',
@@ -72,6 +74,8 @@ WIN64 = Target('win64', 'x86:LE:64:default', 'windows', '__fastcall')
 CDECL = Target('x86-cdecl', 'x86:LE:32:default', 'gcc', '__cdecl')
 AAPCS64 = Target('aapcs64', 'AARCH64:LE:64:v8A', 'default', '__cdecl')
 AAPCS = Target('aapcs', 'ARM:LE:32:v8', 'default', '__stdcall')
+RISCV32 = Target('riscv', 'RISCV:LE:32:default', 'gcc', '__stdcall')
+RISCV64 = Target('riscv', 'RISCV:LE:64:default', 'gcc', '__stdcall')
 ANALYSIS = {
     **dict.fromkeys(('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width',
                      'diamond', 'loop', 'calls'), SYSV),
@@ -80,6 +84,8 @@ ANALYSIS = {
     'cdecl': CDECL,
     'aapcs64': AAPCS64,
     'aapcs': AAPCS,
+    'rv32': RISCV32,
+    'rv64': RISCV64,
 }
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {

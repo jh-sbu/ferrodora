@@ -124,6 +124,8 @@ class DecompilerParity(unittest.TestCase):
             ('cdecl', 'uint', 'uint32_t', 4),
             ('aapcs64', 'ulong', 'uint64_t', 10),
             ('aapcs', 'uint', 'uint32_t', 6),
+            ('rv32', 'uint', 'uint32_t', 10),
+            ('rv64', 'ulong', 'uint64_t', 10),
         ]:
             with self.subTest(kind=kind):
                 params = ', '.join(f'{word} a{i}' for i in range(count))
@@ -256,10 +258,35 @@ class DecompilerParity(unittest.TestCase):
         with self.assertRaises(ValueError):
             run.storage_facts(target, ENTRY, storage.replace('aapcs', 'sysv-amd64'), code)
 
+    def test_riscv_storage_checks_offsets_widths_and_convention(self):
+        for kind, fixture, lang, code, storage in [
+            ('rv32', 'rv32.elf', 'RISCV:LE:32:default/gcc/__stdcall',
+             'uint32_t sub_401000(uint32_t a, uint16_t b) { return a; }',
+             'convention=riscv\nextrapop=0\nsp=register:2008:4\nreturn_address=register:2004:4\n'
+             'preserved:3040=register:3040:8\nparam:0=register:2028:4\nparam:1=register:202c:2\n'
+             'return=register:2028:4\n'),
+            ('rv64', 'rv64.elf', 'RISCV:LE:64:default/gcc/__stdcall',
+             'uint64_t sub_401000(uint64_t a, uint32_t b) { return a; }',
+             'convention=riscv\nextrapop=0\nsp=register:2010:8\nreturn_address=register:2008:8\n'
+             'preserved:3040=register:3040:8\nparam:0=register:2050:8\nparam:1=register:2058:4\n'
+             'return=register:2050:8\n'),
+        ]:
+            with self.subTest(kind=kind):
+                target = run.ANALYSIS[kind]
+                self.assertEqual(run.fixture_for(kind), fixture)
+                expected = run.storage_facts(target, ENTRY, storage, code)
+                self.assertEqual(expected['abi:401000:convention'], lang)
+                for old, new in [('preserved:3040=register:3040:8\n', ''),
+                                 ('return_address=register:', 'return_address=stack:')]:
+                    self.assertNotEqual(expected, run.storage_facts(target, ENTRY, storage.replace(old, new, 1), code))
+                with self.assertRaises(ValueError):
+                    run.storage_facts(target, ENTRY, storage.replace('riscv', 'sysv-amd64'), code)
+
     def test_automatic_selection_must_match_explicit(self):
         for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'),
                              ('x86-cdecl', 'cdecl.elf'), ('aapcs64', 'aapcs64.elf'),
-                             ('aapcs', 'aapcs.elf')]:
+                             ('aapcs', 'aapcs.elf'), ('riscv', 'rv32.elf'),
+                             ('riscv', 'rv64.elf')]:
             with patch.object(run, 'run', side_effect=[Mock(stdout=s) for s in ('one', 'one', 'two')]) as cmd:
                 with self.assertRaisesRegex(ValueError, 'automatic and explicit'):
                     run.abi_output(abi, 'ferrodora', 'decompile', fixture, ENTRY)
