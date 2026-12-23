@@ -1,0 +1,5 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+z180:LE:16:default	default	z80.cspec	little	-	ram:16	SP	16	16	__asmA	__asmA,__asmAF,__stdcall	__thiscall=__asmA	-
+z182:LE:16:default	default	z80.cspec	little	assume8bitIOSpace=1	ram:16	SP	16	16	__asmA	__asmA,__asmAF,__stdcall	__thiscall=__asmA	-
+z80:LE:16:default	default	z80.cspec	little	-	ram:16	SP	16	16	__asmA	__asmA,__asmAF,__stdcall	__thiscall=__asmA	-
+z8401x:LE:16:default	default	z80.cspec	little	-	ram:16	SP	16	16	__asmA	__asmA,__asmAF,__stdcall	__thiscall=__asmA	-

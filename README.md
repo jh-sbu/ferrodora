@@ -703,8 +703,9 @@ function and target. The target inventories record all 15
 [TI_MSP430](tests/parity/targets/ti_msp430.md), 14
 [Toy](tests/parity/targets/toy.md), 4
 [tricore](tests/parity/targets/tricore.md), 2
-[V850](tests/parity/targets/v850.md) and 2
-[Xtensa](tests/parity/targets/xtensa.md) language and compiler ID pairs and
+[V850](tests/parity/targets/v850.md), 2
+[Xtensa](tests/parity/targets/xtensa.md) and 4
+[Z80](tests/parity/targets/z80.md) language and compiler ID pairs and
 their selectable conventions.
 
 #### Coverage plan
