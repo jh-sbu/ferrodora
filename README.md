@@ -701,8 +701,9 @@ function and target. The target inventories record all 15
 [SuperH](tests/parity/targets/superh.md), 3
 [SuperH4](tests/parity/targets/superh4.md), 2
 [TI_MSP430](tests/parity/targets/ti_msp430.md), 14
-[Toy](tests/parity/targets/toy.md) and 4
-[tricore](tests/parity/targets/tricore.md) language and compiler ID pairs and
+[Toy](tests/parity/targets/toy.md), 4
+[tricore](tests/parity/targets/tricore.md) and 2
+[V850](tests/parity/targets/v850.md) language and compiler ID pairs and
 their selectable conventions.
 
 #### Coverage plan
