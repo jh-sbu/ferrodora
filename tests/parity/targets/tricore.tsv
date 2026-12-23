@@ -1,0 +1,5 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+tricore:LE:32:default	default	tricore.cspec	little	-	ram:32	a10	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+tricore:LE:32:tc172x	default	tricore.cspec	little	-	ram:32	a10	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+tricore:LE:32:tc176x	default	tricore.cspec	little	-	ram:32	a10	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
+tricore:LE:32:tc29x	default	tricore.cspec	little	-	ram:32	a10	32	32	__stdcall	__stdcall	__thiscall=__stdcall	-
