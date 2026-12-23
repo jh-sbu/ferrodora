@@ -1,0 +1,15 @@
+language	compiler	cspec	endian	context	memory	sp	stack_bits	pointer_bits	default	prototypes	aliases	resolvers
+Toy:BE:32:builder	default	toy.cspec	big	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:BE:32:builder.align2	default	toy.cspec	big	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:BE:32:default	default	toy.cspec	big	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:BE:32:posStack	posStack	toyPosStack.cspec	big	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:BE:32:wordSize2	default	toy.cspec	big	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:BE:64:default	default	toy64.cspec	big	-	ram:64	sp	64	64	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:BE:64:default	long8	toy64-long8.cspec	big	-	ram:64	sp	64	64	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:BE:64:harvard	default	toy64.cspec	big	-	ram:64	sp	64	64	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:BE:64:harvard_rev	default	toy64.cspec	big	-	ram:64	sp	64	64	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:LE:32:builder	default	toy.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:LE:32:builder.align2	default	toy.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:LE:32:default	default	toy.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:LE:32:wordSize2	default	toy.cspec	little	-	ram:32	sp	32	32	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
+Toy:LE:64:default	default	toy64.cspec	little	-	ram:64	sp	64	64	__stdcall	__stdcall,__stackcall	__thiscall=__stdcall	-
