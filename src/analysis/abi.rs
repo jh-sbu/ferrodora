@@ -1,7 +1,7 @@
 //! Calling convention and ABI register metadata grounded in Ghidra's `.cspec`
 //! definitions and SLEIGH register offsets.
 use super::ssa::{Definition, Ssa, StackFrame, StackSlotKind, ValueId};
-use super::{Architecture, RAM, REGISTER, STACK};
+use super::{Architecture, Function, RAM, REGISTER, STACK, TypeKind, operand};
 use crate::pcode::{Opcode, Varnode};
 use crate::program::Format;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -345,28 +345,36 @@ const PPC64_CALLEE_SAVED: &[NamedRegister] = &[
 
 impl Abi {
     pub fn for_program(arch: Architecture, format: &Format<'_>) -> Option<Self> {
+        Self::for_target(arch, matches!(format, Format::Pe(_)))
+    }
+
+    /// Select a model without trusting the file format to identify the ABI.
+    pub fn for_convention(arch: Architecture, convention: CallingConvention) -> Option<Self> {
+        Self::for_target(arch, convention == CallingConvention::Win64)
+            .filter(|abi| abi.convention == convention)
+    }
+
+    fn for_target(arch: Architecture, win64: bool) -> Option<Self> {
         Some(match arch {
-            Architecture::X86_64 => match format {
-                Format::Pe(_) => Self {
-                    convention: CallingConvention::Win64,
-                    stack_pointer: reg(0x20, 8, "RSP"),
-                    return_register: reg(0, 8, "RAX"),
-                    param_registers: WIN64_PARAMS,
-                    callee_saved: WIN64_CALLEE_SAVED,
-                    extrapop: 8,
-                    stack_param_offset: 40,
-                    stack_param_align: 8,
-                },
-                _ => Self {
-                    convention: CallingConvention::SysVAmd64,
-                    stack_pointer: reg(0x20, 8, "RSP"),
-                    return_register: reg(0, 8, "RAX"),
-                    param_registers: SYSV_AMD64_PARAMS,
-                    callee_saved: SYSV_AMD64_CALLEE_SAVED,
-                    extrapop: 8,
-                    stack_param_offset: 8,
-                    stack_param_align: 8,
-                },
+            Architecture::X86_64 if win64 => Self {
+                convention: CallingConvention::Win64,
+                stack_pointer: reg(0x20, 8, "RSP"),
+                return_register: reg(0, 8, "RAX"),
+                param_registers: WIN64_PARAMS,
+                callee_saved: WIN64_CALLEE_SAVED,
+                extrapop: 8,
+                stack_param_offset: 40,
+                stack_param_align: 8,
+            },
+            Architecture::X86_64 => Self {
+                convention: CallingConvention::SysVAmd64,
+                stack_pointer: reg(0x20, 8, "RSP"),
+                return_register: reg(0, 8, "RAX"),
+                param_registers: SYSV_AMD64_PARAMS,
+                callee_saved: SYSV_AMD64_CALLEE_SAVED,
+                extrapop: 8,
+                stack_param_offset: 8,
+                stack_param_align: 8,
             },
             Architecture::X86_64Compat32 => Self {
                 convention: CallingConvention::X86Cdecl,
@@ -717,6 +725,60 @@ impl FunctionSignature {
             }
         }
         Ok(())
+    }
+}
+
+impl Function {
+    /// Write the recovered C prototype's physical storage. Offsets are hexadecimal
+    /// byte offsets in register space or relative to the stack pointer on entry.
+    pub fn write_storage(&self, out: &mut impl Write) -> io::Result<()> {
+        let arch = self.instructions[&self.entry].context.architecture();
+        let sig = self.signature.as_ref().ok_or_else(|| {
+            io::Error::other("no calling convention metadata for this architecture")
+        })?;
+        let abi = Abi::for_convention(arch, sig.convention)
+            .ok_or_else(|| io::Error::other("incompatible calling convention"))?;
+        writeln!(out, "convention={}", sig.convention)?;
+        writeln!(out, "extrapop={}", abi.extrapop)?;
+        writeln!(out, "sp={}", operand(arch, abi.stack_pointer.varnode))?;
+        for slot in &self.frame.slots {
+            if slot.kind == StackSlotKind::ReturnAddress {
+                writeln!(out, "return_address=stack:{:x}:{}", slot.offset, slot.size)?;
+            }
+        }
+        for reg in &sig.preserved {
+            writeln!(
+                out,
+                "preserved:{:x}={}",
+                reg.varnode.offset,
+                operand(arch, reg.varnode)
+            )?;
+        }
+        for param in &sig.parameters {
+            let v = param.storage();
+            let location = if v.space == STACK {
+                format!("stack:{:x}:{}", v.offset, v.size)
+            } else {
+                operand(arch, v)
+            };
+            writeln!(out, "param:{}={location}", param.index)?;
+        }
+        if let Some(reg) = sig.return_register {
+            let mut v = reg.varnode;
+            // A proven C predicate occupies AL even when the machine code
+            // zero-extends it through EAX into the full SSA return register.
+            if sig.convention == CallingConvention::SysVAmd64
+                && self
+                    .types()
+                    .return_type
+                    .is_some_and(|ty| ty.kind == TypeKind::Bool)
+            {
+                v.size = 1;
+            }
+            writeln!(out, "return={}", operand(arch, v))
+        } else {
+            writeln!(out, "return=void")
+        }
     }
 }
 

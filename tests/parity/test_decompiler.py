@@ -1,6 +1,6 @@
 """Regression tests for the allowed C differences. No Ghidra installation needed."""
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import run
 from decompiler import ENTRY, c_facts
@@ -100,16 +100,70 @@ class DecompilerParity(unittest.TestCase):
         ])
         self.assertNotEqual(c_facts('flow', ghidra), c_facts('flow', ferro))
 
+    def test_sysv_xor_requires_all_eight_full_width_arguments_in_order(self):
+        params = ', '.join(f'ulong a{i}' for i in range(8))
+        expr = ' ^ '.join(f'a{i}' for i in range(8))
+        ghidra = {ENTRY: f'ulong mix({params}) {{ return {expr}; }}'}
+        nested = 'a0'
+        for i in range(1, 8):
+            nested = f'((uint64_t)((uint64_t){nested} ^ a{i}))'
+        ferro = {ENTRY: f'uint64_t sub_401000({params}) {{ return {nested}; }}'}
+        self.check_changes('sysv', ghidra, ferro, [
+            ('^ a7', '^ a6'), ('^ a6', '+ a6'), ('(uint64_t)a0', '(uint32_t)a0'),
+            ('ulong a6', 'uint a6'), ('^ a5', ''),
+        ])
+
+    def test_sysv_storage_checks_offsets_widths_and_convention(self):
+        code = 'uint64_t sub_401000(uint64_t a, uint32_t b) { return a; }'
+        storage = ('convention=sysv-amd64\nextrapop=8\nsp=register:20:8\n'
+                   'return_address=stack:0:8\npreserved:18=register:18:8\n'
+                   'param:0=register:38:8\nparam:1=register:30:4\nreturn=register:0:8\n')
+        expected = run.storage_facts(ENTRY, storage, code)
+        self.assertEqual(expected['abi:401000:convention'], 'x86:LE:64:default/gcc/__stdcall')
+        for old, new in [('register:38:8', 'register:30:8'), ('register:30:4', 'register:30:8'),
+                         ('register:0:8', 'register:8:8'), ('return=register:0:8', 'return=void'),
+                         ('stack:0:8', 'stack:8:8'), ('extrapop=8', 'extrapop=0'),
+                         ('preserved:18=register:18:8\n', '')]:
+            with self.subTest(old=old, new=new):
+                self.assertNotEqual(expected, run.storage_facts(ENTRY, storage.replace(old, new), code))
+        for bad in [storage.replace('sysv-amd64', 'win64'), storage + 'param:2=stack:8:8',
+                    storage.replace('param:1=register:30:4\n', ''), storage + 'return=void',
+                    storage.replace('return=register:0:8\n', '')]:
+            with self.assertRaises(ValueError):
+                run.storage_facts(ENTRY, bad, code)
+
+    def test_diamond_unused_input_still_checks_register_and_width(self):
+        code = 'uint64_t sub_401000(uint32_t arg0) { return 0x2a; }'
+        key = 'abi:401000:unused_param:0'
+        for location in ('register:38:4', 'register:38:8', 'register:30:4'):
+            ghidra = {'c:401000': 'undefined8 diamond(void) { return 0x2a; }', key: 'register:38:4'}
+            ferro = {}
+            storage = ('convention=sysv-amd64\nreturn=register:0:8\nsp=register:20:8\n'
+                       f'extrapop=8\nreturn_address=stack:0:8\nparam:0={location}\n')
+            with patch.object(run, 'sysv_output', side_effect=[code, storage]):
+                run.compare_decompilation('diamond', 'ferrodora', 'diamond.elf', ghidra, ferro)
+            self.assertEqual(ferro[key], location)
+            self.assertEqual(ghidra[key] == ferro[key], location == 'register:38:4')
+
+    def test_sysv_automatic_selection_must_match_explicit(self):
+        with patch.object(run, 'run', side_effect=[Mock(stdout=s) for s in ('one', 'one', 'two')]):
+            with self.assertRaisesRegex(ValueError, 'automatic and explicit'):
+                run.sysv_output('ferrodora', 'decompile', 'typed.elf', ENTRY)
+
     def test_runner_checks_more_than_the_analysis_return(self):
         ghidra = {'c:401000': 'undefined8 answer(void) { return 0x2a; }'}
         ferro = {'statement': 'return 0x2a;'}
         changed = 'uint64_t sub_401000(void) { extra_call(); return 0x2a; }'
         with patch.object(run, 'run') as command:
-            command.return_value.stdout = changed
+            storage = ('convention=sysv-amd64\nreturn=register:0:8\n'
+                       'sp=register:20:8\nextrapop=8\nreturn_address=stack:0:8\n')
+            command.side_effect = lambda args, **kw: Mock(stdout=storage if '--storage' in args else changed)
             run.compare_decompilation('flow', 'ferrodora', 'flow.elf', ghidra, ferro)
-            self.assertEqual(command.call_count, 2)
-            self.assertEqual(command.call_args.args[0],
-                             ['ferrodora', 'decompile', 'flow.elf', '0x401000'])
+            self.assertEqual(command.call_count, 6)
+            self.assertEqual(command.call_args_list[0].args[0],
+                             ['ferrodora', 'decompile', '--abi', 'sysv-amd64', 'flow.elf', '0x401000'])
+            self.assertEqual(command.call_args_list[3].args[0],
+                             ['ferrodora', 'analyze', '--abi', 'sysv-amd64', '--storage', 'flow.elf', '0x401000'])
         self.assertEqual(ghidra['statement'], ferro['statement'])
         self.assertNotEqual(ghidra['c:401000:body'], ferro['c:401000:body'])
 

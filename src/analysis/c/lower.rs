@@ -106,6 +106,19 @@ impl Emitter<'_> {
                         }
                         Opcode::Branchind => block.indirect = Some(e.inputs[0]),
                         Opcode::Load if e.result.is_some_and(|id| self.omitted.contains(&id)) => {}
+                        // An exact read of an incoming stack argument is already
+                        // represented by its C parameter. Keep other reads,
+                        // including loads after a store or an unknown clobber.
+                        Opcode::Load
+                            if e.result.is_none()
+                                && let [_, _, input] = f.ssa.values
+                                    [f.ssa.operations[&(pc, stmt.index)]]
+                                    .inputs
+                                    .as_slice()
+                                && let Some(value) = s.values.get(input)
+                                && matches!(value.kind, ExpressionKind::Parameter(_))
+                                && value.storage.space == STACK
+                                && e.output.is_some_and(|v| v.size == value.storage.size) => {}
                         // The x86 return-address pop and call-site push are
                         // implicit in the corresponding C transfers.
                         Opcode::Load

@@ -14,6 +14,7 @@ from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
     'switch.elf': '0bb5898c7b276fdd586eae2a9890a7d0a614d5ef2784fe3912bce86af76c830d',
@@ -51,7 +52,9 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
-ANALYSIS = ('typed', 'relative', 'switch', 'arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls')
+# Ghidra's gcc __stdcall model is System V only in this language/compiler pair.
+SYSV = ('x86:LE:64:default', 'gcc', '__stdcall')
+ANALYSIS = ('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls')
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),
@@ -124,17 +127,47 @@ def repeat(command):
     return output
 
 
+def sysv_output(binary, command, fixture, addr, *options):
+    tail = [*options, fixture, hex(addr)]
+    output = repeat([binary, command, '--abi', 'sysv-amd64', *tail])
+    if output != run([binary, command, *tail], stdout=subprocess.PIPE).stdout:
+        raise ValueError(f'automatic and explicit System V {command} differ at {addr:#x}')
+    return output
+
+
+def storage_facts(addr, output, code):
+    fields = parse_facts(output.splitlines())
+    if fields.get('convention') != 'sysv-amd64':
+        raise ValueError('unexpected calling convention: ' + fields.get('convention', '<missing>'))
+    fields['convention'] = '/'.join(SYSV)
+    params = split_function(code)[2]
+    expected = {f'param:{i}' for i in range(len(params))}
+    if {k for k in fields if k.startswith('param:')} != expected:
+        raise ValueError(f'storage and C parameters disagree at {addr:#x}')
+    if not {'return', 'return_address', 'sp', 'extrapop'} <= fields.keys():
+        raise ValueError(f'incomplete System V storage at {addr:#x}')
+    return {f'abi:{addr:x}:{key}': value for key, value in fields.items()}
+
+
 def compare_decompilation(kind, binary, fixture, ghidra, ferro):
     entries = (ENTRY, *EXTRA_ENTRIES.get(kind, ()))
     exported = {addr: ghidra.pop(f'c:{addr:x}') for addr in entries}
     emitted = {}
     for addr in entries:
-        code = repeat([binary, 'decompile', fixture, hex(addr)])
+        code = sysv_output(binary, 'decompile', fixture, addr)
+        storage = sysv_output(binary, 'analyze', fixture, addr, '--storage')
+        ferro.update(storage_facts(addr, storage, code))
         if split_function(code)[1] != f'sub_{addr:x}':
             raise ValueError(f'wrong decompiled entry at {addr:#x}')
         emitted[addr] = code
     ghidra.update(c_facts(kind, exported))
     ferro.update(c_facts(kind, emitted))
+
+    # If Ghidra eliminated the diamond input, check its physical location
+    # against the compiler model only when the C tolerance applies.
+    unused = f'abi:{ENTRY:x}:unused_param:0'
+    if kind == 'diamond' and unused in ghidra and ferro[f'c:{ENTRY:x}:signature'] == 'u64()':
+        ferro[unused] = ferro.pop(f'abi:{ENTRY:x}:param:0')
 
     # Keep the existing constant-propagation check independently of the
     # complete decompiler comparison, including for loops and calls.
@@ -189,10 +222,14 @@ def main():
             output = tmp / (kind + '.facts')
             command = [headless, tmp, 'project-' + kind, '-import', imported, '-noanalysis', '-scriptPath', HERE,
                        '-postScript', 'ExportFacts.java', kind, output, '-deleteProject']
-            if kind in ANALYSIS or kind in CALL_GRAPHS:
-                script = 'CallGraphFacts.java' if kind in CALL_GRAPHS else 'FlowFacts.java'
+            if kind in CALL_GRAPHS:
                 command = [headless, tmp, 'project-' + kind, '-import', imported, '-scriptPath', HERE,
-                           '-postScript', script, output, '-deleteProject']
+                           '-postScript', 'CallGraphFacts.java', output, '-deleteProject']
+            if kind in ANALYSIS:
+                language, compiler, convention = SYSV
+                command = [headless, tmp, 'project-' + kind, '-import', imported,
+                           '-processor', language, '-cspec', compiler, '-scriptPath', HERE,
+                           '-postScript', 'FlowFacts.java', output, convention, kind, '-deleteProject']
             if kind == 'raw':
                 command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
             if kind == 'fixups':

@@ -110,11 +110,11 @@ impl Ssa {
     pub(super) fn build(
         function: &Function,
         program: &Program<'_>,
+        abi: Option<Abi>,
     ) -> (Self, StackFrame, Option<FunctionSignature>) {
         let arch = function.instructions[&function.entry]
             .context
             .architecture();
-        let abi = Abi::for_program(arch, &program.format);
         let sp = stack_pointer(arch);
         let mut written_callee_saved = HashSet::new();
         if let Some(ref abi) = abi {

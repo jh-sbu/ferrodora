@@ -4,14 +4,51 @@ import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.block.BasicBlockModel;
-import ghidra.program.model.listing.Function;
+import ghidra.program.model.data.DataType;
+import ghidra.program.model.data.UnsignedIntegerDataType;
+import ghidra.program.model.listing.VariableStorage;
+import ghidra.program.model.pcode.FunctionPrototype;
 import ghidra.program.model.pcode.PcodeOp;
+import ghidra.program.model.pcode.Varnode;
 import java.io.PrintWriter;
 
 public class FlowFacts extends GhidraScript {
-    private String operand(ghidra.program.model.pcode.Varnode v) {
+    private String operand(Varnode v) {
         if (v == null) return "-";
         return String.format("%s:%x:%d", v.getAddress().getAddressSpace().getName(), v.getOffset(), v.getSize());
+    }
+
+    private String storage(VariableStorage storage) {
+        if (storage.isVoidStorage()) return "void";
+        var parts = new java.util.StringJoiner(",");
+        for (var v : storage.getVarnodes()) parts.add(operand(v));
+        if (parts.length() == 0) throw new IllegalStateException("Unassigned ABI storage");
+        return parts.toString();
+    }
+
+    private void writeAbi(PrintWriter out, long entry, FunctionPrototype proto) {
+        var spec = currentProgram.getCompilerSpec();
+        out.printf("abi:%x:convention=%s/%s/%s%n", entry, currentProgram.getLanguageID(),
+            spec.getCompilerSpecID(), proto.getModelName());
+        out.printf("abi:%x:extrapop=%d%n", entry, proto.getExtraPop());
+        var abi = spec.getCallingConvention(proto.getModelName());
+        var sp = spec.getStackPointer();
+        out.printf("abi:%x:sp=%s%n", entry, operand(new Varnode(sp.getAddress(), sp.getNumBytes())));
+        for (var address : abi.getReturnAddress())
+            out.printf("abi:%x:return_address=%s%n", entry, operand(address));
+        for (var reg : abi.getUnaffectedList())
+            if (!reg.getAddress().equals(sp.getAddress()))
+                out.printf("abi:%x:preserved:%x=%s%n", entry, reg.getOffset(), operand(reg));
+        out.printf("abi:%x:return=%s%n", entry, storage(proto.getReturnStorage()));
+        for (int i = 0; i < proto.getNumParams(); i++)
+            out.printf("abi:%x:param:%d=%s%n", entry, i, storage(proto.getParam(i).getStorage()));
+        // The diamond's identical arms let Ghidra drop the unused
+        // input. Query the model separately without changing the C.
+        if (getScriptArgs()[2].equals("diamond") && proto.getNumParams() == 0) {
+            var types = new DataType[] {proto.getReturnType(), UnsignedIntegerDataType.dataType};
+            var slots = abi.getStorageLocations(currentProgram, types, false, false);
+            out.printf("abi:%x:unused_param:0=%s%n", entry, storage(slots[1]));
+        }
     }
 
     // Follow the dispatch's unique predecessor chain. The guard's other
@@ -93,10 +130,11 @@ public class FlowFacts extends GhidraScript {
                     out.printf("edge:%x:switch=%s%n", start, list);
                 }
             }
-            // These ELF entry points are ordinary test functions. Use the
-            // language's default ABI so the decompiler can recover parameters.
-            if ("processEntry".equals(function.getCallingConventionName()))
-                function.setCallingConvention(Function.DEFAULT_CALLING_CONVENTION_STRING);
+            // The ELF roots are ordinary functions, not process entry points.
+            // Select the model before any caller or callee is decompiled.
+            String convention = getScriptArgs()[1];
+            for (var f : currentProgram.getFunctionManager().getFunctions(true))
+                f.setCallingConvention(convention);
             var decompiler = new DecompInterface();
             try {
                 decompiler.toggleJumpLoads(true);
@@ -106,6 +144,7 @@ public class FlowFacts extends GhidraScript {
                     var result = decompiler.decompileFunction(f, 30, monitor);
                     if (!result.decompileCompleted() || result.getDecompiledFunction() == null)
                         throw new Exception("Decompilation failed for " + f + ": " + result.getErrorMessage());
+                    writeAbi(out, f.getEntryPoint().getOffset(), result.getHighFunction().getFunctionPrototype());
                     String code = result.getDecompiledFunction().getC();
                     out.printf("c:%x=%s%n", f.getEntryPoint().getOffset(), code.trim().replaceAll("\\s+", " "));
                     if (!f.getEntryPoint().equals(function.getEntryPoint())) continue;

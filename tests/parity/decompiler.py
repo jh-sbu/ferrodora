@@ -14,7 +14,7 @@ EXTRA_ENTRIES = {
 # The gcc x86-64 language uses 64-bit long. Ghidra's undefinedN is raw
 # storage, which Ferrodora prints as a fixed-width unsigned integer.
 TYPES = {
-    'undefined8': 'u64', 'uint64_t': 'u64', 'long': 'i64', 'int64_t': 'i64',
+    'undefined8': 'u64', 'ulong': 'u64', 'uint64_t': 'u64', 'long': 'i64', 'int64_t': 'i64',
     'undefined4': 'u32', 'uint': 'u32', 'uint32_t': 'u32', 'int': 'i32', 'int32_t': 'i32',
     'bool': 'bool', '_Bool': 'bool', 'void': 'void',
 }
@@ -116,6 +116,14 @@ def c_facts(kind, functions):
             body = countdown(body)
         if kind == 'calls' and addr == ENTRY:
             body = calls(body)
+        if kind == 'sysv' and result == 'u64' and args == ['u64'] * 8:
+            # Every XOR operand and intermediate already has unsigned 64-bit
+            # type. Accept only the exact cast chain in the original order.
+            expr = 'arg0'
+            for i in range(1, 8):
+                expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
+            if body == f'return {expr} ;':
+                body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(8)) + ' ;'
         if kind == 'typed':
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"

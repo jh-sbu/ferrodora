@@ -301,3 +301,60 @@ fn zeroing_after_join_does_not_consume_parameter() {
     .unwrap();
     assert!(sig.parameters.is_empty());
 }
+
+#[test]
+fn explicit_sysv_applies_before_ssa_and_rejects_other_architectures() {
+    use ferrodora::analysis::analyze_with_convention;
+    // Win64 preserves RDI across this call, System V clobbers it.
+    let code = [0xbf, 42, 0, 0, 0, 0xe8, 0x20, 0, 0, 0, 0x89, 0xf8, 0xc3];
+    let mut pe = include_bytes!("parity/fixtures/config64.pe").to_vec();
+    pe[0x200..0x200 + code.len()].copy_from_slice(&code);
+    let program = Program::from_bytes(&pe).unwrap();
+    let entry = 0x140001000;
+    assert_eq!(analyze(&program, entry).unwrap().return_value, Some(42));
+    let f = analyze_with_convention(&program, entry, CallingConvention::SysVAmd64).unwrap();
+    assert_eq!(f.return_value, None);
+    assert_eq!(
+        f.signature.unwrap().convention,
+        CallingConvention::SysVAmd64
+    );
+
+    let x86 = Program::from_bytes(include_bytes!("parity/fixtures/config32.pe")).unwrap();
+    let err = analyze_with_convention(&x86, 0x401000, CallingConvention::SysVAmd64).unwrap_err();
+    assert!(err.to_string().contains("incompatible"), "{err}");
+}
+
+#[test]
+fn sysv_storage_matches_c_arguments_and_predicate_widths() {
+    let program = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
+    let f = analyze(&program, 0x401000).unwrap();
+    let mut bytes = Vec::new();
+    f.write_storage(&mut bytes).unwrap();
+    let facts = String::from_utf8(bytes).unwrap();
+    assert!(facts.contains("sp=register:20:8\nreturn_address=stack:0:8\n"));
+    assert!(
+        facts.ends_with(concat!(
+            "param:0=register:38:8\nparam:1=register:30:8\n",
+            "param:2=register:10:8\nparam:3=register:8:8\n",
+            "param:4=register:80:8\nparam:5=register:88:8\n",
+            "param:6=stack:8:8\nparam:7=stack:10:8\nreturn=register:0:8\n",
+        )),
+        "{facts}"
+    );
+    let code = f.decompile();
+    assert!(!code.contains("load64"), "{code}");
+    assert!(code.contains("^ arg6)) ^ arg7"), "{code}");
+
+    let typed = Program::from_bytes(include_bytes!("parity/fixtures/typed.elf")).unwrap();
+    for (entry, expected) in [
+        (0x401004, "register:0:1"),
+        (0x40101a, "void"),
+        (0x40101d, "register:0:8"),
+    ] {
+        let f = analyze(&typed, entry).unwrap();
+        let mut bytes = Vec::new();
+        f.write_storage(&mut bytes).unwrap();
+        let facts = String::from_utf8(bytes).unwrap();
+        assert!(facts.ends_with(&format!("return={expected}\n")), "{facts}");
+    }
+}

@@ -1,6 +1,7 @@
 //! Reachable basic blocks and constant returns for a known function entry.
 use super::{
-    Flow, FunctionSignature, Indirect, Instruction, LiftContext, architecture,
+    Abi, CallingConvention, Flow, FunctionSignature, Indirect, Instruction, LiftContext,
+    architecture,
     ssa::{Ssa, StackFrame},
 };
 use crate::address::AddressSet;
@@ -59,6 +60,24 @@ pub fn analyze(program: &Program<'_>, entry: u64) -> Result<Function, Box<dyn Er
     analyze_in_context(program, entry, context, &mut AnalysisState::default())
 }
 
+/// Analyze a function and its call sites using an explicit, architecture-compatible ABI.
+pub fn analyze_with_convention(
+    program: &Program<'_>,
+    entry: u64,
+    convention: CallingConvention,
+) -> Result<Function, Box<dyn Error>> {
+    let arch = architecture(program, entry)?;
+    let abi = Abi::for_convention(arch, convention)
+        .ok_or_else(|| format!("calling convention {convention} is incompatible with {arch:?}"))?;
+    analyze_with_abi(
+        program,
+        entry,
+        LiftContext::new(arch),
+        &mut AnalysisState::default(),
+        Some(abi),
+    )
+}
+
 pub(super) const MAX_VISITS: usize = 1_048_576;
 
 /// Shared by all functions in a discovery run. Charge failed decodes too,
@@ -90,6 +109,17 @@ pub(super) fn analyze_in_context(
     context: LiftContext,
     state: &mut AnalysisState,
 ) -> Result<Function, Box<dyn Error>> {
+    let abi = Abi::for_program(context.architecture(), &program.format);
+    analyze_with_abi(program, entry, context, state, abi)
+}
+
+fn analyze_with_abi(
+    program: &Program<'_>,
+    entry: u64,
+    context: LiftContext,
+    state: &mut AnalysisState,
+    abi: Option<Abi>,
+) -> Result<Function, Box<dyn Error>> {
     let mut function = Function {
         entry,
         instructions: BTreeMap::new(),
@@ -113,7 +143,7 @@ pub(super) fn analyze_in_context(
         function.partition();
         // Release the previous graph before allocating the next one.
         function.ssa = Ssa::default();
-        let (ssa, frame, signature) = Ssa::build(&function, program);
+        let (ssa, frame, signature) = Ssa::build(&function, program, abi.clone());
         function.ssa = ssa;
         function.frame = frame;
         function.signature = signature;

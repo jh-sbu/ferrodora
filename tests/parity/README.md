@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **502 facts across
-40 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **784 facts across
+41 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -47,6 +47,7 @@ cannot pass as a shorter set of facts.
 | `flow.elf` | x86-64 direct jump over unreachable padding, two basic blocks, constant return |
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
 | `diamond.elf` | x86-64 conditional jump, unreachable padding, two paths joining at a shared constant return |
+| `sysv.elf` | System V AMD64 XOR of six register arguments and two stack arguments, all 64 bits wide |
 | `typed.elf` | Six System V x86-64 functions covering sign extension, unsigned and signed predicates, a 64-bit load, a 32-bit store and a returned pointer |
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
@@ -873,7 +874,7 @@ The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
 
 The runner enables Ghidra automatic analysis at the known entry `0x401000`
 for `arithmetic.elf`, `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf`,
-`calls.elf`, `switch.elf`, `relative.elf` and `typed.elf`.
+`calls.elf`, `switch.elf`, `relative.elf`, `typed.elf` and `sysv.elf`.
 It requires byte-identical output from repeated Ferrodora runs and compares
 facts by key, ignoring line order and rejecting duplicate keys. Function
 body ranges and basic block endpoints are inclusive. Jump and call references,
@@ -890,28 +891,57 @@ default RAM.
 
 ### Decompiled C
 
-The runner compares complete normalized C signatures and bodies for 15
-functions in the nine analysis cases. These include the helper in `calls.elf`
-and all six functions in `typed.elf`. The runner invokes
-`ferrodora decompile FILE ADDRESS` twice per function and requires identical
-output. The independent `analyze` constant-return checks still run for the
-six programs with a single constant result.
+The runner compares complete normalized C signatures and bodies for 16
+functions in ten analysis cases. These include the helper in `calls.elf`, all
+six functions in `typed.elf` and the eight-argument function in `sysv.elf`.
+For each function the runner invokes `decompile` and `analyze --storage` twice
+with explicit `--abi sysv-amd64` and once with automatic selection. All three
+outputs for each command must agree byte for byte. The independent `analyze`
+constant-return checks still run for the six programs with a single constant
+result.
 
-`FlowFacts.java` decompiles functions from Ghidra's function table. The test
-programs use ordinary System V AMD64 arguments. In the temporary Ghidra
-project, the exporter changes the root's `processEntry` convention to the
-language's default function convention before decompilation. Otherwise
-Ghidra treats register arguments as implicit process inputs. The exporter
-does not provide parameter or return types. Comparisons cover the resulting
-C types and argument order. They exclude calling convention names.
+#### System V AMD64 storage
+
+The runner pins `x86:LE:64:default` and the `gcc` compiler specification.
+`FlowFacts.java` explicitly selects its System V model, `__stdcall`, for every
+function before decompilation. These ELF roots are ordinary functions.
+Leaving them as `processEntry` would treat arguments as implicit process
+inputs. The script supplies no parameter or return types.
+
+The 197 ABI facts cover the following checks.
+
+- Match the actual Ghidra language, compiler and high-function prototype name
+  together against Ferrodora's recovered convention. The name `__stdcall`
+  alone does not identify this ABI.
+- Compare each parameter in order and each return value using address space,
+  hexadecimal byte offset and decimal byte width. Ghidra exports these from
+  the decompiled prototype. The fixtures include 32-bit register views,
+  pointers, one-byte Boolean results in AL, full RAX results and void.
+- Compare RSP, the return-address slot, the stack adjustment on return and the
+  six preserved general-purpose registers. Ghidra supplies the model's
+  preservation requirements. Ferrodora checks preservation across returns.
+- In `sysv.elf`, check RDI, RSI, RDX, RCX, R8, R9 and the slots at entry RSP
+  plus 8 and 16 bytes. The C emitter represents exact incoming stack reads
+  through the corresponding arguments. The p-code comparison retains both
+  loads.
+
+Floating-point, variadic and aggregate arguments and returns remain outside
+this initial integer and pointer suite.
+
+#### C normalization
 
 `decompiler.py` compares tokens after normalizing whitespace, decimal and
 hexadecimal integers, type spellings, function names by address and argument
 names by position. Ghidra's `undefined4` and `undefined8` match raw unsigned
 storage of the same width. The remaining tolerances are fixture-specific.
 
+- In `sysv`, Ghidra's `ulong` is an unsigned 64-bit integer. Accept the exact
+  nested unsigned 64-bit casts around the eight-operand XOR. Check all
+  operands, their order and the operator at each step.
 - In `diamond`, the single unused 32-bit argument can disappear with the
-  redundant branch.
+  redundant branch. When Ghidra drops it, the exporter queries the compiler
+  model separately for its storage. The `unused_param:0` fact checks the
+  retained Ferrodora input against that location.
 - In `loop`, the counter can be signed or unsigned. The check equates a
   decrement followed by a zero test with a test of the old counter against
   one and a decrement on the back edge. The latter must save and reuse the
@@ -932,7 +962,7 @@ normalization. To run only the C comparisons and their associated analysis
 checks with the headless setup above, use
 
 ```sh
-python3 tests/parity/run.py --case arithmetic --case flow --case width \
+python3 tests/parity/run.py --case sysv --case arithmetic --case flow --case width \
     --case diamond --case loop --case calls --case switch --case relative --case typed
 ```
 
@@ -965,6 +995,8 @@ To rebuild the fixtures with GNU binutils, run these commands in `fixtures/`
 and review hashes before changing the pins.
 
 ```sh
+as --64 -o /tmp/ferrosysv.o sysv.s
+ld --build-id=none -e mix_eight -o sysv.elf /tmp/ferrosysv.o
 as --64 -o /tmp/ferrotyped.o typed.s
 ld --build-id=none -e extend_signed -o typed.elf /tmp/ferrotyped.o
 as --64 -o /tmp/ferroflow.o flow.s

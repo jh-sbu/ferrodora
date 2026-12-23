@@ -106,10 +106,14 @@ fn decompile_selects_one_function_by_entry_or_address() {
 fn decompile_reports_invalid_inputs_without_writing_c() {
     let fixture = Fixture::new(include_bytes!("parity/fixtures/calls.elf"));
     for (args, expected) in [
-        (&["decompile"][..], "decompile FILE [ADDRESS]"),
+        (&["decompile"][..], "decompile [--abi NAME] FILE [ADDRESS]"),
         (
             &["decompile", "{file}", "0", "1"],
-            "decompile FILE [ADDRESS]",
+            "decompile [--abi NAME] FILE [ADDRESS]",
+        ),
+        (
+            &["decompile", "--abi", "unknown", "{file}"],
+            "expected --abi sysv-amd64 or --abi win64",
         ),
         (&["decompile", "{file}", "0xZZ"], "invalid number"),
         (

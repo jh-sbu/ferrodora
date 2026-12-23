@@ -309,7 +309,7 @@ operation and function analysis stops.
 
 ## Decompile a function
 
-`decompile FILE [ADDRESS]` writes one C function to standard output.
+`decompile [--abi NAME] FILE [ADDRESS]` writes one C function to standard output.
 Omit the address to use the nonzero entry point of an ELF executable,
 ELF shared object or PE image. Supply a physical instruction address in
 decimal or hexadecimal to select another function or to decompile a
@@ -324,6 +324,16 @@ The first command decompiles the caller. The second selects its helper,
 which returns `0x7`. For the same entry, `analyze --c FILE ADDRESS` produces
 identical output. In Rust, call `Function::decompile()` to get a `String`
 or `Function::write_c(&mut writer)` to stream the C directly.
+
+On x86-64, `decompile` and `analyze` accept `--abi sysv-amd64` or `--abi win64`
+before any output option. The default is Win64 for PE and System V otherwise.
+The override applies during analysis, including register preservation across
+calls. Rust callers can use `analysis::analyze_with_convention`.
+
+```sh
+cargo run -- decompile --abi sysv-amd64 tests/parity/fixtures/sysv.elf
+cargo run -- analyze --abi sysv-amd64 --storage tests/parity/fixtures/sysv.elf 0x401000
+```
 
 ## Analyze and navigate a function
 
@@ -514,7 +524,10 @@ escape status and classified stack slots (`local`, `param`, `return-address`,
 `saved-register`). Use `analyze --signature` (`Function::signature`) to
 inspect the selected calling convention, recovered register and stack
 parameters, return presence, preserved callee-saved registers and stack-saved
-register slots.
+register slots. Use `analyze --storage` (`Function::write_storage`) for physical
+locations in the form `space:hex-offset:byte-width`. Stack offsets are relative
+to the entry stack pointer. A System V AMD64 predicate occupies AL
+(`register:0:1`) even when the full RAX register appears in `--signature`.
 
 `Function::indirect` records computed transfers separately from the raw lift.
 SSA constants can resolve register and read-only memory targets, including
@@ -638,14 +651,15 @@ rebasing and x86-64 ELF object fixups. Six x86-64 programs compare lifting,
 control flow and constant returns, including a branch with a shared return,
 a countdown loop, integer arithmetic and two direct calls to one helper.
 Two more programs compare absolute and relative jump tables, including
-duplicate destinations. The runner compares the [normalized C signatures
-and bodies](tests/parity/README.md#decompiled-c) of 15 functions, including
-six examples of sign extension, predicates, loads, stores and pointer
-returns. Call graph checks cover that caller and helper,
+duplicate destinations. The runner compares [normalized C signatures,
+bodies and ABI storage](tests/parity/README.md#decompiled-c) for 16 functions.
+These include six examples of sign extension, predicates, loads, stores and
+pointer returns, plus a function using all six integer argument registers
+and two stack arguments. Call graph checks cover that caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 502 facts matched across 40 cases** against the local Ghidra 12.3 DEV
+**All 784 facts matched across 41 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -663,8 +677,10 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 ### Comprehensive decompiler parity
 
 **This milestone remains open.** The [current decompiler checks](tests/parity/README.md#decompiled-c)
-compare normalized C signatures and bodies for 15 System V AMD64 functions
-in nine cases. The 502 facts across 40 cases also include loader, lifting,
+compare normalized C signatures, bodies, calling convention and ABI storage
+for 16 System V AMD64 functions in ten cases. This covers the initial System V
+runner checks for integer, Boolean and pointer values. The compiler matrix
+and broader feature suite remain open. The 784 facts across 41 cases include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
 function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11
