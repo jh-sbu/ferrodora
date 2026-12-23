@@ -2,6 +2,7 @@
 // @category Ferrodora
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
+import ghidra.app.decompiler.DecompileOptions;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.block.BasicBlockModel;
 import ghidra.program.model.data.DataType;
@@ -36,8 +37,9 @@ public class FlowFacts extends GhidraScript {
         out.printf("abi:%x:sp=%s%n", entry, operand(new Varnode(sp.getAddress(), sp.getNumBytes())));
         for (var address : abi.getReturnAddress())
             out.printf("abi:%x:return_address=%s%n", entry, operand(address));
+        // The Win64 unaffected list also includes a RAM range at address zero.
         for (var reg : abi.getUnaffectedList())
-            if (!reg.getAddress().equals(sp.getAddress()))
+            if (reg.isRegister() && !reg.getAddress().equals(sp.getAddress()))
                 out.printf("abi:%x:preserved:%x=%s%n", entry, reg.getOffset(), operand(reg));
         out.printf("abi:%x:return=%s%n", entry, storage(proto.getReturnStorage()));
         for (int i = 0; i < proto.getNumParams(); i++)
@@ -130,13 +132,17 @@ public class FlowFacts extends GhidraScript {
                     out.printf("edge:%x:switch=%s%n", start, list);
                 }
             }
-            // The ELF roots are ordinary functions, not process entry points.
+            // The fixture roots use ordinary function calling conventions.
             // Select the model before any caller or callee is decompiled.
             String convention = getScriptArgs()[1];
             for (var f : currentProgram.getFunctionManager().getFunctions(true))
                 f.setCallingConvention(convention);
             var decompiler = new DecompInterface();
             try {
+                // The PE loader annotates exported entries with their RVAs and ordinals.
+                var options = new DecompileOptions();
+                options.setPRECommentIncluded(false);
+                decompiler.setOptions(options);
                 decompiler.toggleJumpLoads(true);
                 if (!decompiler.openProgram(currentProgram))
                     throw new Exception(decompiler.getLastMessage());

@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **784 facts across
-41 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **1,318 facts across
+43 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -48,6 +48,7 @@ cannot pass as a shorter set of facts.
 | `width.elf` | x86-64 REX.W immediate load, NOP, 32-bit overwrite and constant return |
 | `diamond.elf` | x86-64 conditional jump, unreachable padding, two paths joining at a shared constant return |
 | `sysv.elf` | System V AMD64 XOR of six register arguments and two stack arguments, all 64 bits wide |
+| `win64.pe` | Seven Win64 exports under both Windows compiler IDs, covering four register and two stack arguments, sign extension, predicates, loads, stores and pointer returns |
 | `typed.elf` | Six System V x86-64 functions covering sign extension, unsigned and signed predicates, a 64-bit load, a 32-bit store and a returned pointer |
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
@@ -874,7 +875,7 @@ The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
 
 The runner enables Ghidra automatic analysis at the known entry `0x401000`
 for `arithmetic.elf`, `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf`,
-`calls.elf`, `switch.elf`, `relative.elf`, `typed.elf` and `sysv.elf`.
+`calls.elf`, `switch.elf`, `relative.elf`, `typed.elf`, `sysv.elf` and `win64.pe`.
 It requires byte-identical output from repeated Ferrodora runs and compares
 facts by key, ignoring line order and rejecting duplicate keys. Function
 body ranges and basic block endpoints are inclusive. Jump and call references,
@@ -891,14 +892,16 @@ default RAM.
 
 ### Decompiled C
 
-The runner compares complete normalized C signatures and bodies for 16
-functions in ten analysis cases. These include the helper in `calls.elf`, all
-six functions in `typed.elf` and the eight-argument function in `sysv.elf`.
+The runner compares normalized C signatures and complete bodies in 12 cases.
+The ten System V cases cover 16 functions, including the helper in `calls.elf`
+and all six functions in `typed.elf`. The two Win64 cases each cover the same
+seven exports. This gives 30 comparisons across 23 distinct functions.
+
 For each function the runner invokes `decompile` and `analyze --storage` twice
-with explicit `--abi sysv-amd64` and once with automatic selection. All three
-outputs for each command must agree byte for byte. The independent `analyze`
-constant-return checks still run for the six programs with a single constant
-result.
+with explicit `--abi sysv-amd64` or `--abi win64` and once with automatic
+selection. All three outputs for each command must agree byte for byte.
+The independent `analyze` constant-return checks still run for the six
+programs with a single constant result.
 
 #### System V AMD64 storage
 
@@ -925,8 +928,31 @@ The 197 ABI facts cover the following checks.
   through the corresponding arguments. The p-code comparison retains both
   loads.
 
+#### Win64 storage
+
+Both cases import the same PE32+ image as `x86:LE:64:default`. The `win64`
+case pins `windows` and `win64-clang` pins `clangwindows`. Each selects
+`__fastcall` without supplying parameter or return types. The exporter
+disables pre-instruction comments so the PE loader's export annotations
+stay out of the C bodies.
+
+Each case compares 267 facts, including 190 ABI facts.
+
+- At `0x401000`, the six-argument XOR reads RCX, RDX, R8 and R9, then two
+  eight-byte slots at entry RSP plus 40 and 48 bytes. The return address
+  occupies bytes 0–7 and the four home slots occupy bytes 8–39. Rust tests
+  also check that each home slot is local and that calls invalidate outgoing
+  shadow space.
+- The other six exports repeat the typed ELF operations with Windows argument
+  registers. Check sign extension at `0x401017`, Boolean results in AL at
+  `0x40101b` and `0x401024`, a load at `0x40102d`, a void store at `0x401031`
+  and a store returning its pointer in RAX at `0x401034`.
+- Compare RSP separately and check every other register in the model's
+  unaffected list, including RSI, RDI, DF, GS_OFFSET and XMM6 through XMM15.
+  The list's RAM range at address zero is outside the register comparison.
+
 Floating-point, variadic and aggregate arguments and returns remain outside
-this initial integer and pointer suite.
+this initial suite for both ABIs.
 
 #### C normalization
 
@@ -935,9 +961,10 @@ hexadecimal integers, type spellings, function names by address and argument
 names by position. Ghidra's `undefined4` and `undefined8` match raw unsigned
 storage of the same width. The remaining tolerances are fixture-specific.
 
-- In `sysv`, Ghidra's `ulong` is an unsigned 64-bit integer. Accept the exact
-  nested unsigned 64-bit casts around the eight-operand XOR. Check all
-  operands, their order and the operator at each step.
+- Ghidra's `long` and `ulong` are 64 bits on System V AMD64 and 32 bits on
+  Win64. Its `longlong` and `ulonglong` are 64 bits on both. Accept the exact
+  nested unsigned 64-bit casts around the eight-operand System V XOR or
+  six-operand Win64 XOR. Check each operand, its order and the operator.
 - In `diamond`, the single unused 32-bit argument can disappear with the
   redundant branch. When Ghidra drops it, the exporter queries the compiler
   model separately for its storage. The `unused_param:0` fact checks the
@@ -951,9 +978,9 @@ storage of the same width. The remaining tolerances are fixture-specific.
   call targets, order, conditional execution and return must agree.
 - In both switches, the selector, ordered labels, grouped cases, default
   and all returned values must agree.
-- In `typed`, the normalizer recognizes the explicit casts for a sign
+- In `typed` and the six typed Win64 exports, recognize casts for a sign
   extension or widened predicate and the equivalent direct C expressions.
-  It matches a single `load64` through a temporary and a `store32` to
+  Match a single `load64` through a temporary and a `store32` to
   dereferences of matching pointer widths.
 
 Run `python3 tests/parity/test_decompiler.py` for offline tests that change
@@ -963,7 +990,8 @@ checks with the headless setup above, use
 
 ```sh
 python3 tests/parity/run.py --case sysv --case arithmetic --case flow --case width \
-    --case diamond --case loop --case calls --case switch --case relative --case typed
+    --case diamond --case loop --case calls --case switch --case relative --case typed \
+    --case win64 --case win64-clang
 ```
 
 ### Jump tables and call graphs
@@ -991,10 +1019,14 @@ call, Ghidra ended the caller at the jump. Ferrodora followed the constant
 LEA destination into the final MOV and RET. The `indirect` parity case
 isolates the call and does not claim parity for this jump.
 
-To rebuild the fixtures with GNU binutils, run these commands in `fixtures/`
-and review hashes before changing the pins.
+Run these commands in `fixtures/` and review hashes before changing the pins.
+The PE build used Clang 23.1.4 and GNU ld 2.47 with the `i386pep` emulation.
+The ELF builds use GNU binutils.
 
 ```sh
+clang --target=x86_64-pc-windows-msvc -c win64.s -o /tmp/ferrowin64.obj
+ld -mi386pep --no-insert-timestamp --image-base 0x400000 --subsystem console \
+    --export-all-symbols -s -e mix_six -o win64.pe /tmp/ferrowin64.obj
 as --64 -o /tmp/ferrosysv.o sysv.s
 ld --build-id=none -e mix_eight -o sysv.elf /tmp/ferrosysv.o
 as --64 -o /tmp/ferrotyped.o typed.s

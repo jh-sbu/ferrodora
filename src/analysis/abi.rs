@@ -107,6 +107,20 @@ const WIN64_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0xa8, 8, "R13"),
     reg(0xb0, 8, "R14"),
     reg(0xb8, 8, "R15"),
+    // x86-64-win.cspec also preserves DF, the GS base, and only the low
+    // 128 bits of each of these vector registers across calls.
+    reg(0x20a, 1, "DF"),
+    reg(0x118, 8, "GS_OFFSET"),
+    reg(0x1380, 16, "XMM6"),
+    reg(0x13c0, 16, "XMM7"),
+    reg(0x1400, 16, "XMM8"),
+    reg(0x1440, 16, "XMM9"),
+    reg(0x1480, 16, "XMM10"),
+    reg(0x14c0, 16, "XMM11"),
+    reg(0x1500, 16, "XMM12"),
+    reg(0x1540, 16, "XMM13"),
+    reg(0x1580, 16, "XMM14"),
+    reg(0x15c0, 16, "XMM15"),
 ];
 
 const X86_32_CALLEE_SAVED: &[NamedRegister] = &[
@@ -767,7 +781,7 @@ impl Function {
             let mut v = reg.varnode;
             // A proven C predicate occupies AL even when the machine code
             // zero-extends it through EAX into the full SSA return register.
-            if sig.convention == CallingConvention::SysVAmd64
+            if arch == Architecture::X86_64
                 && self
                     .types()
                     .return_type

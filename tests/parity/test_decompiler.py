@@ -100,37 +100,68 @@ class DecompilerParity(unittest.TestCase):
         ])
         self.assertNotEqual(c_facts('flow', ghidra), c_facts('flow', ferro))
 
-    def test_sysv_xor_requires_all_eight_full_width_arguments_in_order(self):
-        params = ', '.join(f'ulong a{i}' for i in range(8))
-        expr = ' ^ '.join(f'a{i}' for i in range(8))
-        ghidra = {ENTRY: f'ulong mix({params}) {{ return {expr}; }}'}
-        nested = 'a0'
-        for i in range(1, 8):
-            nested = f'((uint64_t)((uint64_t){nested} ^ a{i}))'
-        ferro = {ENTRY: f'uint64_t sub_401000({params}) {{ return {nested}; }}'}
-        self.check_changes('sysv', ghidra, ferro, [
-            ('^ a7', '^ a6'), ('^ a6', '+ a6'), ('(uint64_t)a0', '(uint32_t)a0'),
-            ('ulong a6', 'uint a6'), ('^ a5', ''),
-        ])
+    def test_xor_requires_all_register_and_stack_arguments_in_order(self):
+        for kind, word, count in [('sysv', 'ulong', 8), ('win64', 'ulonglong', 6)]:
+            with self.subTest(kind=kind):
+                params = ', '.join(f'{word} a{i}' for i in range(count))
+                expr = ' ^ '.join(f'a{i}' for i in range(count))
+                ghidra = {ENTRY: f'{word} mix({params}) {{ return {expr}; }}'}
+                nested = 'a0'
+                for i in range(1, count):
+                    nested = f'((uint64_t)((uint64_t){nested} ^ a{i}))'
+                ferro = {ENTRY: f'uint64_t sub_401000({params}) {{ return {nested}; }}'}
+                last = count - 1
+                self.check_changes(kind, ghidra, ferro, [
+                    (f'^ a{last}', f'^ a{last-1}'), (f'^ a{last-1}', f'+ a{last-1}'),
+                    ('(uint64_t)a0', '(uint32_t)a0'), (f'{word} a{last}', f'uint a{last}'),
+                    ('^ a3', ''),
+                ])
+
+    def test_windows_long_is_32_bits_in_declarations_and_casts(self):
+        source = {ENTRY: 'ulong f(long a) { return (ulong)a; }'}
+        self.check_changes('win64', source,
+            {ENTRY: 'uint32_t f(int32_t a) { return (uint32_t)a; }'},
+            [('uint32_t f', 'uint64_t f'), ('int32_t a', 'int64_t a'), ('(uint32_t)', '(uint64_t)')])
+        self.assertNotEqual(c_facts('win64', source), c_facts('sysv', source))
+        entry = 0x401017
+        emitted = {entry: 'int64_t f(int32_t n) { return ((uint64_t)(int32_t)n); }'}
+        for word in ('longlong', 'long'):
+            reference = {entry: f'{word} f(int n) {{ return ({word})n; }}'}
+            self.assertEqual(c_facts('win64', reference) == c_facts('win64', emitted), word == 'longlong')
+
+    def test_win64_checks_compiler_id_and_stack_offset(self):
+        code = 'uint64_t mix(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e) { return e; }'
+        storage = ('convention=win64\nextrapop=8\nsp=register:20:8\nreturn_address=stack:0:8\n'
+                   'param:0=register:8:8\nparam:1=register:10:8\nparam:2=register:80:8\n'
+                   'param:3=register:88:8\nparam:4=stack:28:8\nreturn=register:0:8\n')
+        for kind, compiler in [('win64', 'windows'), ('win64-clang', 'clangwindows')]:
+            target = run.ANALYSIS[kind]
+            self.assertEqual(run.fixture_for(kind), 'win64.pe')
+            facts = run.storage_facts(target, ENTRY, storage, code)
+            self.assertEqual(facts['abi:401000:convention'], f'x86:LE:64:default/{compiler}/__fastcall')
+            bad = storage.replace('stack:28:8', 'stack:20:8')
+            self.assertNotEqual(facts, run.storage_facts(target, ENTRY, bad, code))
+            with self.assertRaises(ValueError):
+                run.storage_facts(target, ENTRY, storage.replace('win64', 'sysv-amd64'), code)
 
     def test_sysv_storage_checks_offsets_widths_and_convention(self):
         code = 'uint64_t sub_401000(uint64_t a, uint32_t b) { return a; }'
         storage = ('convention=sysv-amd64\nextrapop=8\nsp=register:20:8\n'
                    'return_address=stack:0:8\npreserved:18=register:18:8\n'
                    'param:0=register:38:8\nparam:1=register:30:4\nreturn=register:0:8\n')
-        expected = run.storage_facts(ENTRY, storage, code)
+        expected = run.storage_facts(run.SYSV, ENTRY, storage, code)
         self.assertEqual(expected['abi:401000:convention'], 'x86:LE:64:default/gcc/__stdcall')
         for old, new in [('register:38:8', 'register:30:8'), ('register:30:4', 'register:30:8'),
                          ('register:0:8', 'register:8:8'), ('return=register:0:8', 'return=void'),
                          ('stack:0:8', 'stack:8:8'), ('extrapop=8', 'extrapop=0'),
                          ('preserved:18=register:18:8\n', '')]:
             with self.subTest(old=old, new=new):
-                self.assertNotEqual(expected, run.storage_facts(ENTRY, storage.replace(old, new), code))
+                self.assertNotEqual(expected, run.storage_facts(run.SYSV, ENTRY, storage.replace(old, new), code))
         for bad in [storage.replace('sysv-amd64', 'win64'), storage + 'param:2=stack:8:8',
                     storage.replace('param:1=register:30:4\n', ''), storage + 'return=void',
                     storage.replace('return=register:0:8\n', '')]:
             with self.assertRaises(ValueError):
-                run.storage_facts(ENTRY, bad, code)
+                run.storage_facts(run.SYSV, ENTRY, bad, code)
 
     def test_diamond_unused_input_still_checks_register_and_width(self):
         code = 'uint64_t sub_401000(uint32_t arg0) { return 0x2a; }'
@@ -140,15 +171,18 @@ class DecompilerParity(unittest.TestCase):
             ferro = {}
             storage = ('convention=sysv-amd64\nreturn=register:0:8\nsp=register:20:8\n'
                        f'extrapop=8\nreturn_address=stack:0:8\nparam:0={location}\n')
-            with patch.object(run, 'sysv_output', side_effect=[code, storage]):
+            with patch.object(run, 'abi_output', side_effect=[code, storage]):
                 run.compare_decompilation('diamond', 'ferrodora', 'diamond.elf', ghidra, ferro)
             self.assertEqual(ferro[key], location)
             self.assertEqual(ghidra[key] == ferro[key], location == 'register:38:4')
 
-    def test_sysv_automatic_selection_must_match_explicit(self):
-        with patch.object(run, 'run', side_effect=[Mock(stdout=s) for s in ('one', 'one', 'two')]):
-            with self.assertRaisesRegex(ValueError, 'automatic and explicit'):
-                run.sysv_output('ferrodora', 'decompile', 'typed.elf', ENTRY)
+    def test_automatic_selection_must_match_explicit(self):
+        for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe')]:
+            with patch.object(run, 'run', side_effect=[Mock(stdout=s) for s in ('one', 'one', 'two')]) as cmd:
+                with self.assertRaisesRegex(ValueError, 'automatic and explicit'):
+                    run.abi_output(abi, 'ferrodora', 'decompile', fixture, ENTRY)
+                self.assertEqual(cmd.call_args_list[0].args[0][2:4], ['--abi', abi])
+                self.assertNotIn('--abi', cmd.call_args_list[2].args[0])
 
     def test_runner_checks_more_than_the_analysis_return(self):
         ghidra = {'c:401000': 'undefined8 answer(void) { return 0x2a; }'}

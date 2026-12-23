@@ -8,12 +8,14 @@ import re
 import subprocess
 import struct
 import tempfile
+from typing import NamedTuple
 
 from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'win64.pe': '0a292af77f0a60df4ddac4c0ad3c689920ceaa5ea59721429b6ccaef405c8954',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
@@ -52,9 +54,24 @@ HASHES = {
     'sample.raw': '55a3c5c1b20505bc6271891303b3fefb62935791338693c7d9a5ffc626101d5f',
     'sample.elf': '9509f8daebc86c4cc29af7d98f4c8d4369bc2a61b8e2811607b42d5ceafa1af5',
 }
+
+
+class Target(NamedTuple):
+    abi: str
+    language: str
+    compiler: str
+    prototype: str
+
+
 # Ghidra's gcc __stdcall model is System V only in this language/compiler pair.
-SYSV = ('x86:LE:64:default', 'gcc', '__stdcall')
-ANALYSIS = ('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls')
+SYSV = Target('sysv-amd64', 'x86:LE:64:default', 'gcc', '__stdcall')
+WIN64 = Target('win64', 'x86:LE:64:default', 'windows', '__fastcall')
+ANALYSIS = {
+    **dict.fromkeys(('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width',
+                     'diamond', 'loop', 'calls'), SYSV),
+    'win64': WIN64,
+    'win64-clang': WIN64._replace(compiler='clangwindows'),
+}
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),
@@ -96,7 +113,7 @@ def fixture_for(kind):
     if kind in PE_CASES:
         return kind + '.pe'
     if kind in ANALYSIS:
-        return kind + '.elf'
+        return 'win64.pe' if ANALYSIS[kind].abi == 'win64' else kind + '.elf'
     if kind in CALL_GRAPHS:
         return CALL_GRAPHS[kind]
     if kind.startswith('fat'):
@@ -127,41 +144,44 @@ def repeat(command):
     return output
 
 
-def sysv_output(binary, command, fixture, addr, *options):
+def abi_output(abi, binary, command, fixture, addr, *options):
     tail = [*options, fixture, hex(addr)]
-    output = repeat([binary, command, '--abi', 'sysv-amd64', *tail])
+    output = repeat([binary, command, '--abi', abi, *tail])
     if output != run([binary, command, *tail], stdout=subprocess.PIPE).stdout:
-        raise ValueError(f'automatic and explicit System V {command} differ at {addr:#x}')
+        raise ValueError(f'automatic and explicit {abi} {command} differ at {addr:#x}')
     return output
 
 
-def storage_facts(addr, output, code):
+def storage_facts(target, addr, output, code):
     fields = parse_facts(output.splitlines())
-    if fields.get('convention') != 'sysv-amd64':
+    if fields.get('convention') != target.abi:
         raise ValueError('unexpected calling convention: ' + fields.get('convention', '<missing>'))
-    fields['convention'] = '/'.join(SYSV)
+    fields['convention'] = '/'.join((target.language, target.compiler, target.prototype))
     params = split_function(code)[2]
     expected = {f'param:{i}' for i in range(len(params))}
     if {k for k in fields if k.startswith('param:')} != expected:
         raise ValueError(f'storage and C parameters disagree at {addr:#x}')
     if not {'return', 'return_address', 'sp', 'extrapop'} <= fields.keys():
-        raise ValueError(f'incomplete System V storage at {addr:#x}')
+        raise ValueError(f'incomplete {target.abi} storage at {addr:#x}')
     return {f'abi:{addr:x}:{key}': value for key, value in fields.items()}
 
 
 def compare_decompilation(kind, binary, fixture, ghidra, ferro):
-    entries = (ENTRY, *EXTRA_ENTRIES.get(kind, ()))
+    target = ANALYSIS[kind]
+    # Both Win64 targets decompile the same PE and have the same pinned entries.
+    sample = Path(fixture).stem
+    entries = (ENTRY, *EXTRA_ENTRIES.get(sample, ()))
     exported = {addr: ghidra.pop(f'c:{addr:x}') for addr in entries}
     emitted = {}
     for addr in entries:
-        code = sysv_output(binary, 'decompile', fixture, addr)
-        storage = sysv_output(binary, 'analyze', fixture, addr, '--storage')
-        ferro.update(storage_facts(addr, storage, code))
+        code = abi_output(target.abi, binary, 'decompile', fixture, addr)
+        storage = abi_output(target.abi, binary, 'analyze', fixture, addr, '--storage')
+        ferro.update(storage_facts(target, addr, storage, code))
         if split_function(code)[1] != f'sub_{addr:x}':
             raise ValueError(f'wrong decompiled entry at {addr:#x}')
         emitted[addr] = code
-    ghidra.update(c_facts(kind, exported))
-    ferro.update(c_facts(kind, emitted))
+    ghidra.update(c_facts(sample, exported))
+    ferro.update(c_facts(sample, emitted))
 
     # If Ghidra eliminated the diamond input, check its physical location
     # against the compiler model only when the C tolerance applies.
@@ -226,10 +246,10 @@ def main():
                 command = [headless, tmp, 'project-' + kind, '-import', imported, '-scriptPath', HERE,
                            '-postScript', 'CallGraphFacts.java', output, '-deleteProject']
             if kind in ANALYSIS:
-                language, compiler, convention = SYSV
+                target = ANALYSIS[kind]
                 command = [headless, tmp, 'project-' + kind, '-import', imported,
-                           '-processor', language, '-cspec', compiler, '-scriptPath', HERE,
-                           '-postScript', 'FlowFacts.java', output, convention, kind, '-deleteProject']
+                           '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
+                           '-postScript', 'FlowFacts.java', output, target.prototype, kind, '-deleteProject']
             if kind == 'raw':
                 command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
             if kind == 'fixups':

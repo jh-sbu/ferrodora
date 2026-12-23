@@ -7,46 +7,49 @@ import re
 
 ENTRY = 0x401000
 EXTRA_ENTRIES = {
+    'win64': (0x401017, 0x40101b, 0x401024, 0x40102d, 0x401031, 0x401034),
     'calls': (0x401014,),
     'typed': (0x401004, 0x40100d, 0x401016, 0x40101a, 0x40101d),
 }
 
-# The gcc x86-64 language uses 64-bit long. Ghidra's undefinedN is raw
-# storage, which Ferrodora prints as a fixed-width unsigned integer.
+# System V uses LP64. Both Windows compiler specifications use LLP64.
+# Ghidra's undefinedN denotes raw storage of the given width.
 TYPES = {
     'undefined8': 'u64', 'ulong': 'u64', 'uint64_t': 'u64', 'long': 'i64', 'int64_t': 'i64',
+    'ulonglong': 'u64', 'longlong': 'i64',
     'undefined4': 'u32', 'uint': 'u32', 'uint32_t': 'u32', 'int': 'i32', 'int32_t': 'i32',
     'bool': 'bool', '_Bool': 'bool', 'void': 'void',
 }
+WIN64_TYPES = {**TYPES, 'long': 'i32', 'ulong': 'u32'}
 TOKEN = re.compile(r'0x[0-9a-fA-F]+|[0-9]+|[A-Za-z_]\w*|==|!=|<=|>=|\S')
 IDENT = re.compile(r'[A-Za-z_]\w*')
 
 
-def declaration(text):
+def declaration(text, types):
     tokens = TOKEN.findall(text)
-    if (len(tokens) not in (2, 3) or tokens[0] not in TYPES or
+    if (len(tokens) not in (2, 3) or tokens[0] not in types or
             tokens[1:-1] not in ([], ['*']) or not IDENT.fullmatch(tokens[-1])):
         raise ValueError('unsupported C declaration: ' + text)
-    return TYPES[tokens[0]] + ''.join(tokens[1:-1]), tokens[-1]
+    return types[tokens[0]] + ''.join(tokens[1:-1]), tokens[-1]
 
 
-def split_function(code):
+def split_function(code, types=TYPES):
     header, brace, rest = code.strip().partition('{')
     match = re.fullmatch(r'([^()]+)\(([^()]*)\)\s*', header)
     if not match or not brace or not rest.endswith('}'):
         raise ValueError('expected a complete C function: ' + code)
-    result, name = declaration(match[1])
-    params = [] if match[2].strip() == 'void' else [declaration(p) for p in match[2].split(',')]
+    result, name = declaration(match[1], types)
+    params = [] if match[2].strip() == 'void' else [declaration(p, types) for p in match[2].split(',')]
     if len({n for _, n in params}) != len(params):
         raise ValueError('duplicate parameter in ' + header)
     return result, name, params, rest[:-1].strip()
 
 
-def tokens(body, names):
+def tokens(body, names, types):
     def normalize(word):
         if word[0].isdigit():
             return str(int(word, 0))
-        return names.get(word, TYPES.get(word, word))
+        return names.get(word, types.get(word, word))
     return ' '.join(map(normalize, TOKEN.findall(body)))
 
 
@@ -99,7 +102,8 @@ def typed_body(result, args, body):
 
 def c_facts(kind, functions):
     """Normalize one export independently. Function names map to entry addresses."""
-    parsed = {addr: split_function(code) for addr, code in functions.items()}
+    types = WIN64_TYPES if kind == 'win64' else TYPES
+    parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
     if len(symbols) != len(parsed):
         raise ValueError('duplicate decompiled function name')
@@ -107,7 +111,7 @@ def c_facts(kind, functions):
     for addr, (result, _, params, source) in parsed.items():
         names = {name: f'arg{i}' for i, (_, name) in enumerate(params)}
         args = [t for t, _ in params]
-        body = tokens(source, {**symbols, **names})
+        body = tokens(source, {**symbols, **names}, types)
         if kind == 'diamond' and args == ['u32'] and 'arg0' not in body.split():
             # Ghidra eliminates the unused argument along with the two identical arms.
             args = []
@@ -116,15 +120,16 @@ def c_facts(kind, functions):
             body = countdown(body)
         if kind == 'calls' and addr == ENTRY:
             body = calls(body)
-        if kind == 'sysv' and result == 'u64' and args == ['u64'] * 8:
+        arity = {'sysv': 8, 'win64': 6}.get(kind)
+        if arity and addr == ENTRY and result == 'u64' and args == ['u64'] * arity:
             # Every XOR operand and intermediate already has unsigned 64-bit
             # type. Accept only the exact cast chain in the original order.
             expr = 'arg0'
-            for i in range(1, 8):
+            for i in range(1, arity):
                 expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
-                body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(8)) + ' ;'
-        if kind == 'typed':
+                body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
+        if kind == 'typed' or (kind == 'win64' and addr != ENTRY):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

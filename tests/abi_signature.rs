@@ -358,3 +358,110 @@ fn sysv_storage_matches_c_arguments_and_predicate_widths() {
         assert!(facts.ends_with(&format!("return={expected}\n")), "{facts}");
     }
 }
+
+#[test]
+fn win64_storage_covers_registers_stack_and_typed_returns() {
+    let program = Program::from_bytes(include_bytes!("parity/fixtures/win64.pe")).unwrap();
+    let storage = |entry| {
+        let f = analyze(&program, entry).unwrap();
+        let mut bytes = Vec::new();
+        f.write_storage(&mut bytes).unwrap();
+        String::from_utf8(bytes).unwrap()
+    };
+    let facts = storage(0x401000);
+    assert!(
+        facts.starts_with(
+            "convention=win64\nextrapop=8\nsp=register:20:8\nreturn_address=stack:0:8\n"
+        )
+    );
+    assert!(
+        facts.ends_with(concat!(
+            "param:0=register:8:8\nparam:1=register:10:8\n",
+            "param:2=register:80:8\nparam:3=register:88:8\n",
+            "param:4=stack:28:8\nparam:5=stack:30:8\nreturn=register:0:8\n",
+        )),
+        "{facts}"
+    );
+    for (entry, expected) in [
+        (0x401017, "register:0:8"),
+        (0x40101b, "register:0:1"),
+        (0x401024, "register:0:1"),
+        (0x40102d, "register:0:8"),
+        (0x401031, "void"),
+        (0x401034, "register:0:8"),
+    ] {
+        let facts = storage(entry);
+        assert!(
+            facts.ends_with(&format!("return={expected}\n")),
+            "{entry:#x}: {facts}"
+        );
+    }
+}
+
+#[test]
+fn explicit_win64_keeps_home_slots_out_of_parameters() {
+    use ferrodora::analysis::analyze_with_convention;
+    for offset in [8, 16, 24, 32, 40] {
+        // mov rax, [rsp + offset] then ret. Raw x86-64 defaults to System V.
+        let code = [0x48, 0x8b, 0x44, 0x24, offset, 0xc3];
+        let program = Program::from_raw(&code, 0).unwrap();
+        let f = analyze_with_convention(&program, 0, CallingConvention::Win64).unwrap();
+        let sig = f.signature.unwrap();
+        assert_eq!(sig.convention, CallingConvention::Win64);
+        let slot = f
+            .frame
+            .slots
+            .iter()
+            .find(|s| s.offset == i64::from(offset))
+            .unwrap();
+        if offset < 40 {
+            assert_eq!(slot.kind, StackSlotKind::Local);
+            assert!(sig.parameters.is_empty());
+        } else {
+            assert_eq!(slot.kind, StackSlotKind::Parameter);
+            assert_eq!(sig.parameters.len(), 5);
+            assert_eq!(
+                sig.parameters[4].location,
+                ParameterLocation::Stack {
+                    offset: 40,
+                    size: 8
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn win64_preservation_checks_register_writes_and_vector_widths() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention};
+    use ferrodora::pcode::Varnode;
+    let abi = Abi::for_convention(Architecture::X86_64, CallingConvention::Win64).unwrap();
+    let xmm6 = abi
+        .callee_saved
+        .iter()
+        .find(|reg| reg.name == "XMM6")
+        .unwrap()
+        .varnode;
+    assert_eq!(xmm6.size, 16);
+    assert!(abi.is_callee_saved(xmm6));
+    assert!(!abi.is_callee_saved(Varnode { size: 32, ..xmm6 }));
+    assert!(!abi.is_callee_saved(Varnode {
+        offset: xmm6.offset - 64,
+        ..xmm6
+    })); // XMM5
+
+    let code = [
+        0x66, 0x0f, 0xef, 0xf6, // pxor xmm6, xmm6
+        0xfd, // std
+        0xc3, // ret
+    ];
+    let program = Program::from_raw(&code, 0).unwrap();
+    let f = analyze_with_convention(&program, 0, CallingConvention::Win64).unwrap();
+    let sig = f.signature.unwrap();
+    let preserved = |name| sig.preserved.iter().any(|reg| reg.name == name);
+    assert!(!preserved("XMM6"));
+    assert!(!preserved("DF"));
+    assert!(preserved("XMM7"));
+    assert!(preserved("XMM15"));
+    assert!(preserved("GS_OFFSET"));
+}
