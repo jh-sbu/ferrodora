@@ -15,6 +15,7 @@ from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'cdecl.elf': 'cc03b4d5bc6c179f984150e6453aa9280bcf07c92b57cb095b417af6a22a914e',
     'win64.pe': '0a292af77f0a60df4ddac4c0ad3c689920ceaa5ea59721429b6ccaef405c8954',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
@@ -66,11 +67,13 @@ class Target(NamedTuple):
 # Ghidra's gcc __stdcall model is System V only in this language/compiler pair.
 SYSV = Target('sysv-amd64', 'x86:LE:64:default', 'gcc', '__stdcall')
 WIN64 = Target('win64', 'x86:LE:64:default', 'windows', '__fastcall')
+CDECL = Target('x86-cdecl', 'x86:LE:32:default', 'gcc', '__cdecl')
 ANALYSIS = {
     **dict.fromkeys(('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width',
                      'diamond', 'loop', 'calls'), SYSV),
     'win64': WIN64,
     'win64-clang': WIN64._replace(compiler='clangwindows'),
+    'cdecl': CDECL,
 }
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {

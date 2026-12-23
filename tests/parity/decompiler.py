@@ -7,20 +7,22 @@ import re
 
 ENTRY = 0x401000
 EXTRA_ENTRIES = {
+    'cdecl': (0x401011, 0x401017, 0x401026, 0x401033, 0x40103a, 0x401045),
     'win64': (0x401017, 0x40101b, 0x401024, 0x40102d, 0x401031, 0x401034),
     'calls': (0x401014,),
     'typed': (0x401004, 0x40100d, 0x401016, 0x40101a, 0x40101d),
 }
 
-# System V uses LP64. Both Windows compiler specifications use LLP64.
+# System V AMD64 uses LP64. Win64 uses LLP64 and x86-32 uses ILP32.
 # Ghidra's undefinedN denotes raw storage of the given width.
 TYPES = {
     'undefined8': 'u64', 'ulong': 'u64', 'uint64_t': 'u64', 'long': 'i64', 'int64_t': 'i64',
     'ulonglong': 'u64', 'longlong': 'i64',
     'undefined4': 'u32', 'uint': 'u32', 'uint32_t': 'u32', 'int': 'i32', 'int32_t': 'i32',
+    'undefined2': 'u16', 'ushort': 'u16', 'uint16_t': 'u16', 'short': 'i16', 'int16_t': 'i16',
     'bool': 'bool', '_Bool': 'bool', 'void': 'void',
 }
-WIN64_TYPES = {**TYPES, 'long': 'i32', 'ulong': 'u32'}
+LONG32_TYPES = {**TYPES, 'long': 'i32', 'ulong': 'u32'}
 TOKEN = re.compile(r'0x[0-9a-fA-F]+|[0-9]+|[A-Za-z_]\w*|==|!=|<=|>=|\S')
 IDENT = re.compile(r'[A-Za-z_]\w*')
 
@@ -86,14 +88,27 @@ def typed_body(result, args, body):
         # Sign extend to 64 bits, then interpret those bits as the signed result.
         if body == 'return ( ( u64 ) ( i32 ) arg0 ) ;':
             return 'return ( i64 ) arg0 ;'
+    if result == 'i32' and args == ['i16']:
+        # Sign extend to 32 bits, then interpret those bits as the signed result.
+        if body == 'return ( ( u32 ) ( i16 ) arg0 ) ;':
+            return 'return ( i32 ) arg0 ;'
     if result == 'bool':
         # Widening a comparison preserves its zero-or-one range.
-        if args == ['u32', 'u32'] and body == 'return ( ( u64 ) ( ( u32 ) ( arg0 < arg1 ) ) ) ;':
+        if args == ['u32', 'u32'] and body in (
+            'return ( ( u64 ) ( ( u32 ) ( arg0 < arg1 ) ) ) ;',
+            'return ( ( u32 ) ( arg0 < arg1 ) ) ;',
+        ):
             return 'return arg0 < arg1 ;'
-        if args == ['i32'] and body == 'return ( ( u64 ) ( ( u32 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ) ;':
+        if args == ['i32'] and body in (
+            'return ( ( u64 ) ( ( u32 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ) ;',
+            'return ( ( u32 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ;',
+        ):
             return 'return arg0 < 0 ;'
     if result == 'u64' and args == ['u64*']:
         if re.fullmatch(r'u64 (v\d+) ; \1 = load64 \( arg0 \) ; return \1 ;', body):
+            return 'return * arg0 ;'
+    if result == 'u32' and args == ['u32*']:
+        if re.fullmatch(r'u32 (v\d+) ; \1 = load32 \( arg0 \) ; return \1 ;', body):
             return 'return * arg0 ;'
     if args == ['u32*', 'u32']:
         return body.replace('store32 ( arg0 , arg1 ) ;', '* arg0 = arg1 ;')
@@ -102,7 +117,7 @@ def typed_body(result, args, body):
 
 def c_facts(kind, functions):
     """Normalize one export independently. Function names map to entry addresses."""
-    types = WIN64_TYPES if kind == 'win64' else TYPES
+    types = LONG32_TYPES if kind in ('win64', 'cdecl') else TYPES
     parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
     if len(symbols) != len(parsed):
@@ -120,16 +135,17 @@ def c_facts(kind, functions):
             body = countdown(body)
         if kind == 'calls' and addr == ENTRY:
             body = calls(body)
-        arity = {'sysv': 8, 'win64': 6}.get(kind)
-        if arity and addr == ENTRY and result == 'u64' and args == ['u64'] * arity:
-            # Every XOR operand and intermediate already has unsigned 64-bit
+        xor = {'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32')}.get(kind)
+        if xor and addr == ENTRY and result == xor[1] and args == [xor[1]] * xor[0]:
+            # Every XOR operand and intermediate already has the unsigned word
             # type. Accept only the exact cast chain in the original order.
+            arity, width = xor
             expr = 'arg0'
             for i in range(1, arity):
-                expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
+                expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
-        if kind == 'typed' or (kind == 'win64' and addr != ENTRY):
+        if kind == 'typed' or (kind in ('win64', 'cdecl') and addr != ENTRY):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

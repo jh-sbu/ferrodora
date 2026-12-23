@@ -77,15 +77,28 @@ class DecompilerParity(unittest.TestCase):
             [('int64_t sub', 'uint64_t sub'), ('int32_t arg0', 'uint32_t arg0'),
              ('(int32_t)arg0', '(uint32_t)arg0')])
         self.check_changes('typed',
+            {ENTRY: 'int extend(short n) { return (int)n; }'},
+            {ENTRY: 'int32_t sub_401000(int16_t arg0) { return ((uint32_t)(int16_t)arg0); }'},
+            [('int32_t sub', 'uint32_t sub'), ('int16_t arg0', 'uint16_t arg0'),
+             ('(int16_t)arg0', '(uint16_t)arg0')])
+        self.check_changes('typed',
             {ENTRY: 'bool below(uint a, uint b) { return a < b; }'},
             {ENTRY: '_Bool sub_401000(uint32_t arg0, uint32_t arg1) { return ((uint64_t)((uint32_t)(arg0 < arg1))); }'},
             [('_Bool', 'uint64_t'), ('arg0 < arg1', 'arg1 < arg0'), ('<', '<=')])
+        self.check_changes('typed',
+            {ENTRY: 'bool below(uint a, uint b) { return a < b; }'},
+            {ENTRY: '_Bool sub_401000(uint32_t arg0, uint32_t arg1) { return ((uint32_t)(arg0 < arg1)); }'},
+            [('_Bool', 'uint32_t'), ('arg0 < arg1', 'arg1 < arg0'), ('<', '<=')])
 
     def test_pointer_widths_and_memory_effects(self):
         self.check_changes('typed',
             {ENTRY: 'undefined8 read_quad(undefined8 *p) { return *p; }'},
             {ENTRY: 'uint64_t sub_401000(uint64_t *arg0) { uint64_t v2; v2 = load64(arg0); return v2; }'},
             [('load64', 'load32'), ('*arg0', 'arg0'), ('return v2', 'return 0')])
+        self.check_changes('typed',
+            {ENTRY: 'undefined4 read_word(undefined4 *p) { return *p; }'},
+            {ENTRY: 'uint32_t sub_401000(uint32_t *arg0) { uint32_t v2; v2 = load32(arg0); return v2; }'},
+            [('load32', 'load64'), ('*arg0', 'arg0'), ('return v2', 'return 0')])
         self.check_changes('typed',
             {ENTRY: 'void write_word(undefined4 *p, undefined4 x) { *p = x; return; }'},
             {ENTRY: 'void sub_401000(uint32_t *arg0, uint32_t arg1) { store32(arg0, arg1); return; }'},
@@ -101,19 +114,25 @@ class DecompilerParity(unittest.TestCase):
         self.assertNotEqual(c_facts('flow', ghidra), c_facts('flow', ferro))
 
     def test_xor_requires_all_register_and_stack_arguments_in_order(self):
-        for kind, word, count in [('sysv', 'ulong', 8), ('win64', 'ulonglong', 6)]:
+        for kind, word, ctype, count in [
+            ('sysv', 'ulong', 'uint64_t', 8),
+            ('win64', 'ulonglong', 'uint64_t', 6),
+            ('cdecl', 'uint', 'uint32_t', 4),
+        ]:
             with self.subTest(kind=kind):
                 params = ', '.join(f'{word} a{i}' for i in range(count))
+                fparams = ', '.join(f'{ctype} a{i}' for i in range(count))
                 expr = ' ^ '.join(f'a{i}' for i in range(count))
                 ghidra = {ENTRY: f'{word} mix({params}) {{ return {expr}; }}'}
                 nested = 'a0'
                 for i in range(1, count):
-                    nested = f'((uint64_t)((uint64_t){nested} ^ a{i}))'
-                ferro = {ENTRY: f'uint64_t sub_401000({params}) {{ return {nested}; }}'}
+                    nested = f'(({ctype})((uint64_t){nested} ^ a{i}))'
+                ferro = {ENTRY: f'{ctype} sub_401000({fparams}) {{ return {nested}; }}'}
                 last = count - 1
+                alt = 'uint16_t' if ctype == 'uint32_t' else 'uint32_t'
                 self.check_changes(kind, ghidra, ferro, [
                     (f'^ a{last}', f'^ a{last-1}'), (f'^ a{last-1}', f'+ a{last-1}'),
-                    ('(uint64_t)a0', '(uint32_t)a0'), (f'{word} a{last}', f'uint a{last}'),
+                    ('(uint64_t)a0', '(uint32_t)a0'), (f'{ctype} a{last}', f'{alt} a{last}'),
                     ('^ a3', ''),
                 ])
 
@@ -176,8 +195,25 @@ class DecompilerParity(unittest.TestCase):
             self.assertEqual(ferro[key], location)
             self.assertEqual(ghidra[key] == ferro[key], location == 'register:38:4')
 
+    def test_cdecl_storage_checks_offsets_widths_and_convention(self):
+        code = 'uint32_t sub_401000(uint32_t a, uint32_t b) { return a; }'
+        storage = ('convention=x86-cdecl\nextrapop=4\nsp=register:10:4\n'
+                   'return_address=stack:0:4\npreserved:c=register:c:4\n'
+                   'param:0=stack:4:4\nparam:1=stack:8:4\nreturn=register:0:4\n')
+        target = run.ANALYSIS['cdecl']
+        self.assertEqual(run.fixture_for('cdecl'), 'cdecl.elf')
+        expected = run.storage_facts(target, ENTRY, storage, code)
+        self.assertEqual(expected['abi:401000:convention'], 'x86:LE:32:default/gcc/__cdecl')
+        for old, new in [('stack:4:4', 'stack:8:4'), ('stack:8:4', 'stack:c:4'),
+                         ('register:0:4', 'register:0:1'), ('extrapop=4', 'extrapop=8'),
+                         ('preserved:c=register:c:4\n', '')]:
+            with self.subTest(old=old, new=new):
+                self.assertNotEqual(expected, run.storage_facts(target, ENTRY, storage.replace(old, new, 1), code))
+        with self.assertRaises(ValueError):
+            run.storage_facts(target, ENTRY, storage.replace('x86-cdecl', 'sysv-amd64'), code)
+
     def test_automatic_selection_must_match_explicit(self):
-        for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe')]:
+        for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'), ('x86-cdecl', 'cdecl.elf')]:
             with patch.object(run, 'run', side_effect=[Mock(stdout=s) for s in ('one', 'one', 'two')]) as cmd:
                 with self.assertRaisesRegex(ValueError, 'automatic and explicit'):
                     run.abi_output(abi, 'ferrodora', 'decompile', fixture, ENTRY)

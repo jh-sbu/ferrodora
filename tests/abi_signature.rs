@@ -465,3 +465,75 @@ fn win64_preservation_checks_register_writes_and_vector_widths() {
     assert!(preserved("XMM15"));
     assert!(preserved("GS_OFFSET"));
 }
+
+#[test]
+fn x86_cdecl_storage_covers_stack_parameters_preservation_and_typed_returns() {
+    use ferrodora::analysis::analyze_with_convention;
+    let program = Program::from_bytes(include_bytes!("parity/fixtures/cdecl.elf")).unwrap();
+    let storage = |entry| {
+        let auto = analyze(&program, entry).unwrap();
+        let explicit =
+            analyze_with_convention(&program, entry, CallingConvention::X86Cdecl).unwrap();
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        auto.write_storage(&mut a).unwrap();
+        explicit.write_storage(&mut b).unwrap();
+        assert_eq!(a, b);
+        String::from_utf8(a).unwrap()
+    };
+    let facts = storage(0x401000);
+    assert!(
+        facts.starts_with(
+            "convention=x86-cdecl\nextrapop=4\nsp=register:10:4\nreturn_address=stack:0:4\n"
+        ),
+        "{facts}"
+    );
+    assert!(
+        facts.ends_with(concat!(
+            "preserved:c=register:c:4\npreserved:14=register:14:4\n",
+            "preserved:18=register:18:4\npreserved:1c=register:1c:4\n",
+            "param:0=stack:4:4\nparam:1=stack:8:4\n",
+            "param:2=stack:c:4\nparam:3=stack:10:4\nreturn=register:0:4\n",
+        )),
+        "{facts}"
+    );
+    for (entry, expected) in [
+        (0x401011, "param:0=stack:4:2\nreturn=register:0:4\n"),
+        (
+            0x401017,
+            "param:0=stack:4:4\nparam:1=stack:8:4\nreturn=register:0:1\n",
+        ),
+        (0x401026, "param:0=stack:4:4\nreturn=register:0:1\n"),
+        (0x401033, "param:0=stack:4:4\nreturn=register:0:4\n"),
+        (
+            0x40103a,
+            "param:0=stack:4:4\nparam:1=stack:8:4\nreturn=void\n",
+        ),
+        (
+            0x401045,
+            "param:0=stack:4:4\nparam:1=stack:8:4\nreturn=register:0:4\n",
+        ),
+    ] {
+        let facts = storage(entry);
+        assert!(facts.ends_with(expected), "{entry:#x}: {facts}");
+    }
+
+    // x86-cdecl is rejected on x86-64.
+    let x64 = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
+    let err = analyze_with_convention(&x64, 0x401000, CallingConvention::X86Cdecl).unwrap_err();
+    assert!(err.to_string().contains("incompatible"), "{err}");
+
+    // EBX survives calls under x86-cdecl, while ECX is clobbered; modifying EBX
+    // without restoring drops it from preserved.
+    let mut pe32 = include_bytes!("parity/fixtures/config32.pe").to_vec();
+    // mov ebx, 42; call +0x20; mov eax, ebx; ret
+    let preserve_ebx = [0xbb, 42, 0, 0, 0, 0xe8, 0x20, 0, 0, 0, 0x89, 0xd8, 0xc3];
+    pe32[0x200..0x200 + preserve_ebx.len()].copy_from_slice(&preserve_ebx);
+    let f = analyze(&Program::from_bytes(&pe32).unwrap(), 0x401000).unwrap();
+    assert_eq!(f.return_value, Some(42));
+    let sig = f.signature.unwrap();
+    assert!(!sig.preserved.iter().any(|r| r.name == "EBX"));
+    assert!(sig.preserved.iter().any(|r| r.name == "ESI"));
+    assert!(sig.preserved.iter().any(|r| r.name == "EDI"));
+    assert!(sig.preserved.iter().any(|r| r.name == "EBP"));
+}

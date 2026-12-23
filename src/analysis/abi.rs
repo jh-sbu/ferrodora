@@ -781,11 +781,13 @@ impl Function {
             let mut v = reg.varnode;
             // A proven C predicate occupies AL even when the machine code
             // zero-extends it through EAX into the full SSA return register.
-            if arch == Architecture::X86_64
-                && self
-                    .types()
-                    .return_type
-                    .is_some_and(|ty| ty.kind == TypeKind::Bool)
+            if matches!(
+                arch,
+                Architecture::X86_64 | Architecture::X86_64Compat32 | Architecture::X86_32
+            ) && self
+                .types()
+                .return_type
+                .is_some_and(|ty| ty.kind == TypeKind::Bool)
             {
                 v.size = 1;
             }
