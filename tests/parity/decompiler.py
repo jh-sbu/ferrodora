@@ -7,6 +7,7 @@ import re
 
 ENTRY = 0x401000
 EXTRA_ENTRIES = {
+    'aapcs64': (0x401030, 0x401038, 0x401044, 0x401050, 0x401058, 0x401060),
     'cdecl': (0x401011, 0x401017, 0x401026, 0x401033, 0x40103a, 0x401045),
     'win64': (0x401017, 0x40101b, 0x401024, 0x40102d, 0x401031, 0x401034),
     'calls': (0x401014,),
@@ -96,11 +97,13 @@ def typed_body(result, args, body):
         # Widening a comparison preserves its zero-or-one range.
         if args == ['u32', 'u32'] and body in (
             'return ( ( u64 ) ( ( u32 ) ( arg0 < arg1 ) ) ) ;',
+            'return ( ( u64 ) ( arg0 < arg1 ) ) ;',
             'return ( ( u32 ) ( arg0 < arg1 ) ) ;',
         ):
             return 'return arg0 < arg1 ;'
         if args == ['i32'] and body in (
             'return ( ( u64 ) ( ( u32 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ) ;',
+            'return ( ( u64 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ;',
             'return ( ( u32 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ;',
         ):
             return 'return arg0 < 0 ;'
@@ -112,6 +115,8 @@ def typed_body(result, args, body):
             return 'return * arg0 ;'
     if args == ['u32*', 'u32']:
         return body.replace('store32 ( arg0 , arg1 ) ;', '* arg0 = arg1 ;')
+    if args == ['u32', 'u32*']:
+        return body.replace('store32 ( arg1 , arg0 ) ;', '* arg1 = arg0 ;')
     return body
 
 
@@ -135,7 +140,7 @@ def c_facts(kind, functions):
             body = countdown(body)
         if kind == 'calls' and addr == ENTRY:
             body = calls(body)
-        xor = {'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32')}.get(kind)
+        xor = {'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32'), 'aapcs64': (10, 'u64')}.get(kind)
         if xor and addr == ENTRY and result == xor[1] and args == [xor[1]] * xor[0]:
             # Every XOR operand and intermediate already has the unsigned word
             # type. Accept only the exact cast chain in the original order.
@@ -145,7 +150,7 @@ def c_facts(kind, functions):
                 expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
-        if kind == 'typed' or (kind in ('win64', 'cdecl') and addr != ENTRY):
+        if kind == 'typed' or (kind in ('win64', 'cdecl', 'aapcs64') and addr != ENTRY):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

@@ -113,7 +113,7 @@ fn decompile_reports_invalid_inputs_without_writing_c() {
         ),
         (
             &["decompile", "--abi", "unknown", "{file}"],
-            "expected --abi sysv-amd64, --abi win64 or --abi x86-cdecl",
+            "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl or --abi aapcs64",
         ),
         (&["decompile", "{file}", "0xZZ"], "invalid number"),
         (

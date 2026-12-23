@@ -80,19 +80,23 @@ The five compiler specs capture distinct data models and ABI rules:
 
 ## Ferrodora coverage
 
-[ABI selection](../../../src/analysis/abi.rs) currently maps every AArch64
-architecture variant to one convention regardless of container format or target
-ABI.
+[ABI selection](../../../src/analysis/abi.rs) maps every AArch64 architecture
+variant to `aapcs64`, and `analyze` and `decompile` accept `--abi aapcs64`.
 
 | Ferrodora | Selection | Ghidra target |
 | --- | --- | --- |
-| `aapcs64` | All five `is_aarch64()` variants | 64-bit `default` `__cdecl` (`x0`–`x7` integer arguments, `x0` return, 8-byte stack alignment) |
+| `aapcs64` | All five `is_aarch64()` variants | 64-bit `default` `__cdecl` (`x0`–`x7` integer arguments, `x0` return, 8-byte stack alignment, `x19`–`x30` and `d8`–`d15` preserved) |
 
-No AArch64 decompiled-C parity comparisons exist yet. Windows ARM64 LLP64 and
-variadic rules, Apple Silicon stack variadics, ILP32 32-bit pointers and 4-byte
-stack alignment, Go conventions, floating-point/vector and aggregate storage,
-explicit convention selection, and `x30`/`d8`–`d15` preservation checks remain
-open.
+The [AArch64 AAPCS64 comparisons](../README.md#aarch64-aapcs64-storage) run
+the seven functions in `aapcs64.elf` under `AARCH64:LE:64:v8A` / `default`
+with `__cdecl`. The case checks 187 ABI facts, including eight register and
+two stack arguments, 32-to-64-bit sign extension, Boolean returns in byte 0 of
+`x0`, 64-bit loads, 32-bit stores, pointer returns and all 20 preserved
+registers (`x19`–`x30` and `d8`–`d15`).
+
+Windows ARM64 LLP64 and variadic rules, Apple Silicon stack variadics, ILP32
+32-bit pointers and 4-byte stack alignment, Go conventions, and
+floating-point/vector and aggregate storage remain open.
 
 ## Reproduce the inventory
 

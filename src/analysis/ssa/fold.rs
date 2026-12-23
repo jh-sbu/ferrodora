@@ -140,6 +140,9 @@ fn evaluate(
             _ => {}
         }
     }
+    if opcode == IntSborrow && v.inputs.get(1).is_some_and(|&id| facts[id] == Known(0)) {
+        return Known(0);
+    }
     let bits = src.size * 8;
     let signed = |n: u64| ((n << (64 - bits)) as i64) >> (64 - bits);
     if matches!(facts[first], Stack(_))

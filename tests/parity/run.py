@@ -15,6 +15,7 @@ from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'aapcs64.elf': '1f5fc80493529af3447b7007eaad1948d0864dbc55826e1de104ef5a728617d7',
     'cdecl.elf': 'cc03b4d5bc6c179f984150e6453aa9280bcf07c92b57cb095b417af6a22a914e',
     'win64.pe': '0a292af77f0a60df4ddac4c0ad3c689920ceaa5ea59721429b6ccaef405c8954',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
@@ -68,12 +69,14 @@ class Target(NamedTuple):
 SYSV = Target('sysv-amd64', 'x86:LE:64:default', 'gcc', '__stdcall')
 WIN64 = Target('win64', 'x86:LE:64:default', 'windows', '__fastcall')
 CDECL = Target('x86-cdecl', 'x86:LE:32:default', 'gcc', '__cdecl')
+AAPCS64 = Target('aapcs64', 'AARCH64:LE:64:v8A', 'default', '__cdecl')
 ANALYSIS = {
     **dict.fromkeys(('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width',
                      'diamond', 'loop', 'calls'), SYSV),
     'win64': WIN64,
     'win64-clang': WIN64._replace(compiler='clangwindows'),
     'cdecl': CDECL,
+    'aapcs64': AAPCS64,
 }
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
@@ -164,7 +167,10 @@ def storage_facts(target, addr, output, code):
     expected = {f'param:{i}' for i in range(len(params))}
     if {k for k in fields if k.startswith('param:')} != expected:
         raise ValueError(f'storage and C parameters disagree at {addr:#x}')
-    if not {'return', 'return_address', 'sp', 'extrapop'} <= fields.keys():
+    required = {'return', 'sp', 'extrapop'}
+    if fields.get('extrapop') != '0':
+        required.add('return_address')
+    if not required <= fields.keys():
         raise ValueError(f'incomplete {target.abi} storage at {addr:#x}')
     return {f'abi:{addr:x}:{key}': value for key, value in fields.items()}
 

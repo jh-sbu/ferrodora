@@ -163,6 +163,40 @@ const AARCH64_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x40d8, 8, "x27"),
     reg(0x40e0, 8, "x28"),
     reg(0x40e8, 8, "x29"),
+    reg(0x40f0, 8, "x30"),
+    // AARCH64.cspec preserves the low 64 bits of v8-v15 (d8-d15).
+    reg(0x5100, 8, "d8"),
+    reg(0x5120, 8, "d9"),
+    reg(0x5140, 8, "d10"),
+    reg(0x5160, 8, "d11"),
+    reg(0x5180, 8, "d12"),
+    reg(0x51a0, 8, "d13"),
+    reg(0x51c0, 8, "d14"),
+    reg(0x51e0, 8, "d15"),
+];
+
+const AARCH64_BE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "sp"),
+    reg(0x4098, 8, "x19"),
+    reg(0x40a0, 8, "x20"),
+    reg(0x40a8, 8, "x21"),
+    reg(0x40b0, 8, "x22"),
+    reg(0x40b8, 8, "x23"),
+    reg(0x40c0, 8, "x24"),
+    reg(0x40c8, 8, "x25"),
+    reg(0x40d0, 8, "x26"),
+    reg(0x40d8, 8, "x27"),
+    reg(0x40e0, 8, "x28"),
+    reg(0x40e8, 8, "x29"),
+    reg(0x40f0, 8, "x30"),
+    reg(0x5118, 8, "d8"),
+    reg(0x5138, 8, "d9"),
+    reg(0x5158, 8, "d10"),
+    reg(0x5178, 8, "d11"),
+    reg(0x5198, 8, "d12"),
+    reg(0x51b8, 8, "d13"),
+    reg(0x51d8, 8, "d14"),
+    reg(0x51f8, 8, "d15"),
 ];
 
 const ARM_PARAMS: &[NamedRegister] = &[
@@ -415,7 +449,12 @@ impl Abi {
                 stack_pointer: reg(0x08, 8, "sp"),
                 return_register: reg(0x4000, 8, "x0"),
                 param_registers: AARCH64_PARAMS,
-                callee_saved: AARCH64_CALLEE_SAVED,
+                callee_saved: if matches!(a, Architecture::AArch64Be | Architecture::AArch64BeIlp32)
+                {
+                    AARCH64_BE_CALLEE_SAVED
+                } else {
+                    AARCH64_CALLEE_SAVED
+                },
                 extrapop: 0,
                 stack_param_offset: 0,
                 stack_param_align: 8,
@@ -779,11 +818,16 @@ impl Function {
         }
         if let Some(reg) = sig.return_register {
             let mut v = reg.varnode;
-            // A proven C predicate occupies AL even when the machine code
-            // zero-extends it through EAX into the full SSA return register.
+            // A proven C predicate occupies the low byte of the return register
+            // even when the machine code widens it into the full SSA register.
             if matches!(
                 arch,
-                Architecture::X86_64 | Architecture::X86_64Compat32 | Architecture::X86_32
+                Architecture::X86_64
+                    | Architecture::X86_64Compat32
+                    | Architecture::X86_32
+                    | Architecture::AArch64
+                    | Architecture::AArch64LeIlp32
+                    | Architecture::AArch64Apple
             ) && self
                 .types()
                 .return_type

@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **1,455 facts across
-44 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **1,686 facts across
+45 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -50,6 +50,7 @@ cannot pass as a shorter set of facts.
 | `sysv.elf` | System V AMD64 XOR of six register arguments and two stack arguments, all 64 bits wide |
 | `win64.pe` | Seven Win64 exports under both Windows compiler IDs, covering four register and two stack arguments, sign extension, predicates, loads, stores and pointer returns |
 | `cdecl.elf` | Seven x86-32 `gcc` `__cdecl` functions covering four stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, stores and pointer returns |
+| `aapcs64.elf` | Seven AArch64 `default` `__cdecl` functions covering eight register and two stack arguments, 32-to-64-bit sign extension, predicates, 64-bit loads, 32-bit stores and pointer returns |
 | `typed.elf` | Six System V x86-64 functions covering sign extension, unsigned and signed predicates, a 64-bit load, a 32-bit store and a returned pointer |
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
@@ -899,7 +900,8 @@ and all six functions in `typed.elf`. The two Win64 cases each cover the same
 seven exports. This gives 30 comparisons across 23 distinct functions.
 
 For each function the runner invokes `decompile` and `analyze --storage` twice
-with explicit `--abi sysv-amd64`, `--abi win64` or `--abi x86-cdecl` and once
+with explicit `--abi sysv-amd64`, `--abi win64`, `--abi x86-cdecl` or
+`--abi aapcs64` and once
 with automatic selection. All three outputs for each command must agree byte
 for byte. The independent `analyze` constant-return checks still run for the
 six programs with a single constant result.
@@ -971,6 +973,22 @@ functions.
   `0x401026`, a 32-bit load at `0x401033`, a void store at `0x40103a` and a
   store returning its 32-bit pointer in EAX at `0x401045`.
 
+#### AArch64 AAPCS64 storage
+
+The `aapcs64` case imports `aapcs64.elf` as `AARCH64:LE:64:v8A` with the
+`default` compiler specification and selects `__cdecl` without supplying
+parameter or return types. It compares 231 facts, including 187 ABI facts
+across seven functions.
+
+- At `0x401000`, the ten-argument XOR reads `x0` through `x7` and two 64-bit
+  stack slots at entry `sp` plus 0 and 8 bytes, with `extrapop=0`,
+  `sp=register:8:8`, no stack return-address slot, and all 20 preserved
+  registers (`x19`–`x30` and `d8`–`d15`).
+- The other six functions check 32-to-64-bit sign extension at `0x401030`,
+  Boolean results in byte 0 of `x0` (`register:4000:1`) at `0x401038` and
+  `0x401044`, a 64-bit load at `0x401050`, a void 32-bit store at `0x401058`
+  and a store returning its 64-bit pointer in `x0` at `0x401060`.
+
 #### C normalization
 
 `decompiler.py` compares tokens after normalizing whitespace, decimal and
@@ -979,11 +997,11 @@ names by position. Ghidra's `undefined2`, `undefined4` and `undefined8` match
 raw unsigned storage of the same width. The remaining tolerances are
 fixture-specific.
 
-- Ghidra's `long` and `ulong` are 64 bits on System V AMD64 and 32 bits on
-  Win64 and x86-32. Its `longlong` and `ulonglong` are 64 bits on all three.
-  Accept the exact nested unsigned casts around the eight-operand System V XOR,
-  six-operand Win64 XOR or four-operand x86-32 XOR. Check each operand, its
-  order and the operator.
+- Ghidra's `long` and `ulong` are 64 bits on System V AMD64 and AArch64 and
+  32 bits on Win64 and x86-32. Its `longlong` and `ulonglong` are 64 bits on
+  all four. Accept the exact nested unsigned casts around the eight-operand
+  System V XOR, six-operand Win64 XOR, four-operand x86-32 XOR or ten-operand
+  AArch64 XOR. Check each operand, its order and the operator.
 - In `diamond`, the single unused 32-bit argument can disappear with the
   redundant branch. When Ghidra drops it, the exporter queries the compiler
   model separately for its storage. The `unused_param:0` fact checks the
@@ -1010,7 +1028,7 @@ checks with the headless setup above, use
 ```sh
 python3 tests/parity/run.py --case sysv --case arithmetic --case flow --case width \
     --case diamond --case loop --case calls --case switch --case relative --case typed \
-    --case win64 --case win64-clang --case cdecl
+    --case win64 --case win64-clang --case cdecl --case aapcs64
 ```
 
 ### Jump tables and call graphs

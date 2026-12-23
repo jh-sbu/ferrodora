@@ -50,6 +50,24 @@ pub(super) fn rewrite(
                 return None;
             };
             let d = get(diff);
+            if matches!(expr.kind, Op(IntNotequal))
+                && same(diff)
+                && matches!(
+                    d.kind,
+                    Op(IntEqual
+                        | IntNotequal
+                        | IntLess
+                        | IntLessequal
+                        | IntSless
+                        | IntSlessequal
+                        | BoolNegate
+                        | BoolXor
+                        | BoolAnd
+                        | BoolOr)
+                )
+            {
+                return Some(diff);
+            }
             if let Op(IntSub) = d.kind
                 && let &[x, y] = d.inputs.as_slice()
                 && get(x).storage.size == d.storage.size
