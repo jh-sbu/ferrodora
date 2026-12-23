@@ -294,6 +294,36 @@ impl Builder {
             && written.size <= 8
             && offset + u64::from(v.size) <= u64::from(written.size)
         {
+            if v.space == UNIQUE
+                && matches!(
+                    source.definition,
+                    Definition::Op {
+                        opcode: Opcode::Copy,
+                        ..
+                    }
+                )
+                && let &[src_id] = source.inputs.as_slice()
+                && self.graph.values[src_id].definition == Definition::Input
+                && let Some(reg) = self.graph.values[src_id].storage
+                && reg.space == REGISTER
+                && reg.size == written.size
+            {
+                let sub = Varnode {
+                    space: REGISTER,
+                    offset: reg.offset + offset,
+                    size: v.size,
+                };
+                if let Some(&existing) = self.blocks[&self.entry].incoming.get(&sub) {
+                    return existing;
+                }
+                let input = self.graph.add(Some(sub), Definition::Input, vec![]);
+                self.blocks
+                    .get_mut(&self.entry)
+                    .unwrap()
+                    .incoming
+                    .insert(sub, input);
+                return input;
+            }
             let bytes = if self.big {
                 written.size - v.size - offset as u32
             } else {
@@ -425,6 +455,8 @@ impl Builder {
         let arch = ins.context.architecture();
         let mut temps = HashMap::new();
         let mut conditional = false;
+        let mut local_skip: Option<ValueId> = None;
+        let next_pc = ins.range.end().wrapping_add(1);
         for (index, op) in ins.ops.iter().enumerate() {
             let mut inputs = Vec::with_capacity(op.inputs.len());
             for (slot, &v) in op.inputs.iter().enumerate() {
@@ -496,13 +528,49 @@ impl Builder {
                 // A bypassed write keeps the old value. Retain both sources
                 // for pointer provenance even when the result cannot be folded.
                 let write = if conditional {
-                    let mut sources = vec![id];
-                    match v.space {
-                        REGISTER => sources.push(self.register(start, v)),
-                        UNIQUE => sources.extend(last_write(&temps, v)),
-                        _ => {}
+                    let prev = (v.space == REGISTER).then(|| self.register(start, v));
+                    if let Some(skip_cond) = local_skip
+                        && let Some(old) = prev
+                        && op.opcode == Opcode::Copy
+                        && let Some(new_val) = literal_const(&self.graph, id).filter(|&n| n <= 1)
+                        && let Some(old_val) = literal_const(&self.graph, old).filter(|&n| n <= 1)
+                        && old_val != new_val
+                    {
+                        let cond = if new_val == 1 {
+                            self.graph.add(
+                                Some(Varnode {
+                                    space: UNIQUE,
+                                    offset: 0,
+                                    size: 1,
+                                }),
+                                Definition::Op {
+                                    pc,
+                                    index,
+                                    opcode: Opcode::BoolNegate,
+                                },
+                                vec![skip_cond],
+                            )
+                        } else {
+                            skip_cond
+                        };
+                        self.graph.add(
+                            Some(v),
+                            Definition::Op {
+                                pc,
+                                index,
+                                opcode: Opcode::IntZext,
+                            },
+                            vec![cond],
+                        )
+                    } else {
+                        let mut sources = vec![id];
+                        match v.space {
+                            REGISTER => sources.push(self.register(start, v)),
+                            UNIQUE => sources.extend(last_write(&temps, v)),
+                            _ => {}
+                        }
+                        self.graph.add(Some(v), Definition::Clobber { pc }, sources)
                     }
-                    self.graph.add(Some(v), Definition::Clobber { pc }, sources)
                 } else {
                     id
                 };
@@ -516,6 +584,16 @@ impl Builder {
                     }
                     _ => {}
                 }
+            }
+            if !conditional
+                && op.opcode == Opcode::Cbranch
+                && op.inputs[0].space == RAM
+                && op.inputs[0].offset == next_pc
+                && index + 1 < ins.ops.len()
+            {
+                local_skip = self.graph.values[id].inputs.get(1).copied();
+            } else if matches!(op.opcode, Opcode::Branch | Opcode::Cbranch) {
+                local_skip = None;
             }
             conditional |= matches!(op.opcode, Opcode::Branch | Opcode::Cbranch);
         }
@@ -636,6 +714,24 @@ impl Builder {
             )
         });
         (self.graph, frame, signature)
+    }
+}
+
+fn literal_const(graph: &Ssa, mut id: ValueId) -> Option<u64> {
+    loop {
+        let v = &graph.values[id];
+        match v.definition {
+            Definition::Literal => {
+                return v.storage.filter(|s| s.space == CONSTANT).map(|s| s.offset);
+            }
+            Definition::Op {
+                opcode: Opcode::Copy,
+                ..
+            } => {
+                id = *v.inputs.first()?;
+            }
+            _ => return None,
+        }
     }
 }
 

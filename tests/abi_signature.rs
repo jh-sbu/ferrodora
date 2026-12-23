@@ -643,3 +643,93 @@ fn aapcs64_storage_covers_registers_stack_preservation_and_typed_returns() {
     let err = analyze_with_convention(&x64, 0x401000, CallingConvention::Aapcs64).unwrap_err();
     assert!(err.to_string().contains("incompatible"), "{err}");
 }
+
+#[test]
+fn aapcs_storage_covers_registers_stack_preservation_and_typed_returns() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention};
+    use ferrodora::pcode::Varnode;
+    let program = Program::from_bytes(include_bytes!("parity/fixtures/aapcs.elf")).unwrap();
+    let storage = |entry| {
+        let auto = analyze(&program, entry).unwrap();
+        let explicit = analyze_with_convention(&program, entry, CallingConvention::Aapcs).unwrap();
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        auto.write_storage(&mut a).unwrap();
+        explicit.write_storage(&mut b).unwrap();
+        assert_eq!(a, b);
+        String::from_utf8(a).unwrap()
+    };
+    let facts = storage(0x401000);
+    assert!(
+        facts.starts_with("convention=aapcs\nextrapop=0\nsp=register:54:4\n"),
+        "{facts}"
+    );
+    assert!(!facts.contains("return_address="), "{facts}");
+    assert!(facts.contains("preserved:58=register:58:4\n"), "{facts}");
+    assert!(facts.contains("preserved:5c=register:5c:4\n"), "{facts}");
+    assert!(facts.contains("preserved:340=register:340:8\n"), "{facts}");
+    assert!(facts.contains("preserved:378=register:378:8\n"), "{facts}");
+    assert!(
+        facts.ends_with(concat!(
+            "param:0=register:20:4\nparam:1=register:24:4\n",
+            "param:2=register:28:4\nparam:3=register:2c:4\n",
+            "param:4=stack:0:4\nparam:5=stack:4:4\nreturn=register:20:4\n",
+        )),
+        "{facts}"
+    );
+    for (entry, expected) in [
+        (0x401020, "param:0=register:20:2\nreturn=register:20:4\n"),
+        (
+            0x401028,
+            "param:0=register:20:4\nparam:1=register:24:4\nreturn=register:20:1\n",
+        ),
+        (0x401038, "param:0=register:20:4\nreturn=register:20:1\n"),
+        (0x401048, "param:0=register:20:4\nreturn=register:20:4\n"),
+        (
+            0x401050,
+            "param:0=register:20:4\nparam:1=register:24:4\nreturn=void\n",
+        ),
+        (
+            0x401058,
+            "param:0=register:20:4\nparam:1=register:24:4\nreturn=register:20:4\n",
+        ),
+    ] {
+        let facts = storage(entry);
+        assert!(facts.ends_with(expected), "{entry:#x}: {facts}");
+    }
+
+    // ARM.cspec (v7/v8/Cortex/v8-m) preserves d8-d15, lr and pc; BE reverses d0-d31 offsets.
+    let le = Abi::for_convention(Architecture::Arm32, CallingConvention::Aapcs).unwrap();
+    let d8 = le
+        .callee_saved
+        .iter()
+        .find(|r| r.name == "d8")
+        .unwrap()
+        .varnode;
+    assert_eq!(d8.offset, 0x340);
+    assert_eq!(d8.size, 8);
+    assert!(le.is_callee_saved(d8));
+    assert!(!le.is_callee_saved(Varnode {
+        offset: d8.offset - 8,
+        ..d8
+    })); // d7
+
+    let be = Abi::for_convention(Architecture::ArmV8Be, CallingConvention::Aapcs).unwrap();
+    let d8_be = be
+        .callee_saved
+        .iter()
+        .find(|r| r.name == "d8")
+        .unwrap()
+        .varnode;
+    assert_eq!(d8_be.offset, 0x3b8);
+
+    // ARM_v45.cspec (v4-v6) preserves r4-r11 and sp without d8-d15, lr or pc.
+    let v5 = Abi::for_convention(Architecture::ArmV5tLe, CallingConvention::Aapcs).unwrap();
+    assert!(!v5.callee_saved.iter().any(|r| r.name == "d8"));
+    assert!(!v5.callee_saved.iter().any(|r| r.name == "lr"));
+
+    // aapcs is rejected on x86-64.
+    let x64 = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
+    let err = analyze_with_convention(&x64, 0x401000, CallingConvention::Aapcs).unwrap_err();
+    assert!(err.to_string().contains("incompatible"), "{err}");
+}

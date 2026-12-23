@@ -108,13 +108,17 @@ revision or target ABI.
 
 | Ferrodora | Selection | Ghidra target |
 | --- | --- | --- |
-| `aapcs` | All 22 `is_arm()` variants | `__stdcall` / `__stdcall_softfp` (`r0`–`r3` integer arguments, `r0` return, `r4`–`r11` and `sp` callee-saved, 4-byte stack alignment) |
+| `aapcs` | All 22 `is_arm()` variants; `--abi aapcs` selects `aapcs` explicitly | `ARM:LE:32:v8` / `default` / `__stdcall` (`r0`–`r3` integer arguments, `r0` return, 4-byte stack alignment; `r4`–`r11`, `sp`, `lr`, `pc` and `d8`–`d15` callee-saved on v7/v8/Cortex/v8-m; `r4`–`r11` and `sp` on v4–v6) |
 
-No ARM decompiled-C parity comparisons exist yet. VFP/hard-float (`s0`–`s15`
-and `d8`–`d15`/`q4`–`q7`) storage, 64-bit `r1:r0` returns, aggregate and hidden
-return rules, Windows ARM bitfield/wchar rules, APCS/ATPCS (`__gnu_stdcall`),
-`processEntry`, switch-table callfixups, Thumb/ARM interworking in decompilation
-and explicit convention selection remain open.
+The `aapcs` parity case compares seven `ARM:LE:32:v8` / `default` / `__stdcall`
+functions in `aapcs.elf` (233 facts, including 169 ABI facts), covering four
+register and two stack arguments, 16-to-32-bit sign extension, predicates,
+32-bit loads and stores, pointer returns and register preservation. VFP/hard-float
+(`s0`–`s15` and `q4`–`q7`) argument/return storage, 64-bit `r1:r0` returns,
+aggregate and hidden return rules, Windows ARM bitfield/wchar rules, APCS/ATPCS
+(`__gnu_stdcall`), `processEntry`, switch-table callfixups, Thumb/ARM
+interworking in decompilation and the remaining 48 language/compiler pairs remain
+open.
 
 ## Reproduce the inventory
 

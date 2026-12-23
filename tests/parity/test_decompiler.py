@@ -123,6 +123,7 @@ class DecompilerParity(unittest.TestCase):
             ('win64', 'ulonglong', 'uint64_t', 6),
             ('cdecl', 'uint', 'uint32_t', 4),
             ('aapcs64', 'ulong', 'uint64_t', 10),
+            ('aapcs', 'uint', 'uint32_t', 6),
         ]:
             with self.subTest(kind=kind):
                 params = ', '.join(f'{word} a{i}' for i in range(count))
@@ -235,9 +236,30 @@ class DecompilerParity(unittest.TestCase):
         with self.assertRaises(ValueError):
             run.storage_facts(target, ENTRY, storage.replace('aapcs64', 'sysv-amd64'), code)
 
+    def test_aapcs_storage_checks_offsets_widths_and_convention(self):
+        code = 'uint32_t sub_401000(uint32_t a, uint16_t b) { return a; }'
+        storage = ('convention=aapcs\nextrapop=0\nsp=register:54:4\n'
+                   'preserved:58=register:58:4\npreserved:5c=register:5c:4\n'
+                   'preserved:340=register:340:8\n'
+                   'param:0=register:20:4\nparam:1=register:24:2\nreturn=register:20:4\n')
+        target = run.ANALYSIS['aapcs']
+        self.assertEqual(run.fixture_for('aapcs'), 'aapcs.elf')
+        expected = run.storage_facts(target, ENTRY, storage, code)
+        self.assertEqual(expected['abi:401000:convention'], 'ARM:LE:32:v8/default/__stdcall')
+        for old, new in [('register:20:4', 'register:24:4'), ('register:24:2', 'register:24:4'),
+                         ('preserved:340=register:340:8\n', ''), ('preserved:58=register:58:4\n', ''),
+                         ('preserved:5c=register:5c:4\n', '')]:
+            with self.subTest(old=old, new=new):
+                self.assertNotEqual(expected, run.storage_facts(target, ENTRY, storage.replace(old, new, 1), code))
+        with self.assertRaises(ValueError):
+            run.storage_facts(target, ENTRY, storage.replace('extrapop=0', 'extrapop=4'), code)
+        with self.assertRaises(ValueError):
+            run.storage_facts(target, ENTRY, storage.replace('aapcs', 'sysv-amd64'), code)
+
     def test_automatic_selection_must_match_explicit(self):
         for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'),
-                             ('x86-cdecl', 'cdecl.elf'), ('aapcs64', 'aapcs64.elf')]:
+                             ('x86-cdecl', 'cdecl.elf'), ('aapcs64', 'aapcs64.elf'),
+                             ('aapcs', 'aapcs.elf')]:
             with patch.object(run, 'run', side_effect=[Mock(stdout=s) for s in ('one', 'one', 'two')]) as cmd:
                 with self.assertRaisesRegex(ValueError, 'automatic and explicit'):
                     run.abi_output(abi, 'ferrodora', 'decompile', fixture, ENTRY)

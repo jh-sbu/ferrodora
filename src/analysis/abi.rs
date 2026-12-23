@@ -206,6 +206,21 @@ const ARM_PARAMS: &[NamedRegister] = &[
     reg(0x2c, 4, "r3"),
 ];
 
+// ARM_v45.cspec (v4, v4t, v5, v5t, v6) preserves r4-r11 and sp without VFP.
+const ARM_V45_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x30, 4, "r4"),
+    reg(0x34, 4, "r5"),
+    reg(0x38, 4, "r6"),
+    reg(0x3c, 4, "r7"),
+    reg(0x40, 4, "r8"),
+    reg(0x44, 4, "r9"),
+    reg(0x48, 4, "r10"),
+    reg(0x4c, 4, "r11"),
+    reg(0x54, 4, "sp"),
+];
+
+// ARM.cspec (v7, v8, Cortex, v8-m) preserves r4-r11, d8-d15, sp, lr and pc.
+// LE and LEBE variants use little-endian .sla files (d0 at 0x300 .. d15 at 0x378).
 const ARM_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x30, 4, "r4"),
     reg(0x34, 4, "r5"),
@@ -216,6 +231,39 @@ const ARM_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x48, 4, "r10"),
     reg(0x4c, 4, "r11"),
     reg(0x54, 4, "sp"),
+    reg(0x58, 4, "lr"),
+    reg(0x5c, 4, "pc"),
+    reg(0x340, 8, "d8"),
+    reg(0x348, 8, "d9"),
+    reg(0x350, 8, "d10"),
+    reg(0x358, 8, "d11"),
+    reg(0x360, 8, "d12"),
+    reg(0x368, 8, "d13"),
+    reg(0x370, 8, "d14"),
+    reg(0x378, 8, "d15"),
+];
+
+// Big-endian v7/v8/Cortex/v8-m .sla files lay out d31..d0 from 0x300 (d15 at 0x380 .. d8 at 0x3b8).
+const ARM_BE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x30, 4, "r4"),
+    reg(0x34, 4, "r5"),
+    reg(0x38, 4, "r6"),
+    reg(0x3c, 4, "r7"),
+    reg(0x40, 4, "r8"),
+    reg(0x44, 4, "r9"),
+    reg(0x48, 4, "r10"),
+    reg(0x4c, 4, "r11"),
+    reg(0x54, 4, "sp"),
+    reg(0x58, 4, "lr"),
+    reg(0x5c, 4, "pc"),
+    reg(0x380, 8, "d15"),
+    reg(0x388, 8, "d14"),
+    reg(0x390, 8, "d13"),
+    reg(0x398, 8, "d12"),
+    reg(0x3a0, 8, "d11"),
+    reg(0x3a8, 8, "d10"),
+    reg(0x3b0, 8, "d9"),
+    reg(0x3b8, 8, "d8"),
 ];
 
 const RISCV32_PARAMS: &[NamedRegister] = &[
@@ -464,7 +512,24 @@ impl Abi {
                 stack_pointer: reg(0x54, 4, "sp"),
                 return_register: reg(0x20, 4, "r0"),
                 param_registers: ARM_PARAMS,
-                callee_saved: ARM_CALLEE_SAVED,
+                callee_saved: match a {
+                    Architecture::ArmV6Le
+                    | Architecture::ArmV6Be
+                    | Architecture::ArmV5tLe
+                    | Architecture::ArmV5tBe
+                    | Architecture::ArmV5Le
+                    | Architecture::ArmV5Be
+                    | Architecture::ArmV4tLe
+                    | Architecture::ArmV4tBe
+                    | Architecture::ArmV4Le
+                    | Architecture::ArmV4Be => ARM_V45_CALLEE_SAVED,
+                    Architecture::ArmV8Be
+                    | Architecture::ArmV8BeThumb
+                    | Architecture::ArmV7Be
+                    | Architecture::ArmCortexBe
+                    | Architecture::ArmV8mBe => ARM_BE_CALLEE_SAVED,
+                    _ => ARM_CALLEE_SAVED,
+                },
                 extrapop: 0,
                 stack_param_offset: 0,
                 stack_param_align: 4,
@@ -681,7 +746,9 @@ impl FunctionSignature {
             if reg.varnode == abi.stack_pointer.varnode {
                 continue;
             }
-            if !written_callee_saved.contains(&reg.varnode) {
+            if !written_callee_saved.contains(&reg.varnode)
+                || (abi.convention == CallingConvention::Aapcs && reg.name == "pc")
+            {
                 preserved.push(reg);
                 continue;
             }
@@ -828,6 +895,16 @@ impl Function {
                     | Architecture::AArch64
                     | Architecture::AArch64LeIlp32
                     | Architecture::AArch64Apple
+                    | Architecture::Arm32
+                    | Architecture::Thumb
+                    | Architecture::ArmV7Le
+                    | Architecture::ArmCortexLe
+                    | Architecture::ArmV8mLe
+                    | Architecture::ArmV6Le
+                    | Architecture::ArmV5tLe
+                    | Architecture::ArmV5Le
+                    | Architecture::ArmV4tLe
+                    | Architecture::ArmV4Le
             ) && self
                 .types()
                 .return_type

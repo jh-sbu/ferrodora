@@ -7,6 +7,7 @@ import re
 
 ENTRY = 0x401000
 EXTRA_ENTRIES = {
+    'aapcs': (0x401020, 0x401028, 0x401038, 0x401048, 0x401050, 0x401058),
     'aapcs64': (0x401030, 0x401038, 0x401044, 0x401050, 0x401058, 0x401060),
     'cdecl': (0x401011, 0x401017, 0x401026, 0x401033, 0x40103a, 0x401045),
     'win64': (0x401017, 0x40101b, 0x401024, 0x40102d, 0x401031, 0x401034),
@@ -122,7 +123,7 @@ def typed_body(result, args, body):
 
 def c_facts(kind, functions):
     """Normalize one export independently. Function names map to entry addresses."""
-    types = LONG32_TYPES if kind in ('win64', 'cdecl') else TYPES
+    types = LONG32_TYPES if kind in ('win64', 'cdecl', 'aapcs') else TYPES
     parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
     if len(symbols) != len(parsed):
@@ -140,7 +141,8 @@ def c_facts(kind, functions):
             body = countdown(body)
         if kind == 'calls' and addr == ENTRY:
             body = calls(body)
-        xor = {'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32'), 'aapcs64': (10, 'u64')}.get(kind)
+        xor = {'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32'), 'aapcs64': (10, 'u64'),
+               'aapcs': (6, 'u32')}.get(kind)
         if xor and addr == ENTRY and result == xor[1] and args == [xor[1]] * xor[0]:
             # Every XOR operand and intermediate already has the unsigned word
             # type. Accept only the exact cast chain in the original order.
@@ -150,7 +152,7 @@ def c_facts(kind, functions):
                 expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
-        if kind == 'typed' or (kind in ('win64', 'cdecl', 'aapcs64') and addr != ENTRY):
+        if kind == 'typed' or (kind in ('win64', 'cdecl', 'aapcs64', 'aapcs') and addr != ENTRY):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

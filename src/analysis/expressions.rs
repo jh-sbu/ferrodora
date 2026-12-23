@@ -6,7 +6,7 @@ mod simplify;
 use super::ssa::{Definition, Ssa, ValueId};
 use super::{CONSTANT, Function, RAM, REGISTER, UNIQUE};
 use crate::pcode::{Opcode, Varnode};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Operands are expression IDs. Widths are in bytes, as in p-code.
 #[derive(Debug, PartialEq, Eq)]
@@ -95,8 +95,20 @@ impl Function {
         }
         for (&site, &id) in &self.ssa.operations {
             let value = &self.ssa.values[id];
-            let op = &self.instructions[&site.0].ops[site.1];
-            if !is_effect(op) {
+            let ins = &self.instructions[&site.0];
+            let op = &ins.ops[site.1];
+            if !is_effect(op) || super::ssa::mode_change(ins.context.architecture(), op) {
+                continue;
+            }
+            // A local conditional skip (e.g. ARM predicated mov) whose live
+            // register writes were resolved in SSA needs no residual CBRANCH.
+            if op.opcode == Opcode::Cbranch
+                && op.inputs[0].space == RAM
+                && op.inputs[0].offset == ins.range.end().wrapping_add(1)
+                && site.1 + 1 < ins.ops.len()
+                && ins.ops[site.1 + 1..].iter().all(|later| !is_effect(later))
+                && !clobber_escapes(&self.ssa, site.0)
+            {
                 continue;
             }
             let possible_inputs = self
@@ -135,6 +147,33 @@ impl Function {
         result.recover(&self.ssa, &params);
         result
     }
+}
+
+fn clobber_escapes(ssa: &Ssa, pc: u64) -> bool {
+    let mut stack: Vec<ValueId> = ssa
+        .values
+        .iter()
+        .enumerate()
+        .filter_map(|(id, v)| (v.definition == Definition::Clobber { pc }).then_some(id))
+        .collect();
+    let mut seen = HashSet::new();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        if ssa.returns.values().any(|&r| r == id) {
+            return true;
+        }
+        for &user in &ssa.values[id].users {
+            match ssa.values[user].definition {
+                Definition::Op { pc: upc, .. } | Definition::Clobber { pc: upc } if upc == pc => {
+                    stack.push(user);
+                }
+                _ => return true,
+            }
+        }
+    }
+    false
 }
 
 // Shared by expression simplification and type propagation. The caller
