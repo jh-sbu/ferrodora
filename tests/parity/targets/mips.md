@@ -142,17 +142,21 @@ The nine compiler specs capture distinct MIPS ABI rules, each with
 
 | Ferrodora | Selection | Ghidra target |
 | --- | --- | --- |
-| `mips-o32` | All 8 MIPS32 variants (`is_mips()` and not `is_mips64()`) | `mips32be.cspec` / `mips32le.cspec` `__stdcall` (`a0`–`a3` integer arguments, `v0` return, `s0`–`s8`/`gp`/`sp` callee-saved, stack offset 16, 4-byte alignment) |
-| `mips64` | All 14 `is_mips64()` variants | `mips64be.cspec` / `mips64le.cspec` `__stdcall` (`a0`–`a3`/`t0`–`t3` integer arguments, `v0` return, `s0`–`s8`/`gp`/`sp` callee-saved, stack offset 0, 8-byte alignment) |
+| `mips-o32` | All 8 MIPS32 variants (`is_mips()` and not `is_mips64()`); `--abi mips-o32` selects `mips-o32` explicitly | `MIPS:LE:32:default` / `default` / `__stdcall` (`a0`–`a3` integer arguments, `v0` return, `ra` return address, stack offset 16, 4-byte alignment; `s0`–`s8`, `gp`, `sp` and `f20`–`f30` callee-saved, with BE FPR pair offsets and R6 64-bit even FPRs) |
+| `mips64` | All 14 `is_mips64()` variants; `--abi mips64` selects `mips64` explicitly | `MIPS:LE:64:default` / `default` / `__stdcall` (`a0`–`a3`/`t0`–`t3` integer arguments, `v0` return, stack offset 0, 8-byte alignment; `s0`–`s8`, `gp`, `sp` and `f24`–`f31` callee-saved) |
 
-No MIPS decompiled-C parity comparisons exist yet. Floating-point argument and
-return registers (`f12`–`f19`, `f12_13`–`f18_19`, `f0`/`f2`/`f0_1`),
-callee-saved FPRs (`f20`–`f31`), multi-register `v0:v1` returns, o32 leading
-float shadow-slot and variadic rules, aggregate/HFA/hidden-return and pointer
-conversion rules, MIPS32 EABI, MIPS32 R6 FP64, MIPS64 32-bit-address ABIs
-(`o64`, `n32`, `o32`), `processEntry`, `gp` internal storage, `setISAMode`
-callotherfixup, `aggressivetrim signext`, COP0 global range handling and
-explicit convention selection remain open.
+The `o32` and `mips64` parity cases compare 14 functions across
+`MIPS:LE:32:default` (`o32.elf`, 242 facts including 197 ABI facts) and
+`MIPS:LE:64:default` (`mips64.elf`, 226 facts including 173 ABI facts),
+covering register and stack arguments (including O32's 16-byte home area),
+sign extension, predicates, loads, stores, pointer returns, `ra` return-address
+reporting on O32 and integer + FPR register preservation. Floating-point
+argument and return registers (`f12`–`f19`, `f12_13`–`f18_19`, `f0`/`f2`/`f0_1`),
+multi-register `v0:v1` returns, o32 leading float shadow-slot and variadic
+rules, aggregate/HFA/hidden-return and pointer conversion rules, MIPS32 EABI,
+MIPS32 R6 FP64, MIPS64 32-bit-address ABIs (`o64`, `n32`, `o32`),
+`processEntry`, `gp` internal storage, `aggressivetrim signext`, COP0 global
+range handling and the remaining 54 language/compiler pairs remain open.
 
 ## Reproduce the inventory
 

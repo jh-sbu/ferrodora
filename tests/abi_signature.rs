@@ -896,3 +896,151 @@ fn riscv_storage_covers_rv32_rv64_registers_stack_preservation_and_typed_returns
     let err = analyze_with_convention(&x64, 0x401000, CallingConvention::Riscv).unwrap_err();
     assert!(err.to_string().contains("incompatible"), "{err}");
 }
+
+#[test]
+fn mips_storage_covers_o32_and_mips64_registers_stack_preservation_and_typed_returns() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention};
+    use ferrodora::pcode::Varnode;
+
+    let o32 = Program::from_bytes(include_bytes!("parity/fixtures/o32.elf")).unwrap();
+    let storage32 = |entry| {
+        let auto = analyze(&o32, entry).unwrap();
+        let explicit = analyze_with_convention(&o32, entry, CallingConvention::MipsO32).unwrap();
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        auto.write_storage(&mut a).unwrap();
+        explicit.write_storage(&mut b).unwrap();
+        assert_eq!(a, b);
+        String::from_utf8(a).unwrap()
+    };
+    let facts32 = storage32(0x401000);
+    assert!(
+        facts32.starts_with(
+            "convention=mips-o32\nextrapop=0\nsp=register:74:4\nreturn_address=register:7c:4\n"
+        ),
+        "{facts32}"
+    );
+    assert!(
+        facts32.contains("preserved:1050=register:1050:4\n"),
+        "{facts32}"
+    );
+    assert!(
+        facts32.contains("preserved:1078=register:1078:4\n"),
+        "{facts32}"
+    );
+    assert!(
+        facts32.ends_with(concat!(
+            "param:0=register:10:4\nparam:1=register:14:4\n",
+            "param:2=register:18:4\nparam:3=register:1c:4\n",
+            "param:4=stack:10:4\nparam:5=stack:14:4\nreturn=register:8:4\n",
+        )),
+        "{facts32}"
+    );
+    for (entry, expected) in [
+        (0x401024, "param:0=register:10:2\nreturn=register:8:4\n"),
+        (
+            0x401034,
+            "param:0=register:10:4\nparam:1=register:14:4\nreturn=register:8:1\n",
+        ),
+        (0x401040, "param:0=register:10:4\nreturn=register:8:1\n"),
+        (0x40104c, "param:0=register:10:4\nreturn=register:8:4\n"),
+        (
+            0x401058,
+            "param:0=register:10:4\nparam:1=register:14:4\nreturn=void\n",
+        ),
+        (
+            0x401064,
+            "param:0=register:10:4\nparam:1=register:14:4\nreturn=register:8:4\n",
+        ),
+    ] {
+        let facts = storage32(entry);
+        assert!(facts.ends_with(expected), "o32 {entry:#x}: {facts}");
+    }
+
+    let n64 = Program::from_bytes(include_bytes!("parity/fixtures/mips64.elf")).unwrap();
+    let storage64 = |entry| {
+        let auto = analyze(&n64, entry).unwrap();
+        let explicit = analyze_with_convention(&n64, entry, CallingConvention::Mips64).unwrap();
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        auto.write_storage(&mut a).unwrap();
+        explicit.write_storage(&mut b).unwrap();
+        assert_eq!(a, b);
+        String::from_utf8(a).unwrap()
+    };
+    let facts64 = storage64(0x401000);
+    assert!(
+        facts64.starts_with("convention=mips64\nextrapop=0\nsp=register:e8:8\n"),
+        "{facts64}"
+    );
+    assert!(!facts64.contains("return_address="), "{facts64}");
+    assert!(
+        facts64.contains("preserved:10c0=register:10c0:8\n"),
+        "{facts64}"
+    );
+    assert!(
+        facts64.contains("preserved:10f8=register:10f8:8\n"),
+        "{facts64}"
+    );
+    assert!(
+        facts64.ends_with(concat!(
+            "param:0=register:20:8\nparam:1=register:28:8\n",
+            "param:2=register:30:8\nparam:3=register:38:8\n",
+            "param:4=register:40:8\nparam:5=register:48:8\n",
+            "param:6=register:50:8\nparam:7=register:58:8\n",
+            "param:8=stack:0:8\nparam:9=stack:8:8\nreturn=register:10:8\n",
+        )),
+        "{facts64}"
+    );
+    for (entry, expected) in [
+        (0x401034, "param:0=register:20:4\nreturn=register:10:8\n"),
+        (
+            0x401044,
+            "param:0=register:20:8\nparam:1=register:28:8\nreturn=register:10:1\n",
+        ),
+        (0x401050, "param:0=register:20:8\nreturn=register:10:1\n"),
+        (0x40105c, "param:0=register:20:8\nreturn=register:10:8\n"),
+        (
+            0x401068,
+            "param:0=register:20:8\nparam:1=register:28:4\nreturn=void\n",
+        ),
+        (
+            0x401074,
+            "param:0=register:20:4\nparam:1=register:28:8\nreturn=register:10:8\n",
+        ),
+    ] {
+        let facts = storage64(entry);
+        assert!(facts.ends_with(expected), "mips64 {entry:#x}: {facts}");
+    }
+
+    // MIPS32 BE swaps 32-bit FPR pair offsets; R6 uses 64-bit even FPRs f20..f30.
+    let be32 = Abi::for_convention(Architecture::Mips32Be, CallingConvention::MipsO32).unwrap();
+    let f20_be = be32
+        .callee_saved
+        .iter()
+        .find(|r| r.name == "f20")
+        .unwrap()
+        .varnode;
+    assert_eq!(f20_be.offset, 0x1054);
+    assert_eq!(f20_be.size, 4);
+    let r6 = Abi::for_convention(Architecture::Mips32LeR6, CallingConvention::MipsO32).unwrap();
+    let f20_r6 = r6
+        .callee_saved
+        .iter()
+        .find(|r| r.name == "f20")
+        .unwrap()
+        .varnode;
+    assert_eq!(f20_r6.offset, 0x10a0);
+    assert_eq!(f20_r6.size, 8);
+    assert!(!r6.is_callee_saved(Varnode {
+        offset: 0x10a8,
+        ..f20_r6
+    })); // f21
+
+    // mips-o32 and mips64 are rejected on x86-64.
+    let x64 = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
+    for conv in [CallingConvention::MipsO32, CallingConvention::Mips64] {
+        let err = analyze_with_convention(&x64, 0x401000, conv).unwrap_err();
+        assert!(err.to_string().contains("incompatible"), "{err}");
+    }
+}

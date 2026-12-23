@@ -7,6 +7,8 @@ import re
 
 ENTRY = 0x401000
 EXTRA_ENTRIES = {
+    'mips64': (0x401034, 0x401044, 0x401050, 0x40105c, 0x401068, 0x401074),
+    'o32': (0x401024, 0x401034, 0x401040, 0x40104c, 0x401058, 0x401064),
     'rv64': (0x401030, 0x401038, 0x401040, 0x401048, 0x401050, 0x401058),
     'rv32': (0x401030, 0x40103c, 0x401044, 0x40104c, 0x401054, 0x40105c),
     'aapcs': (0x401020, 0x401028, 0x401038, 0x401048, 0x401050, 0x401058),
@@ -92,6 +94,8 @@ def typed_body(result, args, body):
         # Sign extend to 64 bits, then interpret those bits as the signed result.
         if body == 'return ( ( u64 ) ( i32 ) arg0 ) ;':
             return 'return ( i64 ) arg0 ;'
+        if body == 'return ( ( u64 ) ( ( u64 ) ( ( u64 ) ( i32 ) arg0 ) + 1 ) ) ;':
+            return 'return ( i64 ) arg0 + 1 ;'
     if result == 'i32' and args == ['i16']:
         # Sign extend to 32 bits, then interpret those bits as the signed result.
         if body == 'return ( ( u32 ) ( i16 ) arg0 ) ;':
@@ -127,7 +131,7 @@ def typed_body(result, args, body):
 
 def c_facts(kind, functions):
     """Normalize one export independently. Function names map to entry addresses."""
-    types = LONG32_TYPES if kind in ('win64', 'cdecl', 'aapcs', 'rv32') else TYPES
+    types = LONG32_TYPES if kind in ('win64', 'cdecl', 'aapcs', 'rv32', 'o32') else TYPES
     parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
     if len(symbols) != len(parsed):
@@ -146,7 +150,8 @@ def c_facts(kind, functions):
         if kind == 'calls' and addr == ENTRY:
             body = calls(body)
         xor = {'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32'), 'aapcs64': (10, 'u64'),
-               'aapcs': (6, 'u32'), 'rv32': (10, 'u32'), 'rv64': (10, 'u64')}.get(kind)
+               'aapcs': (6, 'u32'), 'rv32': (10, 'u32'), 'rv64': (10, 'u64'),
+               'o32': (6, 'u32'), 'mips64': (10, 'u64')}.get(kind)
         if xor and addr == ENTRY and result == xor[1] and args == [xor[1]] * xor[0]:
             # Every XOR operand and intermediate already has the unsigned word
             # type. Accept only the exact cast chain in the original order.
@@ -156,7 +161,7 @@ def c_facts(kind, functions):
                 expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
-        if kind == 'typed' or (kind in ('win64', 'cdecl', 'aapcs64', 'aapcs', 'rv32', 'rv64') and addr != ENTRY):
+        if kind == 'typed' or (kind in ('win64', 'cdecl', 'aapcs64', 'aapcs', 'rv32', 'rv64', 'o32', 'mips64') and addr != ENTRY):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

@@ -328,9 +328,11 @@ or `Function::write_c(&mut writer)` to stream the C directly.
 On x86-64, `decompile` and `analyze` accept `--abi sysv-amd64` or `--abi win64`
 before any output option; on x86-32, they accept `--abi x86-cdecl`; on AArch64,
 they accept `--abi aapcs64`; on ARM32, they accept `--abi aapcs`; on RISC-V,
-they accept `--abi riscv`. The default
+they accept `--abi riscv`; on MIPS, they accept `--abi mips-o32` or
+`--abi mips64`. The default
 is Win64 for PE32+, System V for other x86-64 images, `x86-cdecl` for
-x86-32, `aapcs64` for AArch64, `aapcs` for ARM32 and `riscv` for RISC-V. The override applies during analysis,
+x86-32, `aapcs64` for AArch64, `aapcs` for ARM32, `riscv` for RISC-V,
+`mips-o32` for MIPS32 and `mips64` for MIPS64. The override applies during analysis,
 including register preservation
 across calls. Rust callers can use `analysis::analyze_with_convention`.
 
@@ -342,6 +344,8 @@ cargo run -- decompile --abi aapcs64 tests/parity/fixtures/aapcs64.elf
 cargo run -- decompile --abi aapcs tests/parity/fixtures/aapcs.elf
 cargo run -- decompile --abi riscv tests/parity/fixtures/rv32.elf
 cargo run -- decompile --abi riscv tests/parity/fixtures/rv64.elf
+cargo run -- decompile --abi mips-o32 tests/parity/fixtures/o32.elf
+cargo run -- decompile --abi mips64 tests/parity/fixtures/mips64.elf
 cargo run -- analyze --abi sysv-amd64 --storage tests/parity/fixtures/sysv.elf 0x401000
 ```
 
@@ -537,8 +541,8 @@ parameters, return presence, preserved callee-saved registers and stack-saved
 register slots. Use `analyze --storage` (`Function::write_storage`) for physical
 locations in the form `space:hex-offset:byte-width`. Stack offsets are relative
 to the entry stack pointer. On System V AMD64, Win64, x86-32 `x86-cdecl`, little-endian AArch64
-`aapcs64`, little-endian ARM32 `aapcs` and RISC-V `riscv`, a predicate occupies the low byte of the return register (`AL`,
-`x0` byte 0, `r0` byte 0 or `a0` byte 0) even when the full return register appears in `--signature`.
+`aapcs64`, little-endian ARM32 `aapcs`, RISC-V `riscv` and little-endian MIPS `mips-o32`/`mips64`, a predicate occupies the low byte of the return register (`AL`,
+`x0` byte 0, `r0` byte 0, `a0` byte 0 or `v0` byte 0) even when the full return register appears in `--signature`.
 
 `Function::indirect` records computed transfers separately from the raw lift.
 SSA constants can resolve register and read-only memory targets, including
@@ -663,15 +667,16 @@ control flow and constant returns, including a branch with a shared return,
 a countdown loop, integer arithmetic and two direct calls to one helper.
 Two more programs compare absolute and relative jump tables, including
 duplicate destinations. The runner compares [normalized C signatures,
-bodies and ABI storage](tests/parity/README.md#decompiled-c) for 58 distinct
+bodies and ABI storage](tests/parity/README.md#decompiled-c) for 72 distinct
 functions across System V AMD64, Win64, x86-32 `x86-cdecl`, AArch64
-`aapcs64`, ARM32 `aapcs` and RISC-V (RV32 and RV64) `riscv`. Each ABI covers
+`aapcs64`, ARM32 `aapcs`, RISC-V (RV32 and RV64) `riscv` and MIPS (`mips-o32`
+and `mips64`). Each ABI covers
 sign extension, predicates, loads, stores, pointer returns and multi-argument
 stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 2,485 facts matched across 48 cases** against the local Ghidra 12.3 DEV
+**All 2,953 facts matched across 50 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -692,10 +697,11 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 compare normalized C signatures, bodies, calling convention and ABI storage
 for 16 System V AMD64 functions, seven Win64 functions, seven x86-32
 `x86-cdecl` functions, seven AArch64 `aapcs64` functions, seven ARM32
-`aapcs` functions and 14 RISC-V `riscv` functions (seven RV32 and seven RV64). Each Win64 function
+`aapcs` functions, 14 RISC-V `riscv` functions (seven RV32 and seven RV64) and
+14 MIPS functions (seven `mips-o32` and seven `mips64`). Each Win64 function
 runs under both Ghidra Windows compiler IDs. The initial checks cover integer,
 Boolean and pointer values. The compiler matrix and broader feature suite
-remain open. The 2,485 facts across 48 cases include loader, lifting,
+remain open. The 2,953 facts across 50 cases include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
 function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11

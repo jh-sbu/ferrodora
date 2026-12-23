@@ -397,6 +397,7 @@ const MIPS32_PARAMS: &[NamedRegister] = &[
     reg(0x1c, 4, "a3"),
 ];
 
+// mips32le.cspec preserves s0-s8, gp, sp and 32-bit FPRs f20-f30.
 const MIPS32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x40, 4, "s0"),
     reg(0x44, 4, "s1"),
@@ -409,6 +410,64 @@ const MIPS32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x70, 4, "gp"),
     reg(0x74, 4, "sp"),
     reg(0x78, 4, "s8"),
+    reg(0x1050, 4, "f20"),
+    reg(0x1054, 4, "f21"),
+    reg(0x1058, 4, "f22"),
+    reg(0x105c, 4, "f23"),
+    reg(0x1060, 4, "f24"),
+    reg(0x1064, 4, "f25"),
+    reg(0x1068, 4, "f26"),
+    reg(0x106c, 4, "f27"),
+    reg(0x1070, 4, "f28"),
+    reg(0x1074, 4, "f29"),
+    reg(0x1078, 4, "f30"),
+];
+
+// mips32be.cspec swaps odd/even 32-bit FPR offsets in big-endian mips.sinc.
+const MIPS32_BE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x40, 4, "s0"),
+    reg(0x44, 4, "s1"),
+    reg(0x48, 4, "s2"),
+    reg(0x4c, 4, "s3"),
+    reg(0x50, 4, "s4"),
+    reg(0x54, 4, "s5"),
+    reg(0x58, 4, "s6"),
+    reg(0x5c, 4, "s7"),
+    reg(0x70, 4, "gp"),
+    reg(0x74, 4, "sp"),
+    reg(0x78, 4, "s8"),
+    reg(0x1054, 4, "f20"),
+    reg(0x1050, 4, "f21"),
+    reg(0x105c, 4, "f22"),
+    reg(0x1058, 4, "f23"),
+    reg(0x1064, 4, "f24"),
+    reg(0x1060, 4, "f25"),
+    reg(0x106c, 4, "f26"),
+    reg(0x1068, 4, "f27"),
+    reg(0x1074, 4, "f28"),
+    reg(0x1070, 4, "f29"),
+    reg(0x107c, 4, "f30"),
+];
+
+// mips32_fp64.cspec (MIPS32 R6) preserves s0-s8, gp, sp and even 64-bit FPRs f20..f30.
+const MIPS32_R6_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x40, 4, "s0"),
+    reg(0x44, 4, "s1"),
+    reg(0x48, 4, "s2"),
+    reg(0x4c, 4, "s3"),
+    reg(0x50, 4, "s4"),
+    reg(0x54, 4, "s5"),
+    reg(0x58, 4, "s6"),
+    reg(0x5c, 4, "s7"),
+    reg(0x70, 4, "gp"),
+    reg(0x74, 4, "sp"),
+    reg(0x78, 4, "s8"),
+    reg(0x10a0, 8, "f20"),
+    reg(0x10b0, 8, "f22"),
+    reg(0x10c0, 8, "f24"),
+    reg(0x10d0, 8, "f26"),
+    reg(0x10e0, 8, "f28"),
+    reg(0x10f0, 8, "f30"),
 ];
 
 const MIPS64_PARAMS: &[NamedRegister] = &[
@@ -422,6 +481,7 @@ const MIPS64_PARAMS: &[NamedRegister] = &[
     reg(0x58, 8, "t3"),
 ];
 
+// mips64le.cspec / mips64be.cspec preserve s0-s8, gp, sp and 64-bit FPRs f24-f31.
 const MIPS64_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x80, 8, "s0"),
     reg(0x88, 8, "s1"),
@@ -434,6 +494,14 @@ const MIPS64_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0xe0, 8, "gp"),
     reg(0xe8, 8, "sp"),
     reg(0xf0, 8, "s8"),
+    reg(0x10c0, 8, "f24"),
+    reg(0x10c8, 8, "f25"),
+    reg(0x10d0, 8, "f26"),
+    reg(0x10d8, 8, "f27"),
+    reg(0x10e0, 8, "f28"),
+    reg(0x10e8, 8, "f29"),
+    reg(0x10f0, 8, "f30"),
+    reg(0x10f8, 8, "f31"),
 ];
 
 const PPC32_PARAMS: &[NamedRegister] = &[
@@ -654,9 +722,15 @@ impl Abi {
                 convention: CallingConvention::MipsO32,
                 stack_pointer: reg(0x74, 4, "sp"),
                 return_register: reg(0x08, 4, "v0"),
-                return_address_register: None,
+                return_address_register: Some(reg(0x7c, 4, "ra")),
                 param_registers: MIPS32_PARAMS,
-                callee_saved: MIPS32_CALLEE_SAVED,
+                callee_saved: match a {
+                    Architecture::Mips32BeR6 | Architecture::Mips32LeR6 => MIPS32_R6_CALLEE_SAVED,
+                    Architecture::Mips32Be
+                    | Architecture::Mips32Be16e
+                    | Architecture::Mips32BeMicro => MIPS32_BE_CALLEE_SAVED,
+                    _ => MIPS32_CALLEE_SAVED,
+                },
                 extrapop: 0,
                 stack_param_offset: 16,
                 stack_param_align: 4,
@@ -997,6 +1071,17 @@ impl Function {
                     | Architecture::ArmV5Le
                     | Architecture::ArmV4tLe
                     | Architecture::ArmV4Le
+                    | Architecture::Mips32Le
+                    | Architecture::Mips32Le16e
+                    | Architecture::Mips32LeR6
+                    | Architecture::Mips32LeMicro
+                    | Architecture::Mips64Le
+                    | Architecture::Mips64Le16e
+                    | Architecture::Mips64LeMicro
+                    | Architecture::Mips64LeR6
+                    | Architecture::Mips64Le32Addr
+                    | Architecture::Mips64LeMicro32Addr
+                    | Architecture::Mips64LeR632Addr
             ) || arch.is_riscv())
                 && self
                     .types()

@@ -15,6 +15,8 @@ from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'mips64.elf': 'b4ccc6bc8c99281a49498a79cfe56e2a536e339ba38112f74a2ba4d06fc63f19',
+    'o32.elf': '5027a6d38de2b922704157af249da0ccb8421eaa7e1baec8837d90d8f4c28393',
     'rv64.elf': 'feeb972812c3157bad73881bb55f6dbc4c5885e50ec6a1519b2b8c389fc06d31',
     'rv32.elf': 'c936e3ebe02686c3130fc6d791dcd995cad03c8f6db4fc33d2dc0b4da4b91725',
     'aapcs.elf': '6d22fbaf156b5e8534a0ad58801de1f089a39e545ec1fe9dc0cf9801e02c2478',
@@ -76,6 +78,8 @@ AAPCS64 = Target('aapcs64', 'AARCH64:LE:64:v8A', 'default', '__cdecl')
 AAPCS = Target('aapcs', 'ARM:LE:32:v8', 'default', '__stdcall')
 RISCV32 = Target('riscv', 'RISCV:LE:32:default', 'gcc', '__stdcall')
 RISCV64 = Target('riscv', 'RISCV:LE:64:default', 'gcc', '__stdcall')
+MIPS_O32 = Target('mips-o32', 'MIPS:LE:32:default', 'default', '__stdcall')
+MIPS64 = Target('mips64', 'MIPS:LE:64:default', 'default', '__stdcall')
 ANALYSIS = {
     **dict.fromkeys(('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width',
                      'diamond', 'loop', 'calls'), SYSV),
@@ -86,6 +90,8 @@ ANALYSIS = {
     'aapcs': AAPCS,
     'rv32': RISCV32,
     'rv64': RISCV64,
+    'o32': MIPS_O32,
+    'mips64': MIPS64,
 }
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {

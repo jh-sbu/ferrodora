@@ -83,6 +83,8 @@ public class FlowFacts extends GhidraScript {
             for (var range : body)
                 out.printf("range:%x=%x%n", range.getMinAddress().getOffset(), range.getMaxAddress().getOffset());
             for (var ins : currentProgram.getListing().getInstructions(body, true)) {
+                // Delay-slot p-code and byte range are already folded into the transfer instruction.
+                if (ins.isInDelaySlot()) continue;
                 long pc = ins.getAddress().getOffset();
                 out.printf("ins:%x=%s%n", pc, ins);
                 int index = 0;

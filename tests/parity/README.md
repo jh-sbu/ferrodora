@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **2,485 facts across
-48 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **2,953 facts across
+50 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -54,6 +54,8 @@ cannot pass as a shorter set of facts.
 | `aapcs.elf` | Seven ARM32 `default` `__stdcall` functions covering four register and two stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, 32-bit stores and pointer returns |
 | `rv32.elf` | Seven RV32 `gcc` `__stdcall` functions covering eight register and two stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, 32-bit stores and pointer returns |
 | `rv64.elf` | Seven RV64 `gcc` `__stdcall` functions covering eight register and two stack arguments, 32-to-64-bit sign extension, predicates, 64-bit loads, 32-bit stores and pointer returns |
+| `o32.elf` | Seven MIPS32 `default` `__stdcall` functions covering four register and two stack arguments (past the 16-byte home area), 16-to-32-bit sign extension, predicates, 32-bit loads, 32-bit stores and pointer returns |
+| `mips64.elf` | Seven MIPS64 `default` `__stdcall` functions covering eight register and two stack arguments, 32-to-64-bit sign extension, predicates, 64-bit loads, 32-bit stores and pointer returns |
 | `typed.elf` | Six System V x86-64 functions covering sign extension, unsigned and signed predicates, a 64-bit load, a 32-bit store and a returned pointer |
 | `loop.elf` | x86-64 countdown loop with a backward conditional jump, fallthrough exit and final constant return |
 | `arithmetic.elf` | x86-64 multiply, add and XOR across register aliases, returning 42 |
@@ -904,7 +906,8 @@ seven exports. This gives 30 comparisons across 23 distinct functions.
 
 For each function the runner invokes `decompile` and `analyze --storage` twice
 with explicit `--abi sysv-amd64`, `--abi win64`, `--abi x86-cdecl`,
-`--abi aapcs64`, `--abi aapcs` or `--abi riscv` and once
+`--abi aapcs64`, `--abi aapcs`, `--abi riscv`, `--abi mips-o32` or
+`--abi mips64` and once
 with automatic selection. All three outputs for each command must agree byte
 for byte. The independent `analyze` constant-return checks still run for the
 six programs with a single constant result.
@@ -1032,6 +1035,32 @@ compares 283 facts, including 236 ABI facts across seven functions.
   `0x401040`, a 64-bit load at `0x401048`, a void 32-bit store at `0x401050`
   and a store returning its 64-bit pointer in `a0` at `0x401058`.
 
+#### MIPS storage (O32 and MIPS64)
+
+The `o32` and `mips64` cases import `o32.elf` as `MIPS:LE:32:default` and
+`mips64.elf` as `MIPS:LE:64:default` with the `default` compiler specification
+and select `__stdcall` without supplying parameter or return types.
+
+- On MIPS32 O32 (`o32.elf`, 242 facts including 197 ABI facts), the six-argument
+  XOR at `0x401000` reads `a0`–`a3` and two 32-bit stack slots at entry `sp`
+  plus 16 and 20 bytes (past the 16-byte O32 argument home area), with
+  `extrapop=0`, `sp=register:74:4`, `return_address=register:7c:4` (`ra`), and
+  all 21 preserved registers (`s0`–`s8`, `gp` and `f20`–`f30`). The other six
+  functions check 16-to-32-bit sign extension (`register:10:2`) at `0x401024`,
+  Boolean results in byte 0 of `v0` (`register:8:1`) at `0x401034` and
+  `0x401040`, a 32-bit load at `0x40104c`, a void 32-bit store at `0x401058`
+  and a store returning its 32-bit pointer in `v0` at `0x401064`.
+- On MIPS64 N64 (`mips64.elf`, 226 facts including 173 ABI facts), the
+  ten-argument XOR at `0x401000` reads `a0`–`a3`/`t0`–`t3` and two 64-bit stack
+  slots at entry `sp` plus 0 and 8 bytes, with `extrapop=0`, `sp=register:e8:8`,
+  no fixed return-address location, and all 18 preserved registers (`s0`–`s8`,
+  `gp` and `f24`–`f31`). The other six functions check 32-to-64-bit sign
+  extension (`register:20:4`, plus 1 to prevent `<aggressivetrim signext="true"/>`
+  from trimming the bare extension) at `0x401034`, Boolean results in byte 0 of
+  `v0` (`register:10:1`) at `0x401044` and `0x401050`, a 64-bit load at
+  `0x40105c`, a void 32-bit store at `0x401068` and a store returning its 64-bit
+  pointer in `v0` at `0x401074`.
+
 #### C normalization
 
 `decompiler.py` compares tokens after normalizing whitespace, decimal and
@@ -1040,11 +1069,12 @@ names by position. Ghidra's `undefined2`, `undefined4` and `undefined8` match
 raw unsigned storage of the same width. The remaining tolerances are
 fixture-specific.
 
-- Ghidra's `long` and `ulong` are 64 bits on System V AMD64, AArch64 and RV64 and
-  32 bits on Win64, x86-32, ARM32 and RV32. Its `longlong` and `ulonglong` are 64 bits on
-  all seven. Accept the exact nested unsigned casts around the eight-operand
+- Ghidra's `long` and `ulong` are 64 bits on System V AMD64, AArch64, RV64 and MIPS64 and
+  32 bits on Win64, x86-32, ARM32, RV32 and MIPS32 O32. Its `longlong` and `ulonglong` are 64 bits on
+  all nine. Accept the exact nested unsigned casts around the eight-operand
   System V XOR, six-operand Win64 XOR, four-operand x86-32 XOR, ten-operand
-  AArch64 XOR, six-operand ARM32 XOR or ten-operand RV32/RV64 XOR. Check each operand, its order and the operator.
+  AArch64 XOR, six-operand ARM32 XOR, ten-operand RV32/RV64 XOR, six-operand
+  MIPS32 O32 XOR or ten-operand MIPS64 XOR. Check each operand, its order and the operator.
 - In `diamond`, the single unused 32-bit argument can disappear with the
   redundant branch. When Ghidra drops it, the exporter queries the compiler
   model separately for its storage. The `unused_param:0` fact checks the
@@ -1072,7 +1102,7 @@ checks with the headless setup above, use
 python3 tests/parity/run.py --case sysv --case arithmetic --case flow --case width \
     --case diamond --case loop --case calls --case switch --case relative --case typed \
     --case win64 --case win64-clang --case cdecl --case aapcs64 --case aapcs \
-    --case rv32 --case rv64
+    --case rv32 --case rv64 --case o32 --case mips64
 ```
 
 ### Jump tables and call graphs
