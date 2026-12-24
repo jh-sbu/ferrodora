@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **5,987 facts across
-64 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **7,518 facts across
+72 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -882,9 +882,8 @@ The 13 `.hex` fixtures and 4,096-input opcode sweeps per variant match all
 
 ## Analysis comparisons
 
-The runner enables Ghidra automatic analysis at the known entry `0x401000`
-for `arithmetic.elf`, `flow.elf`, `width.elf`, `diamond.elf`, `loop.elf`,
-`calls.elf`, `switch.elf`, `relative.elf`, `typed.elf`, `sysv.elf` and `win64.pe`.
+The runner enables Ghidra automatic analysis for the cases in `ANALYSIS`.
+It compares the root at `0x401000` or, on MSP430 and MSP430X, `0x4000`.
 It requires byte-identical output from repeated Ferrodora runs and compares
 facts by key, ignoring line order and rejecting duplicate keys. Function
 body ranges and basic block endpoints are inclusive. Jump and call references,
@@ -901,8 +900,9 @@ default RAM.
 
 ### Decompiled C
 
-The runner compares normalized C signatures and complete bodies for the
-entries pinned in `decompiler.py`. For each function it runs `decompile`
+The runner compares normalized C signatures and complete bodies for
+184 pinned binary functions in 41 cases. The two Windows compiler IDs
+bring the total to 203 function comparisons. For each function it runs `decompile`
 and `analyze --storage` twice with an explicit ABI. For default models
 it also requires byte-identical output with automatic selection.
 The independent `analyze` constant-return checks still run for the
@@ -1131,6 +1131,32 @@ for row in aapcs:armebv7-none-eabi:mix_six aapcs64:aarch64_be:mix_ten \
 done
 ```
 
+#### MSP430, SPARC and LoongArch storage
+
+All eight cases use the default compiler and `__stdcall`. Run
+`bash build-abi.sh` in [fixtures](fixtures/) with LLVM MC and llvm-objcopy
+23.1.4, LLD 23.1.1 and Python 3 to reproduce the files. The script records
+ELF flag selection and the conversion of the relocation-free SPARC32
+image from the SPARC V9 linker output.
+
+| Fixtures | Functions | Facts | Checks |
+| --- | ---: | ---: | --- |
+| `msp-abi.elf` | 4 | 211 | R12–R15, two stack words, saved SR, masked word load and stores, two-byte PC pop |
+| `msp430x.elf` | 3 | 71 | Mixed 16- and 32-bit register inputs, ordered stores, MOVA and four-byte RETA |
+| `sparc32.elf` | 4 | 162 | o0–o5, stack arguments at 0x5c and 0x60, loads, stores and delay slots |
+| `sparc64.elf` | 5 | 195 | Stack arguments at 0x8af and 0x8b7, delay slots and a SAVE/RESTORE register window |
+| `la32f.elf`, `la32d.elf`, `la64f.elf`, `la64d.elf` | 7 each | 223 each | a0–a7, two stack slots, ra, preserved integer and floating-point widths, sign extension, predicates and memory |
+
+TI's compiler specifications give a stack shift without an explicit
+return-address location. For these RET and RETA functions the exporter
+uses that width at entry SP. The MSP430 comparisons keep the word-access
+mask, argument order and access width when translating load/store helpers
+to C dereferences. Both TI models use 16-bit `int` and 32-bit `long`.
+The SPARC64 comparison removes only the two unreachable-block diagnostics
+at the SLEIGH register-window guards. It checks the XOR of both original
+arguments through the rotated registers. The separate [SPARC inventory](targets/sparc.md)
+records the open SPARC32 joined-return case.
+
 #### C normalization
 
 `decompiler.py` compares tokens after normalizing whitespace, decimal and
@@ -1139,12 +1165,11 @@ names by position. Ghidra's `undefined2`, `undefined4` and `undefined8` match
 raw unsigned storage of the same width. The remaining tolerances are
 fixture-specific.
 
-- Ghidra's `long` and `ulong` are 64 bits on System V AMD64, AArch64, RV64, MIPS64 and PPC64 and
-  32 bits on Win64, x86-32, ARM32, RV32, MIPS32 O32 and PPC32. Its `longlong` and `ulonglong` are 64 bits on
-  all eleven. Accept the exact nested unsigned casts around the eight-operand
-  System V XOR, six-operand Win64 XOR, four-operand x86-32 XOR, ten-operand
-  AArch64 XOR, six-operand ARM32 XOR, ten-operand RV32/RV64 XOR, six-operand
-  MIPS32 O32 XOR, ten-operand MIPS64 XOR or ten-operand PPC32/PPC64 XOR. Check each operand, its order and the operator.
+- Ghidra's `long` and `ulong` occupy 64 bits on System V AMD64, AArch64,
+  RV64, MIPS64, PPC64 and LoongArch64. They occupy 32 bits on all other
+  tested models, including SPARC64. The XOR checks use the exact width
+  and arity in `XOR_ROOTS` and accept only the matching unsigned cast chain
+  with every operand and operator in order.
 - In `diamond`, the single unused 32-bit argument can disappear with the
   redundant branch. When Ghidra drops it, the exporter queries the compiler
   model separately for its storage. The `unused_param:0` fact checks the
@@ -1172,7 +1197,12 @@ checks with the headless setup above, use
 python3 tests/parity/run.py --case sysv --case arithmetic --case flow --case width \
     --case diamond --case loop --case calls --case switch --case relative --case typed \
     --case win64 --case win64-clang --case cdecl --case aapcs64 --case aapcs \
-    --case rv32 --case rv64 --case o32 --case mips64 --case ppc32 --case ppc64
+    --case rv32 --case rv64 --case o32 --case mips64 --case ppc32 --case ppc64 \
+    --case stdcall --case stdcall-clang --case fastcall --case fastcall-clang \
+    --case thiscall --case thiscall-clang --case aapcs-be --case aapcs64-be \
+    --case o32-be --case mips64-be --case ppc32-be --case ppc64-be \
+    --case msp-abi --case msp430x --case sparc32 --case sparc64 \
+    --case la32f --case la32d --case la64f --case la64d
 ```
 
 ### Jump tables and call graphs

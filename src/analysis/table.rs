@@ -124,7 +124,7 @@ impl Function {
         }
         let (&site, ins) = self.instructions.range(pred..=block.end).next_back()?;
         let op = ins.ops.iter().position(|op| op.opcode == Cbranch)?;
-        let branch = self.ssa.operations[&(site, op)];
+        let branch = *self.ssa.operations.get(&(site, op))?;
         let condition = *self.ssa.values[branch].inputs.get(1)?;
         self.ssa.bound(condition, taken == successor, index)
     }

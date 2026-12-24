@@ -86,12 +86,21 @@ Ferrodora covers instruction lifting for both `sparc:BE:32:default` and
 `sparc:BE:64:default` via `SparcV9_32.sla` and `SparcV9_64.sla`
 (`Architecture::Sparc32` and `Architecture::Sparc64` in
 [packed.rs](../../../src/analysis/packed.rs), matching 8,282 inputs across both
-variants in [tests/parity/README.md](../README.md#sparc-v9-32-bit-and-64-bit-be)),
-but [ABI selection](../../../src/analysis/abi.rs) has no SPARC calling
-convention yet and no SPARC decompiled-C parity comparisons exist. Modeling
-`SparcV9_32.cspec` and `SparcV9_64.cspec` (register windows, stack bias,
-paired float/integer slots, `__nonwindowcall`) and decompiler parity for both
-SPARC V9 languages remain open.
+variants in [tests/parity/README.md](../README.md#sparc-v9-32-bit-and-64-bit-be)).
+
+The `sparc` ABI covers big-endian ELF32 machines 2 and 18 and ELF64
+machine 43. The default calling convention uses o0–o5 and returns a
+single word in o0. Analysis follows the SLEIGH DECOMPILE_MODE path and
+tracks a single saved register window. The tests cover both widths,
+delay-slot effects, the V9 stack bias and a windowed SPARC64 function.
+
+A SPARC32 SAVE / XOR / RET / RESTORE example is retained in
+[`tests/abi_signature.rs`](../../abi_signature.rs). Ghidra recovered a
+joined o1:o0 result for it while Ferrodora recovered o0. The Rust test
+checks register rotation and frame balance. Joined returns, nested
+windows, floating-point slots and `__nonwindowcall` remain open.
+
+See the [headless comparisons](../README.md#msp430-sparc-and-loongarch-storage) for fixtures and counts.
 
 ## Reproduce the inventory
 

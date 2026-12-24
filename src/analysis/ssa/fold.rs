@@ -164,6 +164,13 @@ fn evaluate(
             (IntAdd, Stack(off), Some(Known(k))) | (IntAdd, Known(k), Some(Stack(off))) => {
                 stack(off.wrapping_add(signed(k)))
             }
+            // MSP430 word accesses clear bit zero. Entry SP is word-aligned.
+            (IntAnd, Stack(off), Some(Known(0xfffe)))
+                if dst.size == 2
+                    && matches!(&program.format, crate::program::Format::Elf(e) if e.header.machine == 105) =>
+            {
+                stack(off & !1)
+            }
             (IntSub, Stack(off), Some(Known(k))) => stack(off.wrapping_sub(signed(k))),
             (IntSub, Stack(a), Some(Stack(b))) => known(a.wrapping_sub(b) as u64),
             (IntEqual, Stack(a), Some(Stack(b))) => Known(u64::from(a == b)),

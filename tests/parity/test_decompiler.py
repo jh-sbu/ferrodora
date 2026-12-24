@@ -134,6 +134,10 @@ class DecompilerParity(unittest.TestCase):
             ('mips64', 'ulong', 'uint64_t', 10),
             ('ppc32', 'uint', 'uint32_t', 10),
             ('ppc64', 'ulong', 'uint64_t', 10),
+            ('la32f', 'uint', 'uint32_t', 10),
+            ('la64d', 'ulong', 'uint64_t', 10),
+            ('sparc32', 'uint', 'uint32_t', 8),
+            ('sparc64', 'ulonglong', 'uint64_t', 8),
         ]:
             with self.subTest(kind=kind):
                 params = ', '.join(f'{word} a{i}' for i in range(count))
@@ -341,6 +345,37 @@ class DecompilerParity(unittest.TestCase):
         ghidra = {ENTRY: 'uint __thiscall swap(void *this,uint n) { uint uVar1; uVar1 = *(uint *)this; *(uint *)this = n; return uVar1; }'}
         ferro = {ENTRY: 'uint32_t f(uint32_t *p,uint32_t n) { uint32_t v2; v2 = load32(p); store32(p,n); return v2; }'}
         self.check_changes('thiscall', ghidra, ferro, [('load32', 'load16'), ('store32', 'store16'), ('return v2', 'return n')])
+
+    def test_msp430_word_masks_and_store_order(self):
+        ghidra = {0x4000: 'void f(ulong p, uint n, ulong q, uint m) { '
+                           '*(uint *)(p & 0xffff) = n; *(uint *)(q & 0xffff) = m; return; }'}
+        header = 'void f(uint32_t p, uint16_t n, uint32_t q, uint16_t m) { '
+        first = 'store16(((uint32_t)((uint64_t)p & 0xffff)),n); '
+        second = 'store16(((uint32_t)((uint64_t)q & 0xffff)),m); '
+        expected = c_facts('msp430x', ghidra)
+        for pair in [first + second, second + first, second, first + first]:
+            facts = c_facts('msp430x', {0x4000: header + pair + 'return; }'})
+            self.assertEqual(facts == expected, pair == first + second)
+        self.check_changes('msp-abi',
+            {ENTRY: 'uint read(uint p) { return *(uint *)(p & 0xfffe); }'},
+            {ENTRY: 'uint16_t f(uint16_t a) { uint16_t v4; v4 = load16(((uint16_t)((uint64_t)a & 0xfffe))); return v4; }'},
+            [('0xfffe', '0xffff'), ('load16', 'load32'), ('return v4', 'return a')])
+        self.check_changes('msp430x',
+            {ENTRY: 'void write(ulong p, uint n) { *(uint *)(p & 0xffff) = n; return; }'},
+            {ENTRY: 'void f(uint32_t a, uint16_t b) { store16(((uint32_t)((uint64_t)a & 0xffff)),b); return; }'},
+            [('0xffff', '0xfffe'), ('store16', 'store32'), (',b);', ',a);'), ('uint32_t a', 'uint16_t a')])
+
+    def test_sparc_window_diagnostics_preserve_expression(self):
+        addr = 0x401044
+        reference = {addr: '/* WARNING: Removing unreachable block (ram,0x00401044) */ '
+                           '/* WARNING: Removing unreachable block (ram,0x0040104c) */ '
+                           'ulonglong window(ulonglong a, ulonglong b) { return a ^ b; }'}
+        emitted = 'uint64_t f(uint64_t a,uint64_t b) { return ((uint64_t)((uint64_t)a ^ b)); }'
+        expected = c_facts('sparc64', reference)
+        self.assertEqual(expected, c_facts('sparc64', {addr: emitted}))
+        self.assertNotEqual(expected, c_facts('sparc64', {addr: emitted.replace('^', '|')}))
+        with self.assertRaises(ValueError):
+            c_facts('sparc64', {addr: reference[addr].replace('40104c', '401048')})
 
     def test_automatic_selection_must_match_explicit(self):
         for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'),

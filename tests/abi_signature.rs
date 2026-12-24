@@ -1350,3 +1350,123 @@ fn big_endian_subregisters_match_the_low_bytes_used_by_the_lifter() {
         }
     }
 }
+
+fn checked_storage(bytes: &[u8], entry: u64, cc: CallingConvention) -> (Function, String) {
+    use ferrodora::analysis::analyze_with_convention;
+    let program = Program::from_bytes(bytes).unwrap();
+    let function = analyze(&program, entry).unwrap();
+    let explicit = analyze_with_convention(&program, entry, cc).unwrap();
+    assert_eq!(function.signature, explicit.signature);
+    assert_eq!(function.decompile(), explicit.decompile());
+    assert!(function.frame.balanced(), "{:?}", function.frame);
+    assert!(analyze_with_convention(&program, entry, CallingConvention::Win64).is_err());
+    let mut buf = vec![];
+    function.write_storage(&mut buf).unwrap();
+    (function, String::from_utf8(buf).unwrap())
+}
+
+#[test]
+fn msp430_stack_masks_and_large_model_return_addresses() {
+    let (f, facts) = checked_storage(
+        include_bytes!("parity/fixtures/msp-abi.elf"),
+        0x4000,
+        CallingConvention::Msp430,
+    );
+    assert!(facts.contains("extrapop=2\nsp=register:2:2\nreturn_address=stack:0:2\n"));
+    assert!(facts.contains("preserved:4=register:4:2\n"));
+    assert!(facts.ends_with("param:4=stack:2:2\nparam:5=stack:4:2\nreturn=register:18:2\n"));
+    assert!(f.decompile().contains(" ^ arg5"));
+    assert!(!f.decompile().contains("load16"));
+    let bytes = include_bytes!("parity/fixtures/msp430x.elf");
+    let (f, facts) = checked_storage(bytes, 0x400e, CallingConvention::Msp430);
+    assert!(facts.contains("extrapop=4\nsp=register:4:4\nreturn_address=stack:0:4\n"));
+    assert!(facts.ends_with("param:2=register:38:4\nparam:3=register:3c:2\nreturn=void\n"));
+    let c = f.decompile();
+    assert_eq!(c.matches("store16(").count(), 2);
+    assert_eq!(c.matches("& 0xffff").count(), 2);
+    assert!(!c.contains("load32"));
+}
+
+#[test]
+fn sparc_biased_stack_and_window_restore_in_delay_slot() {
+    let bytes32 = include_bytes!("parity/fixtures/sparc32.elf");
+    let bytes64 = include_bytes!("parity/fixtures/sparc64.elf");
+    for (bytes, slots) in [
+        (
+            bytes32.as_slice(),
+            "param:6=stack:5c:4\nparam:7=stack:60:4\n",
+        ),
+        (
+            bytes64.as_slice(),
+            "param:6=stack:8af:8\nparam:7=stack:8b7:8\n",
+        ),
+    ] {
+        let (f, facts) = checked_storage(bytes, 0x401000, CallingConvention::Sparc);
+        assert_eq!(f.instructions[&0x401020].delay_slot_bytes, 4);
+        assert!(facts.contains(slots));
+        assert!(f.decompile().contains(" ^ arg7"));
+    }
+    // The same SAVE / XOR / RET / RESTORE sequence with a 96-byte
+    // SPARC32 frame. Check window rotation independently of joined returns.
+    let mut window32 = bytes32.to_vec();
+    window32[0x1000..0x1010].copy_from_slice(&[
+        0x9d, 0xe3, 0xbf, 0xa0, 0xb0, 0x1e, 0x00, 0x19, 0x81, 0xc7, 0xe0, 0x08, 0x81, 0xe8, 0x00,
+        0x00,
+    ]);
+    for (bytes, entry, min) in [
+        (window32.as_slice(), 0x401000, -96),
+        (bytes64.as_slice(), 0x401044, -176),
+    ] {
+        let (f, facts) = checked_storage(bytes, entry, CallingConvention::Sparc);
+        assert_eq!(f.frame.min_offset, min);
+        assert_eq!(facts.matches("preserved:").count(), 25);
+        let c = f.decompile();
+        assert!(c.contains("arg0 ^ arg1"), "{c}");
+        assert!(!c.contains("pcode_"));
+        assert!(!c.contains("arg2"));
+    }
+}
+
+#[test]
+fn loongarch_flags_select_saved_fp_width_independently_of_word_width() {
+    use ferrodora::analysis::Architecture::*;
+    for (bytes, arch, word, fp) in [
+        (
+            include_bytes!("parity/fixtures/la32d.elf").as_slice(),
+            LoongArch32Ilp32d,
+            4,
+            8,
+        ),
+        (
+            include_bytes!("parity/fixtures/la32f.elf"),
+            LoongArch32Ilp32f,
+            4,
+            4,
+        ),
+        (
+            include_bytes!("parity/fixtures/la64d.elf"),
+            LoongArch64Lp64d,
+            8,
+            8,
+        ),
+        (
+            include_bytes!("parity/fixtures/la64f.elf"),
+            LoongArch64Lp64f,
+            8,
+            4,
+        ),
+    ] {
+        let (f, facts) = checked_storage(bytes, 0x401000, CallingConvention::LoongArch);
+        assert_eq!(f.instructions[&0x401000].context.architecture(), arch);
+        assert!(facts.contains(&format!(
+            "return_address=register:{:x}:{word}\n",
+            0x100 + word
+        )));
+        assert!(facts.contains(&format!("preserved:1300=register:1300:{fp}\n")));
+        assert!(facts.contains(&format!(
+            "param:8=stack:0:{word}\nparam:9=stack:{word}:{word}\n"
+        )));
+        let (_, pred) = checked_storage(bytes, 0x401038, CallingConvention::LoongArch);
+        assert!(pred.ends_with(&format!("return=register:{:x}:1\n", 0x100 + 4 * word)));
+    }
+}

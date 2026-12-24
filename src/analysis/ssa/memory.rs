@@ -436,7 +436,9 @@ impl<'a> MemBuilder<'a> {
         let arch = ins.context.architecture();
         let mut conditional = false;
         for (index, op) in ins.ops.iter().enumerate() {
-            let op_id = self.graph.operations[&(pc, index)];
+            let Some(&op_id) = self.graph.operations.get(&(pc, index)) else {
+                continue; // SPARC physical window rotation skipped in decompiler mode
+            };
             // Read direct RAM operands before writing this op's output.
             // Direct transfer destinations are literals, not memory reads.
             for (i, v) in op.inputs.iter().enumerate() {

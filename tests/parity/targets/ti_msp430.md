@@ -84,12 +84,15 @@ lifting for both `TI_MSP430:LE:16:default` and `TI_MSP430X:LE:32:default` via
 `TI_MSP430.sla` and `TI_MSP430X.sla` (`Architecture::TiMsp430` and
 `Architecture::TiMsp430X` in [packed.rs](../../../src/analysis/packed.rs),
 matching 85,863 inputs across both variants in
-[tests/parity/README.md](../README.md#ti-msp430)), but
-[ABI selection](../../../src/analysis/abi.rs) has no TI_MSP430 calling
-convention yet and no TI_MSP430 decompiled-C parity comparisons exist. Modeling
-`TI_MSP430.cspec` and `TI_MSP430X.cspec` (`R12`..`R15` inputs and returns,
-2-byte vs 4-byte return-address stack shifts, multi-register joins, hidden
-returns) and decompiler parity for both TI_MSP430 languages remain open.
+[tests/parity/README.md](../README.md#ti-msp430)).
+
+The `msp430` ABI selects MSP430X for ELF flags 0x2d and MSP430 otherwise.
+The tests compare the default convention on both languages, including
+R12–R15, masked word accesses and the distinct RET and RETA stack shifts.
+MSP430 also exercises two stack arguments. Multi-register joins, variadic
+and aggregate storage, and MSP430X stack arguments remain open.
+
+See the [headless comparisons](../README.md#msp430-sparc-and-loongarch-storage) for fixtures and counts.
 
 ## Reproduce the inventory
 

@@ -119,7 +119,7 @@ impl Emitter<'_> {
                                 && matches!(value.kind, ExpressionKind::Parameter(_))
                                 && value.storage.space == STACK
                                 && e.output.is_some_and(|v| v.size == value.storage.size) => {}
-                        // The x86 return-address pop and call-site push are
+                        // Return-address pops and call-site pushes are
                         // implicit in the corresponding C transfers.
                         Opcode::Load
                             if return_pop(ins, op)
@@ -148,8 +148,22 @@ fn result_shift(arch: Architecture, v: Varnode) -> u64 {
 }
 
 fn return_pop(ins: &Instruction, op: &PcodeOp) -> bool {
-    ins.context.architecture().is_x86()
-        && ins.flow == Flow::Return
+    if ins.flow != Flow::Return {
+        return false;
+    }
+    let arch = ins.context.architecture();
+    // MSP430 masks or sign-extends the popped PC before RETURN. Identify
+    // the implicit load by the matching SP increment, excluding RETI.
+    if arch.is_msp430() {
+        let sp = abi::stack_pointer(arch).unwrap();
+        return op.output.is_some_and(|out| out.size == sp.size)
+            && ins.ops.iter().filter(|p| p.opcode == Opcode::Load).count() == 1
+            && ins.ops.iter().any(|p| {
+                p.opcode == Opcode::IntAdd && p.output == Some(sp)
+                    && matches!(p.inputs.as_slice(), [base, n] if *base == sp && n.space == CONSTANT && n.offset == u64::from(sp.size))
+            });
+    }
+    arch.is_x86()
         && ins.ops.iter().any(|transfer| {
             transfer.opcode == Opcode::Return && transfer.inputs.first() == op.output.as_ref()
         })
@@ -159,7 +173,7 @@ fn return_push(ins: &Instruction, e: &Effect, s: &Statements) -> bool {
     let Flow::Call { fallthrough, .. } = ins.flow else {
         return false;
     };
-    ins.context.architecture().is_x86()
+    (ins.context.architecture().is_x86() || ins.context.architecture().is_msp430())
         && matches!(s.values[&e.inputs[1]].kind, ExpressionKind::StackAddress(_))
         && s.values[&e.inputs[2]].kind == ExpressionKind::Constant(fallthrough)
 }

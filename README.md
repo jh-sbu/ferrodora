@@ -1,8 +1,8 @@
 # Ferrodora
 
 Ferrodora is an early Rust port of Ghidra. It inspects binaries headlessly
-and lifts x86 (16-, 32- and 64-bit), AArch64, ARM32, Thumb, RISC-V, MIPS and PowerPC instructions
-without external Rust dependencies.
+and lifts instructions across 39 processor modules without external Rust
+dependencies.
 
 ```sh
 cargo run -- info /path/to/program
@@ -325,18 +325,24 @@ which returns `0x7`. For the same entry, `analyze --c FILE ADDRESS` produces
 identical output. In Rust, call `Function::decompile()` to get a `String`
 or `Function::write_c(&mut writer)` to stream the C directly.
 
-On x86-64, `decompile` and `analyze` accept `--abi sysv-amd64` or `--abi win64`
-before any output option; on x86-32, they accept `--abi x86-cdecl`, `--abi x86-stdcall`,
-`--abi x86-fastcall` or `--abi x86-thiscall`. On AArch64,
-they accept `--abi aapcs64`; on ARM32, they accept `--abi aapcs`; on RISC-V,
-they accept `--abi riscv`; on MIPS, they accept `--abi mips-o32` or
-`--abi mips64`; on PowerPC, they accept `--abi ppc32` or `--abi ppc64`. The default
-is Win64 for PE32+, System V for other x86-64 images, `x86-stdcall` for x86 PE32,
-`x86-cdecl` for other x86-32 images, `aapcs64` for AArch64, `aapcs` for ARM32, `riscv` for RISC-V,
-`mips-o32` for MIPS32, `mips64` for MIPS64, `ppc32` for 32-bit-GPR PowerPC and
-`ppc64` for 64-bit-GPR PowerPC. The override applies during analysis,
-including register preservation
-across calls. For x86 Windows register conventions, select the model explicitly.
+Use `--abi NAME` before any output option to override the default for
+`decompile` or `analyze`. The override applies during analysis, including
+register preservation across calls.
+
+| Processor | Default ABI | Other selections |
+| --- | --- | --- |
+| x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | Either model |
+| x86-32 | `x86-stdcall` on PE32, otherwise `x86-cdecl` | Both models, `x86-fastcall`, `x86-thiscall` |
+| AArch64 | `aapcs64` | |
+| ARM32 and Thumb | `aapcs` | |
+| RISC-V | `riscv` | |
+| MIPS | `mips-o32` or `mips64` by register width | |
+| PowerPC | `ppc32` or `ppc64` by register width | |
+| MSP430 and MSP430X | `msp430` | |
+| SPARC V9 | `sparc` | |
+| LoongArch | `loongarch` | |
+
+Select Windows x86 register conventions explicitly.
 Ferrodora uses the immediate operand of a near `RET` to account for callee
 cleanup. A bounded scan of direct callees checks that their returns agree.
 Unresolved calls and conflicting cleanup leave the stack offset unknown.
@@ -346,6 +352,8 @@ Rust callers can use `analysis::analyze_with_convention`.
 cargo run -- decompile --abi sysv-amd64 tests/parity/fixtures/sysv.elf
 cargo run -- decompile --abi win64 tests/parity/fixtures/win64.pe
 cargo run -- decompile --abi x86-cdecl tests/parity/fixtures/cdecl.elf
+cargo run -- decompile --abi x86-fastcall tests/parity/fixtures/fastcall.pe
+cargo run -- decompile --abi x86-thiscall tests/parity/fixtures/thiscall.pe
 cargo run -- decompile --abi aapcs64 tests/parity/fixtures/aapcs64.elf
 cargo run -- decompile --abi aapcs tests/parity/fixtures/aapcs.elf
 cargo run -- decompile --abi riscv tests/parity/fixtures/rv32.elf
@@ -354,6 +362,9 @@ cargo run -- decompile --abi mips-o32 tests/parity/fixtures/o32.elf
 cargo run -- decompile --abi mips64 tests/parity/fixtures/mips64.elf
 cargo run -- decompile --abi ppc32 tests/parity/fixtures/ppc32.elf
 cargo run -- decompile --abi ppc64 tests/parity/fixtures/ppc64.elf
+cargo run -- decompile --abi msp430 tests/parity/fixtures/msp-abi.elf
+cargo run -- decompile --abi sparc tests/parity/fixtures/sparc64.elf 0x401044
+cargo run -- decompile --abi loongarch tests/parity/fixtures/la64d.elf
 cargo run -- analyze --abi sysv-amd64 --storage tests/parity/fixtures/sysv.elf 0x401000
 ```
 
@@ -532,14 +543,12 @@ calls. Demand-driven memory SSA tracks stack slots and mutable global
 addresses across blocks, joins and loops, forwarding store-to-load values
 and sub-width extracts while clobbering globals on unknown stores and
 clobbering stack slots below the call stack pointer (or the whole frame when
-a stack address escapes). Under known calling conventions (SysV AMD64, Win64,
-x86-32 conventions, AAPCS64, AAPCS, RISC-V, MIPS and PowerPC), calls preserve
-callee-saved registers and clobber volatile registers; unknown ABIs clobber
+a stack address escapes). Under the supported calling conventions, calls preserve
+callee-saved registers and clobber volatile registers. Unknown ABIs clobber
 all registers. Partial writes invalidate wider aliases, and predicated writes
 or unsupported computations remain unknown. A constant must agree across
 incoming paths, including loop back edges. The analyzer prints a C return
-statement when all reachable returns agree on a known ABI result (RAX, X0, R0,
-a0, v0 or r3). It does not reconstruct C calls, loops or conditionals.
+statement when all reachable returns agree on a known ABI result. It does not reconstruct C calls, loops or conditionals.
 
 Use `analyze --frame` (`Function::frame`) to inspect stack bounds, balance,
 escape status and classified stack slots (`local`, `param`, `return-address`,
@@ -676,17 +685,14 @@ control flow and constant returns, including a branch with a shared return,
 a countdown loop, integer arithmetic and two direct calls to one helper.
 Two more programs compare absolute and relative jump tables, including
 duplicate destinations. The runner compares [normalized C signatures,
-bodies and ABI storage](tests/parity/README.md#decompiled-c) for 140 binary
-functions across all 13 calling conventions in `src/analysis/abi.rs`: System V
-AMD64, Win64, x86-32 cdecl, stdcall, fastcall and thiscall, AArch64 `aapcs64`, ARM32 `aapcs`, RISC-V
-(RV32 and RV64) `riscv`, MIPS (`mips-o32` and `mips64`) and PowerPC (`ppc32`
-and `ppc64`). The suite covers
-sign extension, predicates, loads, stores, pointer returns and multi-argument
+bodies and ABI storage](tests/parity/README.md#decompiled-c) for 184 binary
+functions across all 16 calling conventions in `src/analysis/abi.rs`.
+The suite covers sign extension, predicates, loads, stores, pointer returns and multi-argument
 stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 5,987 facts matched across 64 cases** against the local Ghidra 12.3 DEV
+**All 7,518 facts matched across 72 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -711,10 +717,12 @@ thiscall, seven AArch64 `aapcs64` functions, seven ARM32
 `aapcs` functions, 14 RISC-V `riscv` functions (seven RV32 and seven RV64),
 14 MIPS functions (seven `mips-o32` and seven `mips64`) and 14 PowerPC
 functions (seven `ppc32` and seven `ppc64`). ARM32, AArch64, MIPS and
-PowerPC repeat all 42 functions in big-endian builds. Each Windows function
+PowerPC repeat all 42 functions in big-endian builds. The runner also
+compares seven MSP430 and MSP430X functions, nine SPARC functions and
+28 LoongArch functions across four builds. Each Windows function
 runs under both Ghidra Windows compiler IDs. The initial checks cover integer,
 Boolean and pointer values. The compiler matrix and broader feature suite
-remain open. The 5,987 facts across 64 cases include loader, lifting,
+remain open. The 7,518 facts across 72 cases include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
 function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11

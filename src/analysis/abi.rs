@@ -23,6 +23,9 @@ pub enum CallingConvention {
     Mips64,
     PowerPc32,
     PowerPc64,
+    Msp430,
+    Sparc,
+    LoongArch,
 }
 
 impl fmt::Display for CallingConvention {
@@ -41,6 +44,9 @@ impl fmt::Display for CallingConvention {
             Self::Mips64 => "mips64",
             Self::PowerPc32 => "ppc32",
             Self::PowerPc64 => "ppc64",
+            Self::Msp430 => "msp430",
+            Self::Sparc => "sparc",
+            Self::LoongArch => "loongarch",
         })
     }
 }
@@ -726,6 +732,178 @@ const PPC64_BE_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x41f0, 8, "f31"),
 ];
 
+// Register numbers are shared across word widths in these language families.
+const fn gpr(base: u64, index: u64, width: u32, name: &'static str) -> NamedRegister {
+    reg(base + index * width as u64, width, name)
+}
+
+const fn msp430(width: u32) -> Abi {
+    Abi {
+        convention: CallingConvention::Msp430,
+        stack_pointer: gpr(0, 1, width, "SP"),
+        return_register: gpr(0, 12, width, "R12"),
+        return_address_register: None,
+        param_registers: if width == 2 {
+            &MSP_PARAMS
+        } else {
+            &MSPX_PARAMS
+        },
+        callee_saved: if width == 2 { &MSP_SAVED } else { &MSPX_SAVED },
+        extrapop: width as i64,
+        // TI_MSP430X.cspec also starts the stack input list at +2.
+        stack_param_offset: 2,
+        stack_param_align: (width / 2) as i64,
+    }
+}
+const fn msp_params(w: u32) -> [NamedRegister; 4] {
+    [
+        gpr(0, 12, w, "R12"),
+        gpr(0, 13, w, "R13"),
+        gpr(0, 14, w, "R14"),
+        gpr(0, 15, w, "R15"),
+    ]
+}
+const fn msp_saved(w: u32) -> [NamedRegister; 10] {
+    [
+        gpr(0, 1, w, "SP"),
+        gpr(0, 2, w, "SR"),
+        gpr(0, 3, w, "R3"),
+        gpr(0, 4, w, "R4"),
+        gpr(0, 5, w, "R5"),
+        gpr(0, 6, w, "R6"),
+        gpr(0, 8, w, "R8"),
+        gpr(0, 9, w, "R9"),
+        gpr(0, 10, w, "R10"),
+        gpr(0, 11, w, "R11"),
+    ]
+}
+const MSP_PARAMS: [NamedRegister; 4] = msp_params(2);
+const MSPX_PARAMS: [NamedRegister; 4] = msp_params(4);
+const MSP_SAVED: [NamedRegister; 10] = msp_saved(2);
+const MSPX_SAVED: [NamedRegister; 10] = msp_saved(4);
+
+const fn sparc_params(w: u32) -> [NamedRegister; 6] {
+    [
+        gpr(0, 8, w, "o0"),
+        gpr(0, 9, w, "o1"),
+        gpr(0, 10, w, "o2"),
+        gpr(0, 11, w, "o3"),
+        gpr(0, 12, w, "o4"),
+        gpr(0, 13, w, "o5"),
+    ]
+}
+const fn sparc_saved(w: u32) -> [NamedRegister; 26] {
+    [
+        gpr(0, 0, w, "g0"),
+        gpr(0, 1, w, "g1"),
+        gpr(0, 2, w, "g2"),
+        gpr(0, 3, w, "g3"),
+        gpr(0, 4, w, "g4"),
+        gpr(0, 5, w, "g5"),
+        gpr(0, 6, w, "g6"),
+        gpr(0, 7, w, "g7"),
+        gpr(0, 14, w, "sp"),
+        gpr(0, 16, w, "l0"),
+        gpr(0, 17, w, "l1"),
+        gpr(0, 18, w, "l2"),
+        gpr(0, 19, w, "l3"),
+        gpr(0, 20, w, "l4"),
+        gpr(0, 21, w, "l5"),
+        gpr(0, 22, w, "l6"),
+        gpr(0, 23, w, "l7"),
+        gpr(0, 24, w, "i0"),
+        gpr(0, 25, w, "i1"),
+        gpr(0, 26, w, "i2"),
+        gpr(0, 27, w, "i3"),
+        gpr(0, 28, w, "i4"),
+        gpr(0, 29, w, "i5"),
+        gpr(0, 30, w, "fp"),
+        gpr(0, 31, w, "i7"),
+        reg(0x5010, 1, "didrestore"),
+    ]
+}
+const SPARC32_PARAMS: [NamedRegister; 6] = sparc_params(4);
+const SPARC64_PARAMS: [NamedRegister; 6] = sparc_params(8);
+const SPARC32_SAVED: [NamedRegister; 26] = sparc_saved(4);
+const SPARC64_SAVED: [NamedRegister; 26] = sparc_saved(8);
+const fn sparc(width: u32) -> Abi {
+    Abi {
+        convention: CallingConvention::Sparc,
+        stack_pointer: gpr(0, 14, width, "sp"),
+        return_register: gpr(0, 8, width, "o0"),
+        return_address_register: None,
+        param_registers: if width == 4 {
+            &SPARC32_PARAMS
+        } else {
+            &SPARC64_PARAMS
+        },
+        callee_saved: if width == 4 {
+            &SPARC32_SAVED
+        } else {
+            &SPARC64_SAVED
+        },
+        extrapop: 0,
+        // SPARC V9 adds a 2047-byte bias to the 176-byte frame.
+        stack_param_offset: if width == 4 { 0x5c } else { 0x8af },
+        stack_param_align: width as i64,
+    }
+}
+
+const fn loong_params(w: u32) -> [NamedRegister; 8] {
+    [
+        gpr(0x100, 4, w, "a0"),
+        gpr(0x100, 5, w, "a1"),
+        gpr(0x100, 6, w, "a2"),
+        gpr(0x100, 7, w, "a3"),
+        gpr(0x100, 8, w, "a4"),
+        gpr(0x100, 9, w, "a5"),
+        gpr(0x100, 10, w, "a6"),
+        gpr(0x100, 11, w, "a7"),
+    ]
+}
+const fn loong_saved(w: u32, fp: u32) -> [NamedRegister; 19] {
+    [
+        gpr(0x100, 3, w, "sp"),
+        gpr(0x100, 22, w, "fp"),
+        gpr(0x100, 23, w, "s0"),
+        gpr(0x100, 24, w, "s1"),
+        gpr(0x100, 25, w, "s2"),
+        gpr(0x100, 26, w, "s3"),
+        gpr(0x100, 27, w, "s4"),
+        gpr(0x100, 28, w, "s5"),
+        gpr(0x100, 29, w, "s6"),
+        gpr(0x100, 30, w, "s7"),
+        gpr(0x100, 31, w, "s8"),
+        reg(0x1300, fp, "fs0"),
+        reg(0x1320, fp, "fs1"),
+        reg(0x1340, fp, "fs2"),
+        reg(0x1360, fp, "fs3"),
+        reg(0x1380, fp, "fs4"),
+        reg(0x13a0, fp, "fs5"),
+        reg(0x13c0, fp, "fs6"),
+        reg(0x13e0, fp, "fs7"),
+    ]
+}
+const LA32_PARAMS: [NamedRegister; 8] = loong_params(4);
+const LA64_PARAMS: [NamedRegister; 8] = loong_params(8);
+const fn loongarch(width: u32, saved: &'static [NamedRegister]) -> Abi {
+    Abi {
+        convention: CallingConvention::LoongArch,
+        stack_pointer: gpr(0x100, 3, width, "sp"),
+        return_register: gpr(0x100, 4, width, "a0"),
+        return_address_register: Some(gpr(0x100, 1, width, "ra")),
+        param_registers: if width == 4 {
+            &LA32_PARAMS
+        } else {
+            &LA64_PARAMS
+        },
+        callee_saved: saved,
+        extrapop: 0,
+        stack_param_offset: 0,
+        stack_param_align: width as i64,
+    }
+}
+
 impl CallingConvention {
     pub(super) fn callee_cleanup(self) -> bool {
         matches!(
@@ -791,6 +969,14 @@ impl Abi {
 
     fn for_target(arch: Architecture, windows: bool) -> Option<Self> {
         Some(match arch {
+            Architecture::TiMsp430 => msp430(2),
+            Architecture::TiMsp430X => msp430(4),
+            Architecture::Sparc32 => sparc(4),
+            Architecture::Sparc64 => sparc(8),
+            Architecture::LoongArch32Ilp32f => loongarch(4, &const { loong_saved(4, 4) }),
+            Architecture::LoongArch32Ilp32d => loongarch(4, &const { loong_saved(4, 8) }),
+            Architecture::LoongArch64Lp64f => loongarch(8, &const { loong_saved(8, 4) }),
+            Architecture::LoongArch64Lp64d => loongarch(8, &const { loong_saved(8, 8) }),
             Architecture::X86_64 if windows => Self {
                 convention: CallingConvention::Win64,
                 stack_pointer: reg(0x20, 8, "RSP"),
@@ -1006,11 +1192,20 @@ impl Abi {
 
     /// True if `v` lies wholly within a callee-saved register.
     pub fn is_callee_saved(&self, v: Varnode) -> bool {
-        v.space == REGISTER
-            && self.callee_saved.iter().any(|r| {
-                let end = r.varnode.offset + u64::from(r.varnode.size);
-                v.offset >= r.varnode.offset && v.offset.saturating_add(u64::from(v.size)) <= end
-            })
+        if v.space != REGISTER {
+            return false;
+        }
+        let end = v.offset.saturating_add(u64::from(v.size));
+        // Backing slots for the previous SPARC window survive nested calls.
+        if self.convention == CallingConvention::Sparc
+            && v.offset >= 0x500
+            && end <= 0x500 + 16 * u64::from(self.stack_pointer.varnode.size)
+        {
+            return true;
+        }
+        self.callee_saved.iter().any(|r| {
+            v.offset >= r.varnode.offset && end <= r.varnode.offset + u64::from(r.varnode.size)
+        })
     }
 }
 
@@ -1157,6 +1352,8 @@ impl FunctionSignature {
             }
             if !written_callee_saved.contains(&reg.varnode)
                 || (abi.convention == CallingConvention::Aapcs && reg.name == "pc")
+                // SLEIGH uses this synthetic flag to mark a completed RESTORE.
+                || (abi.convention == CallingConvention::Sparc && reg.name == "didrestore")
             {
                 preserved.push(reg);
                 continue;
@@ -1400,6 +1597,15 @@ fn traces_to_input(ssa: &Ssa, id: ValueId, target: Varnode) -> (bool, Option<i64
                     return (false, None);
                 }
                 saw_input = true;
+            }
+            Definition::Extract { shift: 0 }
+                if v.inputs.len() == 1
+                    && v.storage.is_some_and(|r| r.size == target.size)
+                    && ssa.values[v.inputs[0]]
+                        .storage
+                        .is_some_and(|r| r.size == target.size) =>
+            {
+                stack.push(v.inputs[0])
             }
             Definition::Op {
                 opcode: Opcode::Copy | Opcode::Cast,

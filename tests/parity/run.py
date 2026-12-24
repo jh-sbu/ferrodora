@@ -10,11 +10,19 @@ import struct
 import tempfile
 from typing import NamedTuple
 
-from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
+from decompiler import ENTRY, EXTRA_ENTRIES, entry_for, c_facts, split_function
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'msp430x.elf': '14440bc612f4cb117eb0035cf7b4b19316e80056d3c39adb12c7c5d7bf48f144',
+    'msp-abi.elf': '62fe3489253a916a9d2fb99b982872404c5e1ac90d06e222f9e125568cd0bf3b',
+    'sparc64.elf': 'f6dba0bd5d093270ee0c901c92ce3eecdf63555ec023831f53e2448bfaa2b0a9',
+    'sparc32.elf': '24e9cd21b4edd1ccbd4dbaeb3a1734312e89e9a0f65530bbc7067a1812fbc7f3',
+    'la64f.elf': '9a4da4a426f4a006f59ef33771dbbca673fe66a1f0bb7579c84dead696518518',
+    'la64d.elf': '005f9743995af4da84b61e4bf4ffb8691ddd459c3988bc9e6349b096d36522da',
+    'la32f.elf': 'c05379178531d1412fe93a478470a821d20ae6cf62d37892e7ecd1a94f266773',
+    'la32d.elf': '8cdb53530dc38027871a337a69e60fb2c164c136991df8e58e927c23dbac761a',
     'o32-be.elf': '708e4d7211aeed0765179e58b1e8089201a4581fc02192dd0debca66877a8a47',
     'mips64-be.elf': '4177c31920fa87b0364a0a01b0b29b8f6df247e8b28b182cf229eeb6fe10827d',
     'ppc64-be.elf': 'c9641d0989baec9ae32ced4f2d04adc4ed72f189ed173124f0fef0ea62b58df2',
@@ -95,6 +103,12 @@ PPC32 = Target('ppc32', 'PowerPC:LE:32:default', 'default', '__stdcall')
 PPC64 = Target('ppc64', 'PowerPC:LE:64:default', 'default', '__stdcall')
 WIN32 = ('stdcall', 'fastcall', 'thiscall')
 ANALYSIS = {
+    'msp-abi': Target('msp430', 'TI_MSP430:LE:16:default', 'default', '__stdcall'),
+    'msp430x': Target('msp430', 'TI_MSP430X:LE:32:default', 'default', '__stdcall'),
+    'sparc32': Target('sparc', 'sparc:BE:32:default', 'default', '__stdcall'),
+    'sparc64': Target('sparc', 'sparc:BE:64:default', 'default', '__stdcall'),
+    **{f'la{bits}{fp}': Target('loongarch', f'Loongarch:LE:{bits}:{model}{fp}', 'default', '__stdcall')
+       for bits, model in [(32, 'ilp32'), (64, 'lp64')] for fp in 'fd'},
     **{cc + suffix: Target('x86-' + cc, 'x86:LE:32:default', compiler, '__' + cc)
        for cc in WIN32 for suffix, compiler in [('', 'windows'), ('-clang', 'clangwindows')]},
     **dict.fromkeys(('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width',
@@ -222,7 +236,7 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
     target = ANALYSIS[kind]
     # Both Windows compiler IDs decompile the same PE and have the same pinned entries.
     sample = Path(fixture).stem.removesuffix('-be')
-    entries = (ENTRY, *EXTRA_ENTRIES.get(sample, ()))
+    entries = (entry_for(sample), *EXTRA_ENTRIES.get(sample, ()))
     exported = {addr: ghidra.pop(f'c:{addr:x}') for addr in entries}
     emitted = {}
     for addr in entries:
@@ -301,7 +315,7 @@ def main():
                 target = ANALYSIS[kind]
                 command = [headless, tmp, 'project-' + kind, '-import', imported,
                            '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
-                           '-postScript', 'FlowFacts.java', output, target.prototype, kind, '-deleteProject']
+                           '-postScript', 'FlowFacts.java', output, target.prototype, kind, hex(entry_for(kind)), '-deleteProject']
             if kind == 'raw':
                 command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
             if kind == 'fixups':
@@ -320,7 +334,7 @@ def main():
                 if kind in CALL_GRAPHS:
                     command = [args.ferrodora, 'callgraph', fixture]
                 else:
-                    command = [args.ferrodora, 'analyze', fixture, '0x401000']
+                    command = [args.ferrodora, 'analyze', fixture, hex(entry_for(kind))]
                 ferro = parse_facts(repeat(command).splitlines())
                 if kind in ANALYSIS:
                     compare_decompilation(kind, args.ferrodora, fixture, ghidra, ferro)

@@ -1,4 +1,4 @@
-"""Compare the small C subset emitted for the pinned x86-64 programs.
+"""Compare the small C subset emitted for the pinned programs.
 
 Keep all tokens by default. Each non-lexical rewrite below requires the
 specific widths and statement shape that make the two spellings equivalent.
@@ -6,7 +6,19 @@ specific widths and statement shape that make the two spellings equivalent.
 import re
 
 ENTRY = 0x401000
+
+
+def entry_for(kind):
+    return 0x4000 if kind in ('msp-abi', 'msp430x') else ENTRY
+
+
 EXTRA_ENTRIES = {
+    'msp-abi': (0x4014, 0x4018, 0x401e),
+    'msp430x': (0x4006, 0x400e),
+    'sparc32': (0x401028, 0x401030, 0x401038),
+    'sparc64': (0x401028, 0x401030, 0x401038, 0x401044),
+    **dict.fromkeys(('la32f', 'la32d', 'la64f', 'la64d'),
+                    (0x401030, 0x401038, 0x401040, 0x401048, 0x401050, 0x401058)),
     **dict.fromkeys(('stdcall', 'fastcall', 'thiscall'), (0x401020, 0x401030, 0x401040)),
     'ppc64': (0x401030, 0x401038, 0x40104c, 0x401060, 0x401068, 0x401070),
     'ppc32': (0x401030, 0x401038, 0x40104c, 0x401060, 0x401068, 0x401070),
@@ -32,6 +44,7 @@ TYPES = {
     'bool': 'bool', '_Bool': 'bool', 'void': 'void',
 }
 LONG32_TYPES = {**TYPES, 'long': 'i32', 'ulong': 'u32'}
+MSP_TYPES = {**LONG32_TYPES, 'int': 'i16', 'uint': 'u16'}
 TOKEN = re.compile(r'0x[0-9a-fA-F]+|[0-9]+|[A-Za-z_]\w*|==|!=|<=|>=|\S')
 IDENT = re.compile(r'[A-Za-z_]\w*')
 
@@ -150,12 +163,45 @@ def typed_body(result, args, body):
     return body
 
 
+XOR_ROOTS = {
+    'msp-abi': (6, 'u16'),
+    **dict.fromkeys(('cdecl', 'stdcall', 'fastcall'), (4, 'u32')),
+    **dict.fromkeys(('aapcs', 'o32'), (6, 'u32')),
+    'sparc32': (8, 'u32'),
+    **dict.fromkeys(('rv32', 'ppc32', 'la32f', 'la32d'), (10, 'u32')),
+    'win64': (6, 'u64'),
+    **dict.fromkeys(('sysv', 'sparc64'), (8, 'u64')),
+    **dict.fromkeys(('aapcs64', 'rv64', 'mips64', 'ppc64', 'la64f', 'la64d'), (10, 'u64')),
+}
+
+
+def msp_body(body, width):
+    # Keep the exact order, address masks and widths on these word accesses.
+    address = rf'\( \( {width} \) \( \( u64 \) (arg\d+) & (\d+) \) \)'
+    load = re.fullmatch(r'u16 (v\d+) ; \1 = load16 \( ' + address + r' \) ; return \1 ;', body)
+    if load:
+        return f'return * ( u16 * ) ( {load[2]} & {load[3]} ) ;'
+    return re.sub(r'store16 \( ' + address + r' , (arg\d+) \) ;',
+                  r'* ( u16 * ) ( \1 & \2 ) = \3 ;', body)
+
+
 def c_facts(kind, functions):
     """Normalize one export independently. Function names map to entry addresses."""
     if kind in ('fastcall', 'thiscall'):
         # The prototype name is checked independently in the ABI facts.
         functions = {addr: code.replace('__' + kind + ' ', '', 1) for addr, code in functions.items()}
-    types = LONG32_TYPES if kind in ('stdcall', 'fastcall', 'thiscall', 'win64', 'cdecl', 'aapcs', 'rv32', 'o32', 'ppc32') else TYPES
+    if kind == 'sparc64':
+        # Ghidra prunes SLEIGH's physical register-window emulation at
+        # DECOMPILE_MODE guards. Only strip those two precise diagnostics.
+        functions = {addr: re.sub(r'^/\* WARNING: Removing unreachable block \(ram,0x00401044\) \*/ '
+                                  r'/\* WARNING: Removing unreachable block \(ram,0x0040104c\) \*/ ', '', code)
+                     if addr == 0x401044 else code for addr, code in functions.items()}
+    types = LONG32_TYPES if kind in (
+        'sparc32', 'sparc64', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
+        'win64', 'cdecl', 'aapcs', 'rv32', 'o32', 'ppc32',
+    ) else TYPES
+    if kind in ('msp-abi', 'msp430x'):
+        types = MSP_TYPES
     parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
     if len(symbols) != len(parsed):
@@ -183,11 +229,14 @@ def c_facts(kind, functions):
                     body = 'return * arg0 ^ arg1 ;'
                 if re.fullmatch(r'u32 (v\d+|uVar\d+) ; \1 = (?:load32 \( arg0 \)|\* arg0) ; (?:store32 \( arg0 , arg1 \)|\* arg0 = arg1) ; return \1 ;', body):
                     body = 'u32 old = * arg0 ; * arg0 = arg1 ; return old ;'
-        xor = {'stdcall': (4, 'u32'), 'fastcall': (4, 'u32'), 'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32'), 'aapcs64': (10, 'u64'),
-               'aapcs': (6, 'u32'), 'rv32': (10, 'u32'), 'rv64': (10, 'u64'),
-               'o32': (6, 'u32'), 'mips64': (10, 'u64'),
-               'ppc32': (10, 'u32'), 'ppc64': (10, 'u64')}.get(kind)
-        if xor and addr == ENTRY and result == xor[1] and args == [xor[1]] * xor[0]:
+        if kind in ('msp-abi', 'msp430x'):
+            body = msp_body(body, 'u16' if kind == 'msp-abi' else 'u32')
+        xor = XOR_ROOTS.get(kind)
+        if kind == 'sparc64' and addr == 0x401044:
+            xor = (2, 'u64')
+        elif addr != entry_for(kind):
+            xor = None
+        if xor and result == xor[1] and args == [xor[1]] * xor[0]:
             # Every XOR operand and intermediate already has the unsigned word
             # type. Accept only the exact cast chain in the original order.
             arity, width = xor
@@ -196,7 +245,7 @@ def c_facts(kind, functions):
                 expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
-        if kind == 'typed' or (kind in ('stdcall', 'fastcall', 'thiscall', 'win64', 'cdecl', 'aapcs64', 'aapcs', 'rv32', 'rv64', 'o32', 'mips64', 'ppc32', 'ppc64') and addr != ENTRY):
+        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind == 'thiscall')):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

@@ -1,4 +1,4 @@
-// Compare x86-64 instructions and data flow after automatic analysis.
+// Compare instructions and data flow after automatic analysis.
 // @category Ferrodora
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.DecompInterface;
@@ -37,6 +37,11 @@ public class FlowFacts extends GhidraScript {
         out.printf("abi:%x:sp=%s%n", entry, operand(new Varnode(sp.getAddress(), sp.getNumBytes())));
         for (var address : abi.getReturnAddress())
             out.printf("abi:%x:return_address=%s%n", entry, operand(address));
+        // TI's models specify the PC pop with stackshift, without a
+        // returnaddress element. RET and RETA read it at entry SP.
+        if (currentProgram.getLanguageID().toString().startsWith("TI_MSP430")
+                && abi.getReturnAddress().length == 0 && abi.getStackshift() > 0)
+            out.printf("abi:%x:return_address=stack:0:%d%n", entry, abi.getStackshift());
         // The Win64 unaffected list also includes a RAM range at address zero.
         for (var reg : abi.getUnaffectedList())
             if (reg.isRegister() && !reg.getAddress().equals(sp.getAddress()))
@@ -77,7 +82,7 @@ public class FlowFacts extends GhidraScript {
 
     public void run() throws Exception {
         try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
-            var function = getFunctionAt(toAddr(0x401000));
+            var function = getFunctionAt(toAddr(getScriptArgs().length > 3 ? Long.decode(getScriptArgs()[3]) : 0x401000L));
             var body = function.getBody();
             out.printf("entry=%x%n", function.getEntryPoint().getOffset());
             for (var range : body)

@@ -311,6 +311,22 @@ fn callee_pop(program: &Program<'_>, abi: &Abi, target: u64, visits: &mut usize)
     pop
 }
 
+// SparcV9.sinc guards the physical register-window backing store with
+// DECOMPILE_MODE. Take that local branch during analysis while keeping the
+// original instruction and operation indices intact for raw p-code export.
+fn window_skip(arch: Architecture, op: &crate::pcode::PcodeOp) -> Option<usize> {
+    if matches!(arch, Architecture::Sparc32 | Architecture::Sparc64)
+        && op.opcode == Opcode::Cbranch
+        && let [delta, mode] = op.inputs.as_slice()
+        && delta.space == CONSTANT
+        && mode.space == REGISTER
+        && mode.offset == 0x5020
+    {
+        return usize::try_from(delta.offset).ok();
+    }
+    None
+}
+
 impl Builder {
     fn view(&mut self, v: Varnode, id: ValueId) -> ValueId {
         if let Some(&view) = self.views.get(&(id, v)) {
@@ -494,6 +510,29 @@ impl Builder {
         }
     }
 
+    // Keep one saved caller window in the SLEIGH s_l0..s_i7 slots.
+    // Ordinary SSA reads let a restore in a successor block find its save.
+    fn rotate_window(&mut self, start: u64, width: u32, save: bool) {
+        for index in 0..16 {
+            let offset = index * u64::from(width);
+            let reg = Varnode {
+                space: REGISTER,
+                offset: 16 * u64::from(width) + offset,
+                size: width,
+            };
+            let slot = Varnode {
+                offset: 0x500 + offset,
+                ..reg
+            };
+            let (from, to) = if save { (reg, slot) } else { (slot, reg) };
+            let source = self.register(start, from);
+            let id = self
+                .graph
+                .add(Some(to), Definition::Extract { shift: 0 }, vec![source]);
+            self.blocks.get_mut(&start).unwrap().writes.insert(to, id);
+        }
+    }
+
     fn instruction(
         &mut self,
         start: u64,
@@ -506,7 +545,23 @@ impl Builder {
         let mut conditional = false;
         let mut local_skip: Option<ValueId> = None;
         let next_pc = ins.range.end().wrapping_add(1);
+        let mut resume = 0;
         for (index, op) in ins.ops.iter().enumerate() {
+            if index < resume {
+                continue;
+            }
+            if let Some(delta) = window_skip(arch, op) {
+                resume = index.saturating_add(delta);
+                // SAVE rotates outputs into inputs after the guard. RESTORE
+                // rotates inputs into outputs before the guard.
+                let width = arch.pointer_size();
+                let save = ins.ops.get(resume).is_some_and(|op| {
+                    op.output
+                        .is_some_and(|r| r.space == REGISTER && r.offset == 24 * u64::from(width))
+                });
+                self.rotate_window(start, width, save);
+                continue;
+            }
             let mut inputs = Vec::with_capacity(op.inputs.len());
             for (slot, &v) in op.inputs.iter().enumerate() {
                 let id = match v.space {
@@ -796,7 +851,7 @@ impl Builder {
             .abi
             .as_ref()
             .filter(|a| !a.convention.callee_cleanup())
-            .map_or(0, |a| a.stack_param_offset);
+            .map_or(0, |a| a.stack_param_offset.max(a.extrapop));
         let snapshot = |graph: &Ssa| memory::snapshot(graph, &self.call_sp);
         let mut facts = snapshot(&self.graph);
         let mut passes = 0;

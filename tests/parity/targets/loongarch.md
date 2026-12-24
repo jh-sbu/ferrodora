@@ -103,12 +103,16 @@ four compiled SLA tables (`Architecture::LoongArch32Ilp32f`,
 `Architecture::LoongArch32Ilp32d`, `Architecture::LoongArch64Lp64f` and
 `Architecture::LoongArch64Lp64d` in
 [packed.rs](../../../src/analysis/packed.rs), matching 16,564 inputs in
-[tests/parity/README.md](../README.md#loongarch-32-bit-and-64-bit)), but
-[ABI selection](../../../src/analysis/abi.rs) has no Loongarch calling
-convention yet and no Loongarch decompiled-C parity comparisons exist.
-Modeling `ilp32f`, `ilp32d`, `lp64f` and `lp64d` conventions (including joined
-integer/float pairs, `iocsr`, CSR globals, and `ra` return handling) and
-decompiler parity across all 4 pairs remain open.
+[tests/parity/README.md](../README.md#loongarch-32-bit-and-64-bit)).
+
+The `loongarch` ABI covers all four language IDs. Machine 258, ELF class
+and the low three flag bits select the language as in `Loongarch.opinion`.
+The tests compare register and stack arguments, integer and pointer
+returns, ra and all preserved registers, including the different fs0–fs7
+widths in the F and D variants. Floating-point argument allocation and
+joined returns remain open.
+
+See the [headless comparisons](../README.md#msp430-sparc-and-loongarch-storage) for fixtures and counts.
 
 ## Reproduce the inventory
 

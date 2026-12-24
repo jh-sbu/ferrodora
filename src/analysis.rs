@@ -968,6 +968,8 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
     use Architecture::*;
     let arch = match &program.format {
         Format::Elf(e) => match (e.header.machine, e.header.class, e.header.endian) {
+            (2 | 18, Class::Elf32, Endian::Big) => Some(Sparc32),
+            (43, Class::Elf64, Endian::Big) => Some(Sparc64),
             (3, Class::Elf32, Endian::Little) => Some(X86_32),
             (4, Class::Elf32, Endian::Big) => Some(M68000),
             (8, Class::Elf32, Endian::Big) => Some(Mips32Be),
@@ -983,6 +985,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             }
             (62, Class::Elf64, Endian::Little) => Some(X86_64),
             (83, Class::Elf32, Endian::Little) => Some(Avr8),
+            (105, Class::Elf32, Endian::Little) if e.header.flags == 0x2d => Some(TiMsp430X),
             (105, Class::Elf32, Endian::Little) => Some(TiMsp430),
             (118, Class::Elf32, Endian::Little) => Some(DsPic30F),
             (183, Class::Elf64, Endian::Little) => Some(AArch64),
@@ -992,6 +995,14 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             (183, Class::Elf32, Endian::Big) => Some(AArch64BeIlp32),
             (243, Class::Elf32, Endian::Little) => Some(RiscV32),
             (243, Class::Elf64, Endian::Little) => Some(RiscV64),
+            // Loongarch.opinion uses the low three ELF flag bits.
+            (258, class, Endian::Little) => match (class, e.header.flags & 7) {
+                (Class::Elf32, 1 | 2) => Some(LoongArch32Ilp32f),
+                (Class::Elf32, 3) => Some(LoongArch32Ilp32d),
+                (Class::Elf64, 2) => Some(LoongArch64Lp64f),
+                (Class::Elf64, 1 | 3) => Some(LoongArch64Lp64d),
+                _ => None,
+            },
             _ => None,
         },
         Format::Pe(p) if p.width == crate::pe::PeWidth::Pe32 => match p.machine {

@@ -237,7 +237,9 @@ impl Function {
                             .iter()
                             .enumerate()
                             .filter(|(index, op)| {
-                                let op_id = self.ssa.operations[&(pc, *index)];
+                                let Some(&op_id) = self.ssa.operations.get(&(pc, *index)) else {
+                                    return false;
+                                };
                                 if op.opcode == Opcode::Store {
                                     self.ssa.values[op_id].inputs.get(2) == Some(&source)
                                 } else {
