@@ -13,6 +13,9 @@ pub enum CallingConvention {
     SysVAmd64,
     Win64,
     X86Cdecl,
+    X86Stdcall,
+    X86Fastcall,
+    X86Thiscall,
     Aapcs64,
     Aapcs,
     Riscv,
@@ -28,6 +31,9 @@ impl fmt::Display for CallingConvention {
             Self::SysVAmd64 => "sysv-amd64",
             Self::Win64 => "win64",
             Self::X86Cdecl => "x86-cdecl",
+            Self::X86Stdcall => "x86-stdcall",
+            Self::X86Fastcall => "x86-fastcall",
+            Self::X86Thiscall => "x86-thiscall",
             Self::Aapcs64 => "aapcs64",
             Self::Aapcs => "aapcs",
             Self::Riscv => "riscv",
@@ -65,7 +71,7 @@ pub struct Abi {
     pub return_address_register: Option<NamedRegister>,
     pub param_registers: &'static [NamedRegister],
     pub callee_saved: &'static [NamedRegister],
-    /// Bytes popped from the stack by a callee's return instruction (e.g. 8 on x86-64).
+    /// Fixed return stack shift, excluding any variable RET immediate.
     pub extrapop: i64,
     /// First stack parameter offset relative to SP at function entry.
     pub stack_param_offset: i64,
@@ -131,6 +137,17 @@ const X86_32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x14, 4, "EBP"),
     reg(0x18, 4, "ESI"),
     reg(0x1c, 4, "EDI"),
+];
+
+const WIN32_PARAMS: &[NamedRegister] = &[reg(4, 4, "ECX"), reg(8, 4, "EDX")];
+const WIN32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x0c, 4, "EBX"),
+    reg(0x10, 4, "ESP"),
+    reg(0x14, 4, "EBP"),
+    reg(0x18, 4, "ESI"),
+    reg(0x1c, 4, "EDI"),
+    reg(0x20a, 1, "DF"),
+    reg(0x110, 4, "FS_OFFSET"),
 ];
 
 const X86_64_COMPAT32_CALLEE_SAVED: &[NamedRegister] = &[
@@ -709,20 +726,72 @@ const PPC64_BE_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x41f0, 8, "f31"),
 ];
 
+impl CallingConvention {
+    pub(super) fn callee_cleanup(self) -> bool {
+        matches!(
+            self,
+            Self::X86Stdcall | Self::X86Fastcall | Self::X86Thiscall
+        )
+    }
+}
+
 impl Abi {
+    // A near RET pops the return address and optionally an immediate byte
+    // count. Measure only the instruction's SP updates, never a frame imbalance.
+    pub(super) fn return_pop(&self, ins: &super::Instruction) -> Option<i64> {
+        if !self.convention.callee_cleanup() {
+            return Some(self.extrapop);
+        }
+        let sp = self.stack_pointer.varnode;
+        let mut total = 0;
+        for op in ins.ops.iter().filter(|op| op.output == Some(sp)) {
+            let [base, amount] = op.inputs.as_slice() else {
+                return None;
+            };
+            if op.opcode != Opcode::IntAdd || *base != sp || amount.space != super::CONSTANT {
+                return None;
+            }
+            total += i64::try_from(amount.offset).ok()?;
+        }
+        (total >= self.extrapop).then_some(total)
+    }
+
+    fn function_pop(&self, f: &Function) -> Option<i64> {
+        if !self.convention.callee_cleanup() {
+            return Some(self.extrapop);
+        }
+        let mut pops = f
+            .instructions
+            .values()
+            .filter(|i| i.flow == super::Flow::Return)
+            .map(|i| self.return_pop(i));
+        let first = pops.next()??;
+        pops.all(|p| p == Some(first)).then_some(first)
+    }
+
     pub fn for_program(arch: Architecture, format: &Format<'_>) -> Option<Self> {
         Self::for_target(arch, matches!(format, Format::Pe(_)))
     }
 
     /// Select a model without trusting the file format to identify the ABI.
     pub fn for_convention(arch: Architecture, convention: CallingConvention) -> Option<Self> {
+        if arch == Architecture::X86_32 && convention.callee_cleanup() {
+            let mut abi = Self::for_target(arch, true)?;
+            abi.convention = convention;
+            abi.param_registers = match convention {
+                CallingConvention::X86Fastcall => WIN32_PARAMS,
+                CallingConvention::X86Thiscall => &WIN32_PARAMS[..1],
+                _ => &[],
+            };
+            return Some(abi);
+        }
         Self::for_target(arch, convention == CallingConvention::Win64)
             .filter(|abi| abi.convention == convention)
     }
 
-    fn for_target(arch: Architecture, win64: bool) -> Option<Self> {
+    fn for_target(arch: Architecture, windows: bool) -> Option<Self> {
         Some(match arch {
-            Architecture::X86_64 if win64 => Self {
+            Architecture::X86_64 if windows => Self {
                 convention: CallingConvention::Win64,
                 stack_pointer: reg(0x20, 8, "RSP"),
                 return_register: reg(0, 8, "RAX"),
@@ -756,12 +825,20 @@ impl Abi {
                 stack_param_align: 4,
             },
             Architecture::X86_32 => Self {
-                convention: CallingConvention::X86Cdecl,
+                convention: if windows {
+                    CallingConvention::X86Stdcall
+                } else {
+                    CallingConvention::X86Cdecl
+                },
                 stack_pointer: reg(0x10, 4, "ESP"),
                 return_register: reg(0, 4, "EAX"),
                 return_address_register: None,
                 param_registers: &[],
-                callee_saved: X86_32_CALLEE_SAVED,
+                callee_saved: if windows {
+                    WIN32_CALLEE_SAVED
+                } else {
+                    X86_32_CALLEE_SAVED
+                },
                 extrapop: 4,
                 stack_param_offset: 4,
                 stack_param_align: 4,
@@ -991,6 +1068,10 @@ impl FunctionSignature {
         return_callee_saved: &HashMap<Varnode, BTreeMap<u64, ValueId>>,
     ) -> Self {
         let mut reg_sizes: Vec<Option<u32>> = vec![None; abi.param_registers.len()];
+        if abi.convention == CallingConvention::X86Thiscall {
+            // The implicit receiver occupies ECX even when unused.
+            reg_sizes[0] = Some(4);
+        }
         let mut stack_params: BTreeMap<i64, u32> = BTreeMap::new();
         // ABI results are implicit uses. Exclude untouched return registers,
         // which can also be argument registers (e.g. x0 on AArch64).
@@ -1180,7 +1261,10 @@ impl Function {
         let abi = Abi::for_convention(arch, sig.convention)
             .ok_or_else(|| io::Error::other("incompatible calling convention"))?;
         writeln!(out, "convention={}", sig.convention)?;
-        writeln!(out, "extrapop={}", abi.extrapop)?;
+        match abi.function_pop(self) {
+            Some(bytes) => writeln!(out, "extrapop={bytes}")?,
+            None => writeln!(out, "extrapop=unknown")?,
+        }
         writeln!(out, "sp={}", operand(arch, abi.stack_pointer.varnode))?;
         if let Some(ra) = abi.return_address_register {
             writeln!(out, "return_address={}", operand(arch, ra.varnode))?;

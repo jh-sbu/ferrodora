@@ -7,6 +7,7 @@ import re
 
 ENTRY = 0x401000
 EXTRA_ENTRIES = {
+    **dict.fromkeys(('stdcall', 'fastcall', 'thiscall'), (0x401020, 0x401030, 0x401040)),
     'ppc64': (0x401030, 0x401038, 0x40104c, 0x401060, 0x401068, 0x401070),
     'ppc32': (0x401030, 0x401038, 0x40104c, 0x401060, 0x401068, 0x401070),
     'mips64': (0x401034, 0x401044, 0x401050, 0x40105c, 0x401068, 0x401074),
@@ -151,7 +152,10 @@ def typed_body(result, args, body):
 
 def c_facts(kind, functions):
     """Normalize one export independently. Function names map to entry addresses."""
-    types = LONG32_TYPES if kind in ('win64', 'cdecl', 'aapcs', 'rv32', 'o32', 'ppc32') else TYPES
+    if kind in ('fastcall', 'thiscall'):
+        # The prototype name is checked independently in the ABI facts.
+        functions = {addr: code.replace('__' + kind + ' ', '', 1) for addr, code in functions.items()}
+    types = LONG32_TYPES if kind in ('stdcall', 'fastcall', 'thiscall', 'win64', 'cdecl', 'aapcs', 'rv32', 'o32', 'ppc32') else TYPES
     parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
     if len(symbols) != len(parsed):
@@ -169,7 +173,17 @@ def c_facts(kind, functions):
             body = countdown(body)
         if kind == 'calls' and addr == ENTRY:
             body = calls(body)
-        xor = {'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32'), 'aapcs64': (10, 'u64'),
+        if kind == 'thiscall' and args[1:] == ['u32']:
+            # Ghidra casts its untyped receiver at each member access.
+            if args[0] == 'void*' and '* ( u32 * ) arg0' in body:
+                args[0] = 'u32*'
+                body = body.replace('* ( u32 * ) arg0', '* arg0')
+            if result == 'u32' and args[0] == 'u32*':
+                if re.fullmatch(r'u32 (v\d+) ; \1 = load32 \( arg0 \) ; return \( \( u32 \) \( \( u64 \) \1 \^ arg1 \) \) ;', body):
+                    body = 'return * arg0 ^ arg1 ;'
+                if re.fullmatch(r'u32 (v\d+|uVar\d+) ; \1 = (?:load32 \( arg0 \)|\* arg0) ; (?:store32 \( arg0 , arg1 \)|\* arg0 = arg1) ; return \1 ;', body):
+                    body = 'u32 old = * arg0 ; * arg0 = arg1 ; return old ;'
+        xor = {'stdcall': (4, 'u32'), 'fastcall': (4, 'u32'), 'sysv': (8, 'u64'), 'win64': (6, 'u64'), 'cdecl': (4, 'u32'), 'aapcs64': (10, 'u64'),
                'aapcs': (6, 'u32'), 'rv32': (10, 'u32'), 'rv64': (10, 'u64'),
                'o32': (6, 'u32'), 'mips64': (10, 'u64'),
                'ppc32': (10, 'u32'), 'ppc64': (10, 'u64')}.get(kind)
@@ -182,7 +196,7 @@ def c_facts(kind, functions):
                 expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
-        if kind == 'typed' or (kind in ('win64', 'cdecl', 'aapcs64', 'aapcs', 'rv32', 'rv64', 'o32', 'mips64', 'ppc32', 'ppc64') and addr != ENTRY):
+        if kind == 'typed' or (kind in ('stdcall', 'fastcall', 'thiscall', 'win64', 'cdecl', 'aapcs64', 'aapcs', 'rv32', 'rv64', 'o32', 'mips64', 'ppc32', 'ppc64') and addr != ENTRY):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

@@ -334,6 +334,14 @@ class DecompilerParity(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.storage_facts(target, ENTRY, storage.replace(target.abi, 'sysv-amd64'), code)
 
+    def test_thiscall_member_access(self):
+        ghidra = {ENTRY: 'uint __thiscall mix(void *this,uint n) { return *(uint *)this ^ n; }'}
+        ferro = {ENTRY: 'uint32_t f(uint32_t *p,uint32_t n) { uint32_t v2; v2 = load32(p); return ((uint32_t)((uint64_t)v2 ^ n)); }'}
+        self.check_changes('thiscall', ghidra, ferro, [('load32', 'load16'), ('^', '+'), ('^ n', '^ 1')])
+        ghidra = {ENTRY: 'uint __thiscall swap(void *this,uint n) { uint uVar1; uVar1 = *(uint *)this; *(uint *)this = n; return uVar1; }'}
+        ferro = {ENTRY: 'uint32_t f(uint32_t *p,uint32_t n) { uint32_t v2; v2 = load32(p); store32(p,n); return v2; }'}
+        self.check_changes('thiscall', ghidra, ferro, [('load32', 'load16'), ('store32', 'store16'), ('return v2', 'return n')])
+
     def test_automatic_selection_must_match_explicit(self):
         for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'),
                              ('x86-cdecl', 'cdecl.elf'), ('aapcs64', 'aapcs64.elf'),

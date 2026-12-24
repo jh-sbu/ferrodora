@@ -772,9 +772,11 @@ pub(super) fn recover_frame(
             frame.max_offset = frame.max_offset.max(off);
         }
         for (&pc, &id) in return_sp {
+            let pop = abi.map_or(Some(0), |a| a.return_pop(&function.instructions[&pc]));
             let delta = graph.values[id]
                 .stack_offset
-                .map(|off| off.wrapping_sub(extrapop));
+                .zip(pop)
+                .map(|(off, pop)| off.wrapping_sub(pop));
             frame.return_offsets.insert(pc, delta);
         }
     }

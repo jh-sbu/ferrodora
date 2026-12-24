@@ -203,6 +203,13 @@ impl Function {
         let params = self.signature.as_ref().map_or(&[][..], |s| &s.parameters);
         let by_storage: HashMap<_, _> = params.iter().map(|p| (p.storage(), p.index)).collect();
         let mut inputs = vec![Fact::default(); params.len()];
+        if self
+            .signature
+            .as_ref()
+            .is_some_and(|s| s.convention == super::CallingConvention::X86Thiscall)
+        {
+            inputs[0].space = Hint::One(RAM);
+        }
         for (id, v) in ssa.values.iter().enumerate() {
             pass.seed(id, live[id]);
             if v.stack_offset.is_some() {

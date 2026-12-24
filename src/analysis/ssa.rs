@@ -159,7 +159,7 @@ impl Ssa {
             let block = &function.blocks[&start];
             pending.extend(block.successors());
             for (&pc, ins) in function.instructions.range(start..=block.end) {
-                builder.instruction(start, pc, ins);
+                builder.instruction(start, pc, ins, program);
             }
         }
         builder.finish(function, program)
@@ -259,6 +259,8 @@ struct Builder {
     blocks: BTreeMap<u64, Block>,
     phis: Vec<(u64, Varnode, ValueId)>,
     views: HashMap<(ValueId, Varnode), ValueId>,
+    callee_pops: HashMap<u64, Option<i64>>,
+    pop_visits: usize,
     call_sp: BTreeMap<u64, ValueId>,
     call_arg_queries: Vec<(ValueId, u64, Varnode)>,
     return_sp: BTreeMap<u64, ValueId>,
@@ -270,6 +272,43 @@ fn overlaps(a: Varnode, b: Varnode) -> bool {
     a.space == b.space
         && a.offset <= b.offset.saturating_add(u64::from(b.size.saturating_sub(1)))
         && b.offset <= a.offset.saturating_add(u64::from(a.size.saturating_sub(1)))
+}
+
+// Follow direct control flow without descending into nested calls. An
+// unresolved transfer or disagreement between exits makes SP unknown.
+fn callee_pop(program: &Program<'_>, abi: &Abi, target: u64, visits: &mut usize) -> Option<i64> {
+    let mut pending = vec![target];
+    let mut seen = HashSet::new();
+    let mut pop = None;
+    while let Some(pc) = pending.pop() {
+        if !seen.insert(pc) {
+            continue;
+        }
+        *visits += 1;
+        if *visits > 4096 {
+            return None;
+        }
+        let ins = super::lift(program, pc).ok()?;
+        match ins.flow {
+            Flow::Return => {
+                let bytes = abi.return_pop(&ins)?;
+                if pop.replace(bytes).is_some_and(|prior| prior != bytes) {
+                    return None;
+                }
+            }
+            Flow::Next(next)
+            | Flow::Jump(next)
+            | Flow::Call {
+                fallthrough: next, ..
+            } => pending.push(next),
+            Flow::Conditional {
+                target,
+                fallthrough,
+            } => pending.extend([target, fallthrough]),
+            _ => return None,
+        }
+    }
+    pop
 }
 
 impl Builder {
@@ -455,7 +494,13 @@ impl Builder {
         }
     }
 
-    fn instruction(&mut self, start: u64, pc: u64, ins: &super::Instruction) {
+    fn instruction(
+        &mut self,
+        start: u64,
+        pc: u64,
+        ins: &super::Instruction,
+        program: &Program<'_>,
+    ) {
         let arch = ins.context.architecture();
         let mut temps = HashMap::new();
         let mut conditional = false;
@@ -556,20 +601,40 @@ impl Builder {
                 self.record_call_args(start, id);
                 let sp_after = if let Some(sp) = self.stack_pointer {
                     let pre_sp = self.register(start, sp);
-                    self.call_sp.insert(pc, pre_sp);
-                    let extrapop = self.abi.as_ref().map_or(0, |a| a.extrapop);
-                    let post_sp = if extrapop != 0 {
-                        self.graph.add(
+
+                    let pop = match &self.abi {
+                        Some(abi) if abi.convention.callee_cleanup() => {
+                            ins.flow.call_target().and_then(|target| {
+                                *self.callee_pops.entry(target).or_insert_with(|| {
+                                    callee_pop(program, abi, target, &mut self.pop_visits)
+                                })
+                            })
+                        }
+                        abi => Some(abi.as_ref().map_or(0, |a| a.extrapop)),
+                    };
+                    let post_sp = match pop {
+                        None => self.graph.add(Some(sp), Definition::Clobber { pc }, vec![]),
+                        Some(0) => pre_sp,
+                        Some(extrapop) => self.graph.add(
                             Some(sp),
                             Definition::StackAdjust {
                                 pc,
                                 delta: extrapop,
                             },
                             vec![pre_sp],
-                        )
+                        ),
+                    };
+                    // Callee-popped arguments are dead after the call.
+                    let boundary = if self
+                        .abi
+                        .as_ref()
+                        .is_some_and(|a| a.convention.callee_cleanup())
+                    {
+                        post_sp
                     } else {
                         pre_sp
                     };
+                    self.call_sp.insert(pc, boundary);
                     Some((sp, post_sp))
                 } else {
                     None
@@ -727,7 +792,11 @@ impl Builder {
             .collect();
         fold::propagate(&mut self.graph, program, self.stack_pointer);
 
-        let call_clobber_offset = self.abi.as_ref().map_or(0, |a| a.stack_param_offset);
+        let call_clobber_offset = self
+            .abi
+            .as_ref()
+            .filter(|a| !a.convention.callee_cleanup())
+            .map_or(0, |a| a.stack_param_offset);
         let snapshot = |graph: &Ssa| memory::snapshot(graph, &self.call_sp);
         let mut facts = snapshot(&self.graph);
         let mut passes = 0;

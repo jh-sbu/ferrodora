@@ -154,7 +154,12 @@ fn recovers_stack_parameters_void_returns_and_x86_cdecl() {
     let mut pe32 = include_bytes!("parity/fixtures/config32.pe").to_vec();
     let cdecl_code = [0x8b, 0x44, 0x24, 0x04, 0xc3];
     pe32[0x200..0x200 + cdecl_code.len()].copy_from_slice(&cdecl_code);
-    let cdecl = analyze(&Program::from_bytes(&pe32).unwrap(), 0x401000).unwrap();
+    let cdecl = ferrodora::analysis::analyze_with_convention(
+        &Program::from_bytes(&pe32).unwrap(),
+        0x401000,
+        CallingConvention::X86Cdecl,
+    )
+    .unwrap();
     let sig = cdecl.signature.as_ref().unwrap();
     assert_eq!(sig.convention, CallingConvention::X86Cdecl);
     assert!(sig.has_return_value);
@@ -1190,4 +1195,95 @@ fn ppc_storage_covers_ppc32_and_ppc64_registers_stack_preservation_and_typed_ret
         let err = analyze_with_convention(&x64, 0x401000, conv).unwrap_err();
         assert!(err.to_string().contains("incompatible"), "{err}");
     }
+}
+
+#[test]
+fn windows_x86_storage_and_cleanup() {
+    use CallingConvention::*;
+    use ferrodora::analysis::{TypeKind, analyze_with_convention};
+    for (cc, bytes, pop, locations) in [
+        (
+            X86Stdcall,
+            include_bytes!("parity/fixtures/stdcall.pe"),
+            20,
+            &["stack:4", "stack:8", "stack:c", "stack:10"][..],
+        ),
+        (
+            X86Fastcall,
+            include_bytes!("parity/fixtures/fastcall.pe"),
+            12,
+            &["register:4", "register:8", "stack:4", "stack:8"][..],
+        ),
+        (
+            X86Thiscall,
+            include_bytes!("parity/fixtures/thiscall.pe"),
+            8,
+            &["register:4", "stack:4"][..],
+        ),
+    ] {
+        let program = Program::from_bytes(bytes).unwrap();
+        assert_eq!(
+            analyze(&program, 0x401000)
+                .unwrap()
+                .signature
+                .unwrap()
+                .convention,
+            X86Stdcall
+        );
+        let function = analyze_with_convention(&program, 0x401000, cc).unwrap();
+        assert!(function.frame.balanced());
+        let mut buf = vec![];
+        function.write_storage(&mut buf).unwrap();
+        let storage = String::from_utf8(buf).unwrap();
+        assert!(storage.starts_with(&format!(
+            "convention={cc}\nextrapop={pop}\nsp=register:10:4\nreturn_address=stack:0:4\n"
+        )));
+        assert!(storage.contains("preserved:110=register:110:4\n"));
+        assert!(storage.contains("preserved:20a=register:20a:1\n"));
+        for (i, location) in locations.iter().enumerate() {
+            assert!(storage.contains(&format!("param:{i}={location}:4\n")));
+        }
+        if cc == X86Thiscall {
+            assert!(matches!(
+                function.types().parameters[0].kind,
+                TypeKind::Pointer {
+                    pointee_size: Some(4),
+                    ..
+                }
+            ));
+        }
+        let x64 = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
+        assert!(analyze_with_convention(&x64, 0x401000, cc).is_err());
+    }
+}
+
+#[test]
+fn win32_calls_track_only_known_stack_cleanup() {
+    let run = |code: &[u8]| {
+        let mut image = include_bytes!("parity/fixtures/config32.pe").to_vec();
+        image[0x200..0x200 + code.len()].copy_from_slice(code);
+        analyze(&Program::from_bytes(&image).unwrap(), 0x401000).unwrap()
+    };
+    // push 7; call helper; mov eax,[esp+4]; ret 4; helper: ret 4
+    let f = run(&[
+        0x6a, 7, 0xe8, 7, 0, 0, 0, 0x8b, 0x44, 0x24, 4, 0xc2, 4, 0, 0xc2, 4, 0,
+    ]);
+    assert!(f.frame.balanced());
+    assert_eq!(
+        f.signature.unwrap().parameters[0].location,
+        ParameterLocation::Stack { offset: 4, size: 4 }
+    );
+    // call eax; ret
+    assert_eq!(
+        run(&[0xff, 0xd0, 0xc3]).frame.return_offsets[&0x401002],
+        None
+    );
+    // call helper; ret; helper: jz first; ret 4; first: ret 8
+    assert_eq!(
+        run(&[0xe8, 1, 0, 0, 0, 0xc3, 0x74, 3, 0xc2, 4, 0, 0xc2, 8, 0])
+            .frame
+            .return_offsets[&0x401005],
+        None
+    );
+    assert!(!run(&[0x50, 0xc2, 4, 0]).frame.balanced());
 }

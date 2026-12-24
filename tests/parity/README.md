@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **3,707 facts across
-52 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **4,301 facts across
+58 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -901,17 +901,11 @@ default RAM.
 
 ### Decompiled C
 
-The runner compares normalized C signatures and complete bodies in 12 cases.
-The ten System V cases cover 16 functions, including the helper in `calls.elf`
-and all six functions in `typed.elf`. The two Win64 cases each cover the same
-seven exports. This gives 30 comparisons across 23 distinct functions.
-
-For each function the runner invokes `decompile` and `analyze --storage` twice
-with explicit `--abi sysv-amd64`, `--abi win64`, `--abi x86-cdecl`,
-`--abi aapcs64`, `--abi aapcs`, `--abi riscv`, `--abi mips-o32`,
-`--abi mips64`, `--abi ppc32` or `--abi ppc64` and once
-with automatic selection. All three outputs for each command must agree byte
-for byte. The independent `analyze` constant-return checks still run for the
+The runner compares normalized C signatures and complete bodies for the
+entries pinned in `decompiler.py`. For each function it runs `decompile`
+and `analyze --storage` twice with an explicit ABI. For default models
+it also requires byte-identical output with automatic selection.
+The independent `analyze` constant-return checks still run for the
 six programs with a single constant result.
 
 #### System V AMD64 storage
@@ -980,6 +974,32 @@ functions.
   `0x401011`, Boolean results in AL (`register:0:1`) at `0x401017` and
   `0x401026`, a 32-bit load at `0x401033`, a void store at `0x40103a` and a
   store returning its 32-bit pointer in EAX at `0x401045`.
+
+#### Windows x86-32 storage
+
+The three PE32 fixtures use `x86:LE:32:default` under both `windows` and
+`clangwindows`. Each exports four functions at offsets 0, 32, 48 and 64
+from the entry point. The cases compare the return address, ESP, EAX,
+six preserved registers and each function's actual stack cleanup.
+`stdcall.pe` passes all arguments on the stack. `fastcall.pe` starts in
+ECX and EDX. `thiscall.pe` uses ECX for the receiver, then the stack.
+The latter two require explicit ABI selection. The comparison checks
+the convention in the prototype facts and removes the matching C keyword.
+It recognizes a 32-bit dereference of Ghidra's untyped receiver, a member
+XOR and a read before a write that returns the original member.
+
+Rebuild from the fixtures directory with LLVM MC 23.1.4 and LLD 23.1.1.
+
+```sh
+i=0
+for cc in stdcall fastcall thiscall; do
+  llvm-mc -triple=i686-pc-windows-msvc -defsym=FLAG=$i -filetype=obj win32.s -o /tmp/$cc.obj
+  lld-link /machine:x86 /safeseh:no /entry:mix /subsystem:console /nodefaultlib /timestamp:0 \
+    /export:mix /export:read_word /export:write_word /export:store_and_return \
+    /implib:/tmp/$cc.lib /out:$cc.pe /tmp/$cc.obj
+  i=$((i+1))
+done
+```
 
 #### AArch64 AAPCS64 storage
 

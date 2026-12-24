@@ -15,6 +15,9 @@ from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'thiscall.pe': 'b46c256de0fad0eec5db3d91628deaa8384454d934fa82373ced7a9a80d6ce75',
+    'fastcall.pe': 'dfdaf339a0a2889c029eb162dff318ddfa82a7ccc463710c26ab1c6aeda679d3',
+    'stdcall.pe': '2c4602673eaa7667ea1b9aa8bf98a898c7d91452e95144937009cf084805d41a',
     'ppc64.elf': '3e18b9ee688941a46053c82f25c0fdd939b29a02a9458bf05e07649e4d00ff78',
     'ppc32.elf': 'ef7585cce1c10750adc470f4318cf1efa7bd95be88d43c945eedbc5c5ac634a8',
     'mips64.elf': 'b4ccc6bc8c99281a49498a79cfe56e2a536e339ba38112f74a2ba4d06fc63f19',
@@ -84,7 +87,10 @@ MIPS_O32 = Target('mips-o32', 'MIPS:LE:32:default', 'default', '__stdcall')
 MIPS64 = Target('mips64', 'MIPS:LE:64:default', 'default', '__stdcall')
 PPC32 = Target('ppc32', 'PowerPC:LE:32:default', 'default', '__stdcall')
 PPC64 = Target('ppc64', 'PowerPC:LE:64:default', 'default', '__stdcall')
+WIN32 = ('stdcall', 'fastcall', 'thiscall')
 ANALYSIS = {
+    **{cc + suffix: Target('x86-' + cc, 'x86:LE:32:default', compiler, '__' + cc)
+       for cc in WIN32 for suffix, compiler in [('', 'windows'), ('-clang', 'clangwindows')]},
     **dict.fromkeys(('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width',
                      'diamond', 'loop', 'calls'), SYSV),
     'win64': WIN64,
@@ -140,6 +146,8 @@ def fixture_for(kind):
     if kind in PE_CASES:
         return kind + '.pe'
     if kind in ANALYSIS:
+        if kind.removesuffix('-clang') in WIN32:
+            return kind.removesuffix('-clang') + '.pe'
         return 'win64.pe' if ANALYSIS[kind].abi == 'win64' else kind + '.elf'
     if kind in CALL_GRAPHS:
         return CALL_GRAPHS[kind]
@@ -174,6 +182,9 @@ def repeat(command):
 def abi_output(abi, binary, command, fixture, addr, *options):
     tail = [*options, fixture, hex(addr)]
     output = repeat([binary, command, '--abi', abi, *tail])
+    # PE32 defaults to stdcall. Register conventions require a function override.
+    if abi in ('x86-fastcall', 'x86-thiscall'):
+        return output
     if output != run([binary, command, *tail], stdout=subprocess.PIPE).stdout:
         raise ValueError(f'automatic and explicit {abi} {command} differ at {addr:#x}')
     return output
@@ -198,7 +209,7 @@ def storage_facts(target, addr, output, code):
 
 def compare_decompilation(kind, binary, fixture, ghidra, ferro):
     target = ANALYSIS[kind]
-    # Both Win64 targets decompile the same PE and have the same pinned entries.
+    # Both Windows compiler IDs decompile the same PE and have the same pinned entries.
     sample = Path(fixture).stem
     entries = (ENTRY, *EXTRA_ENTRIES.get(sample, ()))
     exported = {addr: ghidra.pop(f'c:{addr:x}') for addr in entries}
