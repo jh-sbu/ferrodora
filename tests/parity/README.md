@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **4,301 facts across
-58 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **5,987 facts across
+64 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -1108,6 +1108,28 @@ functions.
   (`register:18:1`) at `0x401038` and `0x40104c`, a 64-bit load at `0x401060`,
   a void 32-bit store at `0x401068` and a store returning its 64-bit pointer in
   `r3` at `0x401070`.
+
+#### Big-endian comparisons
+
+The `aapcs-be`, `aapcs64-be`, `o32-be`, `mips64-be`, `ppc32-be` and
+`ppc64-be` cases reuse the assembly, function offsets and C checks of their
+little-endian counterparts. They select the corresponding `:BE:` language
+and compare all 42 functions, including sign extension, Boolean returns,
+stack parameters and saved registers. AArch64 retains little-endian
+instruction encoding. No register offsets are normalized.
+
+Rebuild from the fixtures directory with LLVM MC 23.1.4 and LLD 23.1.1.
+
+```bash
+for row in aapcs:armebv7-none-eabi:mix_six aapcs64:aarch64_be:mix_ten \
+           o32:mips:mix_six mips64:mips64:mix_ten \
+           ppc32:powerpc:mix_ten ppc64:powerpc64:mix_ten; do
+  IFS=: read -r name triple entry <<<"$row"
+  llvm-mc -triple=$triple -filetype=obj "$name.s" -o "/tmp/$name-be.o"
+  ld.lld --image-base=0x400000 --build-id=none -z max-page-size=4096 \
+    -Ttext=0x401000 -e "$entry" "/tmp/$name-be.o" -o "$name-be.elf"
+done
+```
 
 #### C normalization
 

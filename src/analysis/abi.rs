@@ -1059,9 +1059,20 @@ pub struct FunctionSignature {
     pub saved_registers: Vec<SavedRegister>,
 }
 
+// Narrow integer arguments and predicates occupy the least significant
+// bytes. Their address in register space depends on the language byte order.
+fn low_bytes(mut reg: Varnode, size: u32, big: bool) -> Varnode {
+    if big {
+        reg.offset += u64::from(reg.size - size);
+    }
+    reg.size = size;
+    reg
+}
+
 impl FunctionSignature {
     pub(super) fn recover(
         abi: &Abi,
+        big: bool,
         ssa: &Ssa,
         frame: &mut StackFrame,
         written_callee_saved: &HashSet<Varnode>,
@@ -1121,11 +1132,7 @@ impl FunctionSignature {
             parameters.push(Parameter {
                 index: parameters.len(),
                 location: ParameterLocation::Register {
-                    varnode: Varnode {
-                        space: REGISTER,
-                        offset: param.varnode.offset,
-                        size,
-                    },
+                    varnode: low_bytes(param.varnode, size, big),
                     name: param.name.to_string(),
                 },
                 size,
@@ -1295,52 +1302,12 @@ impl Function {
             let mut v = reg.varnode;
             // A proven C predicate occupies the low byte of the return register
             // even when the machine code widens it into the full SSA register.
-            if (matches!(
-                arch,
-                Architecture::X86_64
-                    | Architecture::X86_64Compat32
-                    | Architecture::X86_32
-                    | Architecture::AArch64
-                    | Architecture::AArch64LeIlp32
-                    | Architecture::AArch64Apple
-                    | Architecture::Arm32
-                    | Architecture::Thumb
-                    | Architecture::ArmV7Le
-                    | Architecture::ArmCortexLe
-                    | Architecture::ArmV8mLe
-                    | Architecture::ArmV6Le
-                    | Architecture::ArmV5tLe
-                    | Architecture::ArmV5Le
-                    | Architecture::ArmV4tLe
-                    | Architecture::ArmV4Le
-                    | Architecture::Mips32Le
-                    | Architecture::Mips32Le16e
-                    | Architecture::Mips32LeR6
-                    | Architecture::Mips32LeMicro
-                    | Architecture::Mips64Le
-                    | Architecture::Mips64Le16e
-                    | Architecture::Mips64LeMicro
-                    | Architecture::Mips64LeR6
-                    | Architecture::Mips64Le32Addr
-                    | Architecture::Mips64LeMicro32Addr
-                    | Architecture::Mips64LeR632Addr
-                    | Architecture::PowerPC32Le
-                    | Architecture::PowerPC32Le4xx
-                    | Architecture::PowerPC32LeQuicc
-                    | Architecture::PowerPC32LeE500
-                    | Architecture::PowerPC32LeE500mc
-                    | Architecture::PowerPC64Le
-                    | Architecture::PowerPC64Le32Addr
-                    | Architecture::PowerPC64LeA232Addr
-                    | Architecture::PowerPC64LeA2Alt
-                    | Architecture::PowerPC64LeA2Alt32Addr
-            ) || arch.is_riscv())
-                && self
-                    .types()
-                    .return_type
-                    .is_some_and(|ty| ty.kind == TypeKind::Bool)
+            if self
+                .types()
+                .return_type
+                .is_some_and(|ty| ty.kind == TypeKind::Bool)
             {
-                v.size = 1;
+                v = low_bytes(v, 1, arch.big_endian());
             }
             writeln!(out, "return={}", operand(arch, v))
         } else {

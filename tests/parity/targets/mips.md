@@ -156,7 +156,12 @@ multi-register `v0:v1` returns, o32 leading float shadow-slot and variadic
 rules, aggregate/HFA/hidden-return and pointer conversion rules, MIPS32 EABI,
 MIPS32 R6 FP64, MIPS64 32-bit-address ABIs (`o64`, `n32`, `o32`),
 `processEntry`, `gp` internal storage, `aggressivetrim signext`, COP0 global
-range handling and the remaining 54 language/compiler pairs remain open.
+range handling and the remaining 52 language/compiler pairs remain open.
+
+The [big-endian comparisons](../README.md#big-endian-comparisons) repeat
+the same functions under the corresponding `:BE:` language IDs in `o32-be` and `mips64-be`.
+They check narrow arguments and Boolean returns at the high-address end
+of each register.
 
 ## Reproduce the inventory
 

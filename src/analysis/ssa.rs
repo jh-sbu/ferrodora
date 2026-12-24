@@ -135,7 +135,7 @@ impl Ssa {
             }
         }
         let mut builder = Builder {
-            big: big_endian(program),
+            big: arch.big_endian(),
             entry: function.entry,
             abi,
             stack_pointer: sp,
@@ -845,6 +845,7 @@ impl Builder {
         let signature = self.abi.as_ref().map(|abi| {
             FunctionSignature::recover(
                 abi,
+                self.big,
                 &self.graph,
                 &mut frame,
                 &self.written_callee_saved,

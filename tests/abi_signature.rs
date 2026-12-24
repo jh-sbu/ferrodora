@@ -1287,3 +1287,66 @@ fn win32_calls_track_only_known_stack_cleanup() {
     );
     assert!(!run(&[0x50, 0xc2, 4, 0]).frame.balanced());
 }
+
+#[test]
+fn big_endian_subregisters_match_the_low_bytes_used_by_the_lifter() {
+    for (bytes, extend, narrow, predicate, low_byte) in [
+        (
+            include_bytes!("parity/fixtures/aapcs-be.elf").as_slice(),
+            0x20,
+            "22:2",
+            0x28,
+            "23",
+        ),
+        (
+            include_bytes!("parity/fixtures/aapcs64-be.elf"),
+            0x30,
+            "4004:4",
+            0x38,
+            "4007",
+        ),
+        (
+            include_bytes!("parity/fixtures/o32-be.elf"),
+            0x24,
+            "12:2",
+            0x34,
+            "b",
+        ),
+        (
+            include_bytes!("parity/fixtures/mips64-be.elf"),
+            0x34,
+            "24:4",
+            0x44,
+            "17",
+        ),
+        (
+            include_bytes!("parity/fixtures/ppc32-be.elf"),
+            0x30,
+            "e:2",
+            0x38,
+            "f",
+        ),
+        (
+            include_bytes!("parity/fixtures/ppc64-be.elf"),
+            0x30,
+            "1c:4",
+            0x38,
+            "1f",
+        ),
+    ] {
+        let program = Program::from_bytes(bytes).unwrap();
+        for (offset, expected) in [
+            (extend, format!("param:0=register:{narrow}\n")),
+            (predicate, format!("return=register:{low_byte}:1\n")),
+        ] {
+            let function = analyze(&program, 0x401000 + offset).unwrap();
+            let mut buf = Vec::new();
+            function.write_storage(&mut buf).unwrap();
+            let storage = String::from_utf8(buf).unwrap();
+            assert!(storage.contains(&expected), "{storage}");
+            let c = function.decompile();
+            assert!(!c.contains("in_reg_"), "{c}");
+            assert!(c.contains("arg0"), "{c}");
+        }
+    }
+}

@@ -146,7 +146,12 @@ differences, 64-bit-register / 32-bit-address ABI (`ppc_64_32.cspec`, stack
 offset 8, `aggressivetrim signext`), Mac OS X 32-bit and 64-bit stack offsets
 (56 and 192), `uponreturn` TOC-save injections (`r2` / `r2Save`),
 `get_pc_thunk_lr` callfixup, aggregate/HFA/pointer-conversion rules, VLE mode
-switching and the remaining 29 language/compiler pairs remain open.
+switching and the remaining 27 language/compiler pairs remain open.
+
+The [big-endian comparisons](../README.md#big-endian-comparisons) repeat
+the same functions under the corresponding `:BE:` language IDs in `ppc32-be` and `ppc64-be`.
+They check narrow arguments and Boolean returns at the high-address end
+of each register.
 
 ## Reproduce the inventory
 

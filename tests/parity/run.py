@@ -15,6 +15,12 @@ from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'o32-be.elf': '708e4d7211aeed0765179e58b1e8089201a4581fc02192dd0debca66877a8a47',
+    'mips64-be.elf': '4177c31920fa87b0364a0a01b0b29b8f6df247e8b28b182cf229eeb6fe10827d',
+    'ppc64-be.elf': 'c9641d0989baec9ae32ced4f2d04adc4ed72f189ed173124f0fef0ea62b58df2',
+    'ppc32-be.elf': 'be8dbbb9f03b4ce032b42c057b3e050a73670a737a9a8e1167cd20f6d2a90645',
+    'aapcs64-be.elf': '93b9d62f7b35a4f709551bf74be1145086e28ae370ec96272551774ebff6494e',
+    'aapcs-be.elf': '3acdcc996ce2b34fd006bce8866caee5bfb8b8c6c8c05b806ac5c520ab7d0fb7',
     'thiscall.pe': 'b46c256de0fad0eec5db3d91628deaa8384454d934fa82373ced7a9a80d6ce75',
     'fastcall.pe': 'dfdaf339a0a2889c029eb162dff318ddfa82a7ccc463710c26ab1c6aeda679d3',
     'stdcall.pe': '2c4602673eaa7667ea1b9aa8bf98a898c7d91452e95144937009cf084805d41a',
@@ -105,6 +111,11 @@ ANALYSIS = {
     'ppc32': PPC32,
     'ppc64': PPC64,
 }
+BIG_ENDIAN = ('aapcs', 'aapcs64', 'o32', 'mips64', 'ppc32', 'ppc64')
+for name in BIG_ENDIAN:
+    model = ANALYSIS[name]
+    ANALYSIS[name + '-be'] = model._replace(language=model.language.replace(':LE:', ':BE:'))
+
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),
@@ -210,7 +221,7 @@ def storage_facts(target, addr, output, code):
 def compare_decompilation(kind, binary, fixture, ghidra, ferro):
     target = ANALYSIS[kind]
     # Both Windows compiler IDs decompile the same PE and have the same pinned entries.
-    sample = Path(fixture).stem
+    sample = Path(fixture).stem.removesuffix('-be')
     entries = (ENTRY, *EXTRA_ENTRIES.get(sample, ()))
     exported = {addr: ghidra.pop(f'c:{addr:x}') for addr in entries}
     emitted = {}

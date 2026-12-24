@@ -98,6 +98,11 @@ Windows ARM64 LLP64 and variadic rules, Apple Silicon stack variadics, ILP32
 32-bit pointers and 4-byte stack alignment, Go conventions, and
 floating-point/vector and aggregate storage remain open.
 
+The [big-endian comparisons](../README.md#big-endian-comparisons) repeat
+the same functions under the corresponding `:BE:` language IDs in `aapcs64-be`.
+They check narrow arguments and Boolean returns at the high-address end
+of each register.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

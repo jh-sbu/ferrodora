@@ -548,9 +548,10 @@ inspect the selected calling convention, recovered register and stack
 parameters, return presence, preserved callee-saved registers and stack-saved
 register slots. Use `analyze --storage` (`Function::write_storage`) for physical
 locations in the form `space:hex-offset:byte-width`. Stack offsets are relative
-to the entry stack pointer. On System V AMD64, Win64, x86-32, little-endian AArch64
-`aapcs64`, little-endian ARM32 `aapcs`, RISC-V `riscv`, little-endian MIPS `mips-o32`/`mips64` and little-endian PowerPC `ppc32`/`ppc64`, a predicate occupies the low byte of the return register (`AL`,
-`x0` byte 0, `r0` byte 0, `a0` byte 0, `v0` byte 0 or `r3` byte 0) even when the full return register appears in `--signature`.
+to the entry stack pointer. A predicate occupies the least significant
+byte of the return register even when the full register appears in
+`--signature`. Narrow arguments also use the least significant bytes.
+On big-endian targets these bytes have the highest register addresses.
 
 `Function::indirect` records computed transfers separately from the raw lift.
 SSA constants can resolve register and read-only memory targets, including
@@ -675,7 +676,7 @@ control flow and constant returns, including a branch with a shared return,
 a countdown loop, integer arithmetic and two direct calls to one helper.
 Two more programs compare absolute and relative jump tables, including
 duplicate destinations. The runner compares [normalized C signatures,
-bodies and ABI storage](tests/parity/README.md#decompiled-c) for 98 distinct
+bodies and ABI storage](tests/parity/README.md#decompiled-c) for 140 binary
 functions across all 13 calling conventions in `src/analysis/abi.rs`: System V
 AMD64, Win64, x86-32 cdecl, stdcall, fastcall and thiscall, AArch64 `aapcs64`, ARM32 `aapcs`, RISC-V
 (RV32 and RV64) `riscv`, MIPS (`mips-o32` and `mips64`) and PowerPC (`ppc32`
@@ -685,7 +686,7 @@ stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 4,301 facts matched across 58 cases** against the local Ghidra 12.3 DEV
+**All 5,987 facts matched across 64 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -709,10 +710,11 @@ for 16 System V AMD64 functions, seven Win64 functions, seven x86-32
 thiscall, seven AArch64 `aapcs64` functions, seven ARM32
 `aapcs` functions, 14 RISC-V `riscv` functions (seven RV32 and seven RV64),
 14 MIPS functions (seven `mips-o32` and seven `mips64`) and 14 PowerPC
-functions (seven `ppc32` and seven `ppc64`). Each Windows function
+functions (seven `ppc32` and seven `ppc64`). ARM32, AArch64, MIPS and
+PowerPC repeat all 42 functions in big-endian builds. Each Windows function
 runs under both Ghidra Windows compiler IDs. The initial checks cover integer,
 Boolean and pointer values. The compiler matrix and broader feature suite
-remain open. The 4,301 facts across 58 cases include loader, lifting,
+remain open. The 5,987 facts across 64 cases include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
 function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11

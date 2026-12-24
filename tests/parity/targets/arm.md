@@ -117,8 +117,13 @@ register and two stack arguments, 16-to-32-bit sign extension, predicates,
 (`s0`–`s15` and `q4`–`q7`) argument/return storage, 64-bit `r1:r0` returns,
 aggregate and hidden return rules, Windows ARM bitfield/wchar rules, APCS/ATPCS
 (`__gnu_stdcall`), `processEntry`, switch-table callfixups, Thumb/ARM
-interworking in decompilation and the remaining 48 language/compiler pairs remain
+interworking in decompilation and the remaining 47 language/compiler pairs remain
 open.
+
+The [big-endian comparisons](../README.md#big-endian-comparisons) repeat
+the same functions under the corresponding `:BE:` language IDs in `aapcs-be`.
+They check narrow arguments and Boolean returns at the high-address end
+of each register.
 
 ## Reproduce the inventory
 
