@@ -324,8 +324,19 @@ impl Inference<'_> {
         };
         let op = match v.definition {
             Definition::Phi { .. } => {
+                let mut has_zero = false;
+                let mut has_one = false;
+                let mut all_bool_const = !args.is_empty();
                 for &src in args {
+                    match self.ssa.values[src].constant {
+                        Some(0) => has_zero = true,
+                        Some(1) => has_one = true,
+                        _ => all_bool_const = false,
+                    }
                     self.copy(id, src);
+                }
+                if all_bool_const && has_zero && has_one {
+                    self.facts[id].range = Range::Predicate;
                 }
                 return;
             }

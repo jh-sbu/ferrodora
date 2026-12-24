@@ -515,6 +515,8 @@ const PPC32_PARAMS: &[NamedRegister] = &[
     reg(0x28, 4, "r10"),
 ];
 
+// ppc_32.cspec preserves r1, r2, r13-r31, f14-f31 and cr2-cr4.
+// LE ppc_common.sinc lays out fN at 0x4008 + N * 0x10; BE uses 0x4000 + N * 0x10.
 const PPC32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x04, 4, "r1"),
     reg(0x08, 4, "r2"),
@@ -537,6 +539,72 @@ const PPC32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x74, 4, "r29"),
     reg(0x78, 4, "r30"),
     reg(0x7c, 4, "r31"),
+    reg(0x902, 1, "cr2"),
+    reg(0x903, 1, "cr3"),
+    reg(0x904, 1, "cr4"),
+    reg(0x40e8, 8, "f14"),
+    reg(0x40f8, 8, "f15"),
+    reg(0x4108, 8, "f16"),
+    reg(0x4118, 8, "f17"),
+    reg(0x4128, 8, "f18"),
+    reg(0x4138, 8, "f19"),
+    reg(0x4148, 8, "f20"),
+    reg(0x4158, 8, "f21"),
+    reg(0x4168, 8, "f22"),
+    reg(0x4178, 8, "f23"),
+    reg(0x4188, 8, "f24"),
+    reg(0x4198, 8, "f25"),
+    reg(0x41a8, 8, "f26"),
+    reg(0x41b8, 8, "f27"),
+    reg(0x41c8, 8, "f28"),
+    reg(0x41d8, 8, "f29"),
+    reg(0x41e8, 8, "f30"),
+    reg(0x41f8, 8, "f31"),
+];
+
+const PPC32_BE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x04, 4, "r1"),
+    reg(0x08, 4, "r2"),
+    reg(0x34, 4, "r13"),
+    reg(0x38, 4, "r14"),
+    reg(0x3c, 4, "r15"),
+    reg(0x40, 4, "r16"),
+    reg(0x44, 4, "r17"),
+    reg(0x48, 4, "r18"),
+    reg(0x4c, 4, "r19"),
+    reg(0x50, 4, "r20"),
+    reg(0x54, 4, "r21"),
+    reg(0x58, 4, "r22"),
+    reg(0x5c, 4, "r23"),
+    reg(0x60, 4, "r24"),
+    reg(0x64, 4, "r25"),
+    reg(0x68, 4, "r26"),
+    reg(0x6c, 4, "r27"),
+    reg(0x70, 4, "r28"),
+    reg(0x74, 4, "r29"),
+    reg(0x78, 4, "r30"),
+    reg(0x7c, 4, "r31"),
+    reg(0x902, 1, "cr2"),
+    reg(0x903, 1, "cr3"),
+    reg(0x904, 1, "cr4"),
+    reg(0x40e0, 8, "f14"),
+    reg(0x40f0, 8, "f15"),
+    reg(0x4100, 8, "f16"),
+    reg(0x4110, 8, "f17"),
+    reg(0x4120, 8, "f18"),
+    reg(0x4130, 8, "f19"),
+    reg(0x4140, 8, "f20"),
+    reg(0x4150, 8, "f21"),
+    reg(0x4160, 8, "f22"),
+    reg(0x4170, 8, "f23"),
+    reg(0x4180, 8, "f24"),
+    reg(0x4190, 8, "f25"),
+    reg(0x41a0, 8, "f26"),
+    reg(0x41b0, 8, "f27"),
+    reg(0x41c0, 8, "f28"),
+    reg(0x41d0, 8, "f29"),
+    reg(0x41e0, 8, "f30"),
+    reg(0x41f0, 8, "f31"),
 ];
 
 const PPC64_PARAMS: &[NamedRegister] = &[
@@ -550,6 +618,7 @@ const PPC64_PARAMS: &[NamedRegister] = &[
     reg(0x50, 8, "r10"),
 ];
 
+// ppc_64_le.cspec / ppc_64_be.cspec preserve r1, r2, r2Save, r14-r31, f14-f31 and cr2-cr4.
 const PPC64_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x08, 8, "r1"),
     reg(0x10, 8, "r2"),
@@ -571,6 +640,73 @@ const PPC64_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0xe8, 8, "r29"),
     reg(0xf0, 8, "r30"),
     reg(0xf8, 8, "r31"),
+    reg(0x902, 1, "cr2"),
+    reg(0x903, 1, "cr3"),
+    reg(0x904, 1, "cr4"),
+    reg(0x988, 8, "r2Save"),
+    reg(0x40e8, 8, "f14"),
+    reg(0x40f8, 8, "f15"),
+    reg(0x4108, 8, "f16"),
+    reg(0x4118, 8, "f17"),
+    reg(0x4128, 8, "f18"),
+    reg(0x4138, 8, "f19"),
+    reg(0x4148, 8, "f20"),
+    reg(0x4158, 8, "f21"),
+    reg(0x4168, 8, "f22"),
+    reg(0x4178, 8, "f23"),
+    reg(0x4188, 8, "f24"),
+    reg(0x4198, 8, "f25"),
+    reg(0x41a8, 8, "f26"),
+    reg(0x41b8, 8, "f27"),
+    reg(0x41c8, 8, "f28"),
+    reg(0x41d8, 8, "f29"),
+    reg(0x41e8, 8, "f30"),
+    reg(0x41f8, 8, "f31"),
+];
+
+const PPC64_BE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "r1"),
+    reg(0x10, 8, "r2"),
+    reg(0x70, 8, "r14"),
+    reg(0x78, 8, "r15"),
+    reg(0x80, 8, "r16"),
+    reg(0x88, 8, "r17"),
+    reg(0x90, 8, "r18"),
+    reg(0x98, 8, "r19"),
+    reg(0xa0, 8, "r20"),
+    reg(0xa8, 8, "r21"),
+    reg(0xb0, 8, "r22"),
+    reg(0xb8, 8, "r23"),
+    reg(0xc0, 8, "r24"),
+    reg(0xc8, 8, "r25"),
+    reg(0xd0, 8, "r26"),
+    reg(0xd8, 8, "r27"),
+    reg(0xe0, 8, "r28"),
+    reg(0xe8, 8, "r29"),
+    reg(0xf0, 8, "r30"),
+    reg(0xf8, 8, "r31"),
+    reg(0x902, 1, "cr2"),
+    reg(0x903, 1, "cr3"),
+    reg(0x904, 1, "cr4"),
+    reg(0x988, 8, "r2Save"),
+    reg(0x40e0, 8, "f14"),
+    reg(0x40f0, 8, "f15"),
+    reg(0x4100, 8, "f16"),
+    reg(0x4110, 8, "f17"),
+    reg(0x4120, 8, "f18"),
+    reg(0x4130, 8, "f19"),
+    reg(0x4140, 8, "f20"),
+    reg(0x4150, 8, "f21"),
+    reg(0x4160, 8, "f22"),
+    reg(0x4170, 8, "f23"),
+    reg(0x4180, 8, "f24"),
+    reg(0x4190, 8, "f25"),
+    reg(0x41a0, 8, "f26"),
+    reg(0x41b0, 8, "f27"),
+    reg(0x41c0, 8, "f28"),
+    reg(0x41d0, 8, "f29"),
+    reg(0x41e0, 8, "f30"),
+    reg(0x41f0, 8, "f31"),
 ];
 
 impl Abi {
@@ -741,7 +877,19 @@ impl Abi {
                 return_register: reg(0x18, 8, "r3"),
                 return_address_register: None,
                 param_registers: PPC64_PARAMS,
-                callee_saved: PPC64_CALLEE_SAVED,
+                callee_saved: if matches!(
+                    a,
+                    Architecture::PowerPC32LeE500
+                        | Architecture::PowerPC64Le
+                        | Architecture::PowerPC64Le32Addr
+                        | Architecture::PowerPC64LeA232Addr
+                        | Architecture::PowerPC64LeA2Alt
+                        | Architecture::PowerPC64LeA2Alt32Addr
+                ) {
+                    PPC64_CALLEE_SAVED
+                } else {
+                    PPC64_BE_CALLEE_SAVED
+                },
                 extrapop: 0,
                 stack_param_offset: 112,
                 stack_param_align: 8,
@@ -752,7 +900,17 @@ impl Abi {
                 return_register: reg(0x0c, 4, "r3"),
                 return_address_register: None,
                 param_registers: PPC32_PARAMS,
-                callee_saved: PPC32_CALLEE_SAVED,
+                callee_saved: if matches!(
+                    a,
+                    Architecture::PowerPC32Le
+                        | Architecture::PowerPC32Le4xx
+                        | Architecture::PowerPC32LeQuicc
+                        | Architecture::PowerPC32LeE500mc
+                ) {
+                    PPC32_CALLEE_SAVED
+                } else {
+                    PPC32_BE_CALLEE_SAVED
+                },
                 extrapop: 0,
                 stack_param_offset: 8,
                 stack_param_align: 4,
@@ -1082,6 +1240,16 @@ impl Function {
                     | Architecture::Mips64Le32Addr
                     | Architecture::Mips64LeMicro32Addr
                     | Architecture::Mips64LeR632Addr
+                    | Architecture::PowerPC32Le
+                    | Architecture::PowerPC32Le4xx
+                    | Architecture::PowerPC32LeQuicc
+                    | Architecture::PowerPC32LeE500
+                    | Architecture::PowerPC32LeE500mc
+                    | Architecture::PowerPC64Le
+                    | Architecture::PowerPC64Le32Addr
+                    | Architecture::PowerPC64LeA232Addr
+                    | Architecture::PowerPC64LeA2Alt
+                    | Architecture::PowerPC64LeA2Alt32Addr
             ) || arch.is_riscv())
                 && self
                     .types()

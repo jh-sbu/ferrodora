@@ -1044,3 +1044,150 @@ fn mips_storage_covers_o32_and_mips64_registers_stack_preservation_and_typed_ret
         assert!(err.to_string().contains("incompatible"), "{err}");
     }
 }
+
+#[test]
+fn ppc_storage_covers_ppc32_and_ppc64_registers_stack_preservation_and_typed_returns() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention};
+    use ferrodora::pcode::Varnode;
+
+    let p32 = Program::from_bytes(include_bytes!("parity/fixtures/ppc32.elf")).unwrap();
+    let storage32 = |entry| {
+        let auto = analyze(&p32, entry).unwrap();
+        let explicit = analyze_with_convention(&p32, entry, CallingConvention::PowerPc32).unwrap();
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        auto.write_storage(&mut a).unwrap();
+        explicit.write_storage(&mut b).unwrap();
+        assert_eq!(a, b);
+        String::from_utf8(a).unwrap()
+    };
+    let facts32 = storage32(0x401000);
+    assert!(
+        facts32.starts_with("convention=ppc32\nextrapop=0\nsp=register:4:4\n"),
+        "{facts32}"
+    );
+    assert!(!facts32.contains("return_address="), "{facts32}");
+    assert!(
+        facts32.contains("preserved:902=register:902:1\n"),
+        "{facts32}"
+    );
+    assert!(
+        facts32.contains("preserved:40e8=register:40e8:8\n"),
+        "{facts32}"
+    );
+    assert!(
+        facts32.contains("preserved:41f8=register:41f8:8\n"),
+        "{facts32}"
+    );
+    assert!(
+        facts32.ends_with(concat!(
+            "param:0=register:c:4\nparam:1=register:10:4\n",
+            "param:2=register:14:4\nparam:3=register:18:4\n",
+            "param:4=register:1c:4\nparam:5=register:20:4\n",
+            "param:6=register:24:4\nparam:7=register:28:4\n",
+            "param:8=stack:8:4\nparam:9=stack:c:4\nreturn=register:c:4\n",
+        )),
+        "{facts32}"
+    );
+    for (entry, expected) in [
+        (0x401030, "param:0=register:c:2\nreturn=register:c:4\n"),
+        (
+            0x401038,
+            "param:0=register:c:4\nparam:1=register:10:4\nreturn=register:c:1\n",
+        ),
+        (0x40104c, "param:0=register:c:4\nreturn=register:c:1\n"),
+        (0x401060, "param:0=register:c:4\nreturn=register:c:4\n"),
+        (
+            0x401068,
+            "param:0=register:c:4\nparam:1=register:10:4\nreturn=void\n",
+        ),
+        (
+            0x401070,
+            "param:0=register:c:4\nparam:1=register:10:4\nreturn=register:c:4\n",
+        ),
+    ] {
+        let facts = storage32(entry);
+        assert!(facts.ends_with(expected), "ppc32 {entry:#x}: {facts}");
+    }
+
+    let p64 = Program::from_bytes(include_bytes!("parity/fixtures/ppc64.elf")).unwrap();
+    let storage64 = |entry| {
+        let auto = analyze(&p64, entry).unwrap();
+        let explicit = analyze_with_convention(&p64, entry, CallingConvention::PowerPc64).unwrap();
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        auto.write_storage(&mut a).unwrap();
+        explicit.write_storage(&mut b).unwrap();
+        assert_eq!(a, b);
+        String::from_utf8(a).unwrap()
+    };
+    let facts64 = storage64(0x401000);
+    assert!(
+        facts64.starts_with("convention=ppc64\nextrapop=0\nsp=register:8:8\n"),
+        "{facts64}"
+    );
+    assert!(
+        facts64.contains("preserved:988=register:988:8\n"),
+        "{facts64}"
+    );
+    assert!(
+        facts64.contains("preserved:40e8=register:40e8:8\n"),
+        "{facts64}"
+    );
+    assert!(
+        facts64.contains("preserved:41f8=register:41f8:8\n"),
+        "{facts64}"
+    );
+    assert!(
+        facts64.ends_with(concat!(
+            "param:0=register:18:8\nparam:1=register:20:8\n",
+            "param:2=register:28:8\nparam:3=register:30:8\n",
+            "param:4=register:38:8\nparam:5=register:40:8\n",
+            "param:6=register:48:8\nparam:7=register:50:8\n",
+            "param:8=stack:70:8\nparam:9=stack:78:8\nreturn=register:18:8\n",
+        )),
+        "{facts64}"
+    );
+    for (entry, expected) in [
+        (0x401030, "param:0=register:18:4\nreturn=register:18:8\n"),
+        (
+            0x401038,
+            "param:0=register:18:8\nparam:1=register:20:8\nreturn=register:18:1\n",
+        ),
+        (0x40104c, "param:0=register:18:8\nreturn=register:18:1\n"),
+        (0x401060, "param:0=register:18:8\nreturn=register:18:8\n"),
+        (
+            0x401068,
+            "param:0=register:18:8\nparam:1=register:20:4\nreturn=void\n",
+        ),
+        (
+            0x401070,
+            "param:0=register:18:4\nparam:1=register:20:8\nreturn=register:18:8\n",
+        ),
+    ] {
+        let facts = storage64(entry);
+        assert!(facts.ends_with(expected), "ppc64 {entry:#x}: {facts}");
+    }
+
+    // PowerPC BE places f14 at 0x40e0 vs LE 0x40e8.
+    let be32 = Abi::for_convention(Architecture::PowerPC32, CallingConvention::PowerPc32).unwrap();
+    let f14_be = be32
+        .callee_saved
+        .iter()
+        .find(|r| r.name == "f14")
+        .unwrap()
+        .varnode;
+    assert_eq!(f14_be.offset, 0x40e0);
+    assert_eq!(f14_be.size, 8);
+    assert!(!be32.is_callee_saved(Varnode {
+        offset: 0x40d0,
+        ..f14_be
+    })); // f13
+
+    // ppc32 and ppc64 are rejected on x86-64.
+    let x64 = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
+    for conv in [CallingConvention::PowerPc32, CallingConvention::PowerPc64] {
+        let err = analyze_with_convention(&x64, 0x401000, conv).unwrap_err();
+        assert!(err.to_string().contains("incompatible"), "{err}");
+    }
+}

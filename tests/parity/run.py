@@ -15,6 +15,8 @@ from decompiler import ENTRY, EXTRA_ENTRIES, c_facts, split_function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 HASHES = {
+    'ppc64.elf': '3e18b9ee688941a46053c82f25c0fdd939b29a02a9458bf05e07649e4d00ff78',
+    'ppc32.elf': 'ef7585cce1c10750adc470f4318cf1efa7bd95be88d43c945eedbc5c5ac634a8',
     'mips64.elf': 'b4ccc6bc8c99281a49498a79cfe56e2a536e339ba38112f74a2ba4d06fc63f19',
     'o32.elf': '5027a6d38de2b922704157af249da0ccb8421eaa7e1baec8837d90d8f4c28393',
     'rv64.elf': 'feeb972812c3157bad73881bb55f6dbc4c5885e50ec6a1519b2b8c389fc06d31',
@@ -80,6 +82,8 @@ RISCV32 = Target('riscv', 'RISCV:LE:32:default', 'gcc', '__stdcall')
 RISCV64 = Target('riscv', 'RISCV:LE:64:default', 'gcc', '__stdcall')
 MIPS_O32 = Target('mips-o32', 'MIPS:LE:32:default', 'default', '__stdcall')
 MIPS64 = Target('mips64', 'MIPS:LE:64:default', 'default', '__stdcall')
+PPC32 = Target('ppc32', 'PowerPC:LE:32:default', 'default', '__stdcall')
+PPC64 = Target('ppc64', 'PowerPC:LE:64:default', 'default', '__stdcall')
 ANALYSIS = {
     **dict.fromkeys(('sysv', 'typed', 'relative', 'switch', 'arithmetic', 'flow', 'width',
                      'diamond', 'loop', 'calls'), SYSV),
@@ -92,6 +96,8 @@ ANALYSIS = {
     'rv64': RISCV64,
     'o32': MIPS_O32,
     'mips64': MIPS64,
+    'ppc32': PPC32,
+    'ppc64': PPC64,
 }
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {

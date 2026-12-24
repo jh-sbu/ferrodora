@@ -33,7 +33,7 @@ const USAGE: &str = "Usage
   ferrodora certificates FILE
   ferrodora imports [--delay | --bound] FILE
 
---abi accepts sysv-amd64, win64, x86-cdecl, aapcs64, aapcs, riscv, mips-o32 or mips64.
+--abi accepts sysv-amd64, win64, x86-cdecl, aapcs64, aapcs, riscv, mips-o32, mips64, ppc32 or ppc64.
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
 const MAX_READ: usize = 1024 * 1024;
@@ -1170,9 +1170,11 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("riscv") => CallingConvention::Riscv,
                 Some("mips-o32") => CallingConvention::MipsO32,
                 Some("mips64") => CallingConvention::Mips64,
+                Some("ppc32") => CallingConvention::PowerPc32,
+                Some("ppc64") => CallingConvention::PowerPc64,
                 _ => {
                     return Err(
-                        "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl, --abi aapcs64, --abi aapcs, --abi riscv, --abi mips-o32 or --abi mips64"
+                        "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl, --abi aapcs64, --abi aapcs, --abi riscv, --abi mips-o32, --abi mips64, --abi ppc32 or --abi ppc64"
                             .into(),
                     );
                 }

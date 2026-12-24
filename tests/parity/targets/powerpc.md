@@ -131,18 +131,22 @@ registers only.
 
 | Ferrodora | Selection | Ghidra target |
 | --- | --- | --- |
-| `ppc32` | All 9 `is_powerpc32_gpr()` variants (`32:default`, `4xx`, `MPC8270`, `QUICC`, `e500mc`) | `ppc_32.cspec` `__stdcall` (`r3`–`r10` integer arguments, `r3` return, `r1`/`r2`/`r13`–`r31` callee-saved, stack offset 8, 4-byte alignment) |
-| `ppc64` | All 14 `is_powerpc64_gpr()` variants (`32:e500`, `64:default`, `64:A2ALT`, and all 8 `64:*-32addr` variants) | `ppc_64_be.cspec` / `ppc_64_le.cspec` `__stdcall` (`r3`–`r10` integer arguments, `r3` return, `r1`/`r2`/`r14`–`r31` callee-saved, stack offset 112, 8-byte alignment) |
+| `ppc32` | All 9 `is_powerpc32_gpr()` variants (`32:default`, `4xx`, `MPC8270`, `QUICC`, `e500mc`); `--abi ppc32` selects `ppc32` explicitly | `PowerPC:LE:32:default` / `default` / `__stdcall` (`r3`–`r10` integer arguments, `r3` return, stack offset 8, 4-byte alignment; `r1`/`r2`/`r13`–`r31`/`f14`–`f31`/`cr2`–`cr4` callee-saved with LE/BE FPR offsets) |
+| `ppc64` | All 14 `is_powerpc64_gpr()` variants (`32:e500`, `64:default`, `64:A2ALT`, and all 8 `64:*-32addr` variants); `--abi ppc64` selects `ppc64` explicitly | `PowerPC:LE:64:default` / `default` / `__stdcall` (`r3`–`r10` integer arguments, `r3` return, stack offset 112, 8-byte alignment; `r1`/`r2`/`r2Save`/`r14`–`r31`/`f14`–`f31`/`cr2`–`cr4` callee-saved with LE/BE FPR offsets) |
 
-No PowerPC decompiled-C parity comparisons exist yet. Floating-point argument
-and return registers (`f1`–`f13`, `f1`), callee-saved FPRs (`f14`–`f31`) and
-condition-register fields (`cr2`–`cr4`), multi-register `r3:r4` / `_r3:_r4`
-returns, e500 low-32-bit sub-register conventions, e500mc `pointermax` and
-preserved-register differences, 64-bit-register / 32-bit-address ABI
-(`ppc_64_32.cspec`, stack offset 8, `aggressivetrim signext`), Mac OS X 32-bit
-and 64-bit stack offsets (56 and 192), `uponreturn` TOC-save injections (`r2` /
-`r2Save`), `get_pc_thunk_lr` callfixup, aggregate/HFA/pointer-conversion rules,
-VLE mode switching and explicit convention selection remain open.
+The `ppc32` and `ppc64` parity cases compare 14 functions across
+`PowerPC:LE:32:default` (`ppc32.elf`, 377 facts including 334 ABI facts) and
+`PowerPC:LE:64:default` (`ppc64.elf`, 377 facts including 334 ABI facts),
+covering eight register and two stack arguments (at offsets 8 and 112), sign
+extension, predicates, loads, stores, pointer returns and integer + FPR + CR
+register preservation. Floating-point argument and return registers
+(`f1`–`f13`, `f1`), multi-register `r3:r4` / `_r3:_r4` returns, e500 low-32-bit
+sub-register conventions, e500mc `pointermax` and preserved-register
+differences, 64-bit-register / 32-bit-address ABI (`ppc_64_32.cspec`, stack
+offset 8, `aggressivetrim signext`), Mac OS X 32-bit and 64-bit stack offsets
+(56 and 192), `uponreturn` TOC-save injections (`r2` / `r2Save`),
+`get_pc_thunk_lr` callfixup, aggregate/HFA/pointer-conversion rules, VLE mode
+switching and the remaining 29 language/compiler pairs remain open.
 
 ## Reproduce the inventory
 

@@ -76,6 +76,41 @@ pub(super) fn rewrite(
                 expr.inputs = vec![x, y];
             }
         }
+        (Op(IntRight), &[x, shift])
+            if let Some(k) = constant(shift)
+                && k > 0
+                && k < 64 =>
+        {
+            let mut cur = x;
+            while let Op(IntOr) = get(cur).kind
+                && let &[a, b] = get(cur).inputs.as_slice()
+            {
+                if low_bits_below(nodes, b, k) {
+                    cur = a;
+                } else if low_bits_below(nodes, a, k) {
+                    cur = b;
+                } else {
+                    break;
+                }
+            }
+            if let Op(IntLeft) = get(cur).kind
+                && let &[inner, lshift] = get(cur).inputs.as_slice()
+                && constant(lshift) == Some(k)
+                && is_bool_op(nodes, inner)
+                && same(inner)
+                && k < u64::from(size) * 8
+            {
+                return Some(inner);
+            }
+        }
+        (Op(IntAnd), &[a, b]) => {
+            if constant(b) == Some(1) && is_bool_op(nodes, a) && same(a) {
+                return Some(a);
+            }
+            if constant(a) == Some(1) && is_bool_op(nodes, b) && same(b) {
+                return Some(b);
+            }
+        }
         (Op(BoolNegate), &[x]) if same(x) => {
             let child = get(x);
             let Op(opcode) = child.kind else { return None };
@@ -112,6 +147,43 @@ pub(super) fn rewrite(
         }
     }
     None
+}
+
+fn is_bool_op(nodes: &[Option<Expression>], id: ValueId) -> bool {
+    matches!(
+        nodes[id].as_ref().unwrap().kind,
+        Op(IntEqual
+            | IntNotequal
+            | IntLess
+            | IntLessequal
+            | IntSless
+            | IntSlessequal
+            | BoolNegate
+            | BoolXor
+            | BoolAnd
+            | BoolOr)
+    )
+}
+
+fn low_bits_below(nodes: &[Option<Expression>], id: ValueId, k: u64) -> bool {
+    let get = |i: ValueId| nodes[i].as_ref().unwrap();
+    let constant = |i: ValueId| match get(i).kind {
+        Constant(n) => Some(n),
+        _ => None,
+    };
+    let expr = get(id);
+    match (&expr.kind, expr.inputs.as_slice()) {
+        (Constant(c), _) => *c < (1u64 << k),
+        (Op(IntAnd), &[a, b]) => {
+            constant(a).is_some_and(|m| m < (1u64 << k))
+                || constant(b).is_some_and(|m| m < (1u64 << k))
+        }
+        (Op(IntLeft), &[val, s]) => {
+            constant(s).is_some_and(|s| is_bool_op(nodes, val) && s.saturating_add(1) <= k)
+        }
+        (Op(IntOr), &[a, b]) => low_bits_below(nodes, a, k) && low_bits_below(nodes, b, k),
+        _ => false,
+    }
 }
 
 // Follow replacement chains iteratively. A loop-invariant phi may refer

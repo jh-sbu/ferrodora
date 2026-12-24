@@ -105,6 +105,10 @@ class DecompilerParity(unittest.TestCase):
             [('uint32_t *', 'uint64_t *'), ('store32', 'store64'), ('store32(arg0, arg1);', ''),
              ('return;', 'store32(arg0, arg1); return;')])
         self.check_changes('typed',
+            {ENTRY: 'bool is_below(uint a, uint b) { return a < b; }'},
+            {ENTRY: '_Bool sub_401000(uint32_t arg0, uint32_t arg1) { _Bool v33; if (arg0 < arg1) { v33 = 0x1; } else { v33 = 0x0; } return v33; }'},
+            [('v33 = 0x1', 'v33 = 0x0'), ('arg0 < arg1', 'arg1 < arg0')])
+        self.check_changes('typed',
             {ENTRY: 'undefined4 * store_and_return(undefined4 x, undefined4 *p) { *p = x; return p; }'},
             {ENTRY: 'uint32_t * sub_401000(uint32_t arg0, uint32_t *arg1) { store32(arg1, arg0); return arg1; }'},
             [('store32(arg1, arg0)', 'store32(arg0, arg1)'), ('return arg1;', 'return arg0;')])
@@ -128,6 +132,8 @@ class DecompilerParity(unittest.TestCase):
             ('rv64', 'ulong', 'uint64_t', 10),
             ('o32', 'uint', 'uint32_t', 6),
             ('mips64', 'ulong', 'uint64_t', 10),
+            ('ppc32', 'uint', 'uint32_t', 10),
+            ('ppc64', 'ulong', 'uint64_t', 10),
         ]:
             with self.subTest(kind=kind):
                 params = ', '.join(f'{word} a{i}' for i in range(count))
@@ -306,12 +312,35 @@ class DecompilerParity(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.storage_facts(target, ENTRY, storage.replace(target.abi, 'sysv-amd64'), code)
 
+    def test_ppc_storage_checks_offsets_widths_and_convention(self):
+        for kind, fixture, lang, code, storage in [
+            ('ppc32', 'ppc32.elf', 'PowerPC:LE:32:default/default/__stdcall',
+             'uint32_t sub_401000(uint32_t a, uint16_t b) { return a; }',
+             'convention=ppc32\nextrapop=0\nsp=register:4:4\n'
+             'preserved:902=register:902:1\npreserved:40e8=register:40e8:8\n'
+             'param:0=register:c:4\nparam:1=register:10:2\nreturn=register:c:4\n'),
+            ('ppc64', 'ppc64.elf', 'PowerPC:LE:64:default/default/__stdcall',
+             'uint64_t sub_401000(uint64_t a, uint32_t b) { return a; }',
+             'convention=ppc64\nextrapop=0\nsp=register:8:8\n'
+             'preserved:988=register:988:8\npreserved:40e8=register:40e8:8\n'
+             'param:0=register:18:8\nparam:1=register:20:4\nreturn=register:18:8\n'),
+        ]:
+            with self.subTest(kind=kind):
+                target = run.ANALYSIS[kind]
+                self.assertEqual(run.fixture_for(kind), fixture)
+                expected = run.storage_facts(target, ENTRY, storage, code)
+                self.assertEqual(expected['abi:401000:convention'], lang)
+                self.assertNotEqual(expected, run.storage_facts(target, ENTRY, storage.replace('preserved:40e8=register:40e8:8\n', ''), code))
+                with self.assertRaises(ValueError):
+                    run.storage_facts(target, ENTRY, storage.replace(target.abi, 'sysv-amd64'), code)
+
     def test_automatic_selection_must_match_explicit(self):
         for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'),
                              ('x86-cdecl', 'cdecl.elf'), ('aapcs64', 'aapcs64.elf'),
                              ('aapcs', 'aapcs.elf'), ('riscv', 'rv32.elf'),
                              ('riscv', 'rv64.elf'), ('mips-o32', 'o32.elf'),
-                             ('mips64', 'mips64.elf')]:
+                             ('mips64', 'mips64.elf'), ('ppc32', 'ppc32.elf'),
+                             ('ppc64', 'ppc64.elf')]:
             with patch.object(run, 'run', side_effect=[Mock(stdout=s) for s in ('one', 'one', 'two')]) as cmd:
                 with self.assertRaisesRegex(ValueError, 'automatic and explicit'):
                     run.abi_output(abi, 'ferrodora', 'decompile', fixture, ENTRY)
