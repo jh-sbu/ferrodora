@@ -109,7 +109,9 @@ The `loongarch` ABI covers all four language IDs. Machine 258, ELF class
 and the low three flag bits select the language as in `Loongarch.opinion`.
 The tests compare register and stack arguments, integer and pointer
 returns, ra and all preserved registers, including the different fs0–fs7
-widths in the F and D variants. Floating-point argument allocation and
+widths in the F and D variants. The four `-thiscall` cases select the alias
+with `--abi thiscall` and compare a native-width read and a 32-bit write
+through the receiver in a0. Floating-point argument allocation and
 joined returns remain open.
 
 See the [headless comparisons](../README.md#msp430-sparc-and-loongarch-storage) for fixtures and counts.

@@ -139,11 +139,18 @@ public class FlowFacts extends GhidraScript {
                     out.printf("edge:%x:switch=%s%n", start, list);
                 }
             }
-            // The fixture roots use ordinary function calling conventions.
-            // Select the model before any caller or callee is decompiled.
+            // Multiple addresses pin a subset of methods in a mixed fixture.
+            var methods = new java.util.HashSet<Long>();
+            if (getScriptArgs().length > 4)
+                for (int i = 3; i < getScriptArgs().length; i++)
+                    methods.add(Long.decode(getScriptArgs()[i]));
             String convention = getScriptArgs()[1];
-            for (var f : currentProgram.getFunctionManager().getFunctions(true))
-                f.setCallingConvention(convention);
+            // Inference cases keep the results of automatic analysis intact.
+            if (!convention.equals("infer")) {
+                for (var f : currentProgram.getFunctionManager().getFunctions(true))
+                    if (methods.isEmpty() || methods.contains(f.getEntryPoint().getOffset()))
+                        f.setCallingConvention(convention);
+            }
             var decompiler = new DecompInterface();
             try {
                 // The PE loader annotates exported entries with their RVAs and ordinals.
@@ -154,6 +161,7 @@ public class FlowFacts extends GhidraScript {
                 if (!decompiler.openProgram(currentProgram))
                     throw new Exception(decompiler.getLastMessage());
                 for (var f : currentProgram.getFunctionManager().getFunctions(true)) {
+                    if (!methods.isEmpty() && !methods.contains(f.getEntryPoint().getOffset())) continue;
                     var result = decompiler.decompileFunction(f, 30, monitor);
                     if (!result.decompileCompleted() || result.getDecompiledFunction() == null)
                         throw new Exception("Decompilation failed for " + f + ": " + result.getErrorMessage());

@@ -19,8 +19,8 @@ const USAGE: &str = "Usage
   ferrodora symbols FILE
   ferrodora relocations FILE
   ferrodora lift [--raw BASE | --raw-x86-64-compat32 BASE | --raw-x86-32 BASE | --raw-x86-32-smm BASE | --raw-x86-16-protected BASE | --raw-x86-16-real BASE | --raw-aarch64 BASE | --raw-aarch64-be BASE | --raw-aarch64-le-ilp32 BASE | --raw-aarch64-be-ilp32 BASE | --raw-aarch64-apple BASE | --raw-arm32 BASE | --raw-thumb BASE | --raw-arm-v8-be BASE | --raw-arm-v8t-be BASE | --raw-arm-v8-lebe BASE | --raw-arm-v8m-le BASE | --raw-arm-v8m-be BASE | --raw-arm-v7-le BASE | --raw-arm-v7-be BASE | --raw-arm-v7-lebe BASE | --raw-arm-cortex-le BASE | --raw-arm-cortex-be BASE | --raw-arm-v6-le BASE | --raw-arm-v6-be BASE | --raw-arm-v5t-le BASE | --raw-arm-v5t-be BASE | --raw-arm-v5-le BASE | --raw-arm-v5-be BASE | --raw-arm-v4t-le BASE | --raw-arm-v4t-be BASE | --raw-arm-v4-le BASE | --raw-arm-v4-be BASE | --raw-powerpc32 BASE | --raw-powerpc32-le BASE | --raw-powerpc32-be-4xx BASE | --raw-powerpc32-le-4xx BASE | --raw-powerpc32-be-mpc8270 BASE | --raw-powerpc32-be-quicc BASE | --raw-powerpc32-le-quicc BASE | --raw-powerpc32-be-e500 BASE | --raw-powerpc32-le-e500 BASE | --raw-powerpc32-be-e500mc BASE | --raw-powerpc32-le-e500mc BASE | --raw-powerpc64 BASE | --raw-powerpc64-le BASE | --raw-powerpc64-be-32addr BASE | --raw-powerpc64-le-32addr BASE | --raw-powerpc64-be-a2-32addr BASE | --raw-powerpc64-le-a2-32addr BASE | --raw-powerpc64-be-a2alt BASE | --raw-powerpc64-le-a2alt BASE | --raw-powerpc64-be-a2alt-32addr BASE | --raw-powerpc64-le-a2alt-32addr BASE | --raw-powerpc64-be-vle-32addr BASE | --raw-powerpc64-be-vlealt-32addr BASE | --raw-riscv32 BASE | --raw-riscv32-andestar-v5 BASE | --raw-riscv32-i BASE | --raw-riscv32-ic BASE | --raw-riscv32-imc BASE | --raw-riscv32-g BASE | --raw-riscv32-gc BASE | --raw-riscv64 BASE | --raw-riscv64-i BASE | --raw-riscv64-ic BASE | --raw-riscv64-g BASE | --raw-riscv64-gc BASE | --raw-mips32-be BASE | --raw-mips32-le BASE | --raw-mips32-be-16e BASE | --raw-mips32-le-16e BASE | --raw-mips32-be-r6 BASE | --raw-mips32-le-r6 BASE | --raw-mips32-be-micro BASE | --raw-mips32-le-micro BASE | --raw-mips64-be BASE | --raw-mips64-le BASE | --raw-mips64-be-16e BASE | --raw-mips64-le-16e BASE | --raw-mips64-be-micro BASE | --raw-mips64-le-micro BASE | --raw-mips64-be-r6 BASE | --raw-mips64-le-r6 BASE | --raw-mips64-be-32addr BASE | --raw-mips64-le-32addr BASE | --raw-mips64-be-micro-32addr BASE | --raw-mips64-le-micro-32addr BASE | --raw-mips64-be-r6-32addr BASE | --raw-mips64-le-r6-32addr BASE | --raw-ti-msp430 BASE | --raw-ti-msp430x BASE | --raw-avr32 BASE | --raw-avr8 BASE | --raw-avr8-extended BASE | --raw-avr8-atmega256 BASE | --raw-avr8-xmega BASE | --raw-pic12c5xx BASE | --raw-pic16 BASE | --raw-pic16c5x BASE | --raw-pic16f BASE | --raw-pic17c7xx BASE | --raw-pic18 BASE | --raw-pic24e BASE | --raw-pic24f BASE | --raw-pic24h BASE | --raw-dspic30f BASE | --raw-dspic33f BASE | --raw-dspic33e BASE | --raw-dspic33c BASE | --pe-base BASE | --reloc-base BASE | --fixup-base BASE | --slice INDEX] FILE ADDRESS
-  ferrodora analyze [--abi NAME] [--dot|--ssa|--frame|--signature|--storage|--structure|--types|--expressions|--statements|--c] FILE ADDRESS
-  ferrodora decompile [--abi NAME] FILE [ADDRESS]
+  ferrodora analyze [--language ID] [--abi NAME] [--dot|--ssa|--frame|--signature|--storage|--structure|--types|--expressions|--statements|--c] FILE ADDRESS
+  ferrodora decompile [--language ID] [--abi NAME] FILE [ADDRESS]
   ferrodora callgraph [--dot] FILE [ADDRESS]
   ferrodora project FILE ADDRESS OUTPUT
   ferrodora open PROJECT [OUTPUT]
@@ -33,7 +33,8 @@ const USAGE: &str = "Usage
   ferrodora certificates FILE
   ferrodora imports [--delay | --bound] FILE
 
---abi accepts sysv-amd64, win64, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, aapcs64, aapcs, riscv, mips-o32, mips64, ppc32, ppc64, msp430, sparc or loongarch.
+--language selects a compatible RISC-V language ID.
+--abi accepts sysv-amd64, win64, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, thiscall, aapcs64, aapcs, riscv, mips-o32, mips64, ppc32, ppc64, msp430, sparc or loongarch.
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
 const MAX_READ: usize = 1024 * 1024;
@@ -1159,6 +1160,13 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         }
         _ => (Input::Auto, args),
     };
+    let (language, args) = match (command, args) {
+        ("analyze" | "decompile", [flag, id, rest @ ..]) if flag == "--language" => (
+            Some(id.to_str().ok_or("language ID is not valid UTF-8")?),
+            rest,
+        ),
+        _ => (None, args),
+    };
     let (convention, args) = match (command, args) {
         ("analyze" | "decompile", [flag, name, rest @ ..]) if flag == "--abi" => {
             let convention = match name.to_str() {
@@ -1168,6 +1176,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("x86-stdcall") => CallingConvention::X86Stdcall,
                 Some("x86-fastcall") => CallingConvention::X86Fastcall,
                 Some("x86-thiscall") => CallingConvention::X86Thiscall,
+                Some("thiscall") => CallingConvention::Thiscall,
                 Some("aapcs64") => CallingConvention::Aapcs64,
                 Some("aapcs") => CallingConvention::Aapcs,
                 Some("riscv") => CallingConvention::Riscv,
@@ -1180,7 +1189,7 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("loongarch") => CallingConvention::LoongArch,
                 _ => {
                     return Err(
-                        "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl, --abi x86-stdcall, --abi x86-fastcall, --abi x86-thiscall, --abi aapcs64, --abi aapcs, --abi riscv, --abi mips-o32, --abi mips64, --abi ppc32, --abi ppc64, --abi msp430, --abi sparc or --abi loongarch"
+                        "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl, --abi x86-stdcall, --abi x86-fastcall, --abi x86-thiscall, --abi thiscall, --abi aapcs64, --abi aapcs, --abi riscv, --abi mips-o32, --abi mips64, --abi ppc32, --abi ppc64, --abi msp430, --abi sparc or --abi loongarch"
                             .into(),
                     );
                 }
@@ -1400,9 +1409,10 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         }
         Input::Auto => Program::from_bytes(&bytes)?,
     };
-    let analyze = |entry| match convention {
-        Some(abi) => analysis::analyze_with_convention(&program, entry, abi),
-        None => analysis::analyze(&program, entry),
+    let analyze = |entry| match (language, convention) {
+        (Some(id), cc) => analysis::analyze_with_language(&program, entry, id, cc),
+        (None, Some(abi)) => analysis::analyze_with_convention(&program, entry, abi),
+        (None, None) => analysis::analyze(&program, entry),
     };
     if command == "lift" {
         use ferrodora::analysis::{lift, lift_raw};

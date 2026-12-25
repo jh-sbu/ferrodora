@@ -1233,14 +1233,14 @@ fn windows_x86_storage_and_cleanup() {
         ),
     ] {
         let program = Program::from_bytes(bytes).unwrap();
-        assert_eq!(
-            analyze(&program, 0x401000)
-                .unwrap()
-                .signature
-                .unwrap()
-                .convention,
-            X86Stdcall
-        );
+        // The Windows merged model does not contain cdecl.
+        let expected = if cc == X86Cdecl { X86Stdcall } else { cc };
+        for entry in [0x401000, 0x401020, 0x401030, 0x401040] {
+            let auto = analyze(&program, entry).unwrap();
+            let explicit = analyze_with_convention(&program, entry, expected).unwrap();
+            assert_eq!(auto.signature, explicit.signature);
+            assert_eq!(auto.decompile(), explicit.decompile());
+        }
         let function = analyze_with_convention(&program, 0x401000, cc).unwrap();
         assert!(function.frame.balanced());
         let mut buf = vec![];
@@ -1266,6 +1266,131 @@ fn windows_x86_storage_and_cleanup() {
         let x64 = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
         assert!(analyze_with_convention(&x64, 0x401000, cc).is_err());
     }
+}
+
+#[test]
+fn win32_resolver_scores_live_inputs_and_honors_overrides() {
+    use CallingConvention::*;
+    use ferrodora::analysis::analyze_with_convention;
+    for (code, expected) in [
+        // ECX alone ties with thiscall. Fastcall comes first.
+        (&[0x89, 0xc8, 0xc3][..], X86Fastcall),
+        // Only EDX is live. One missing input costs less than a mismatch.
+        (&[0x89, 0xd0, 0xc3], X86Fastcall),
+        // ECX and the first stack slot leave a hole in fastcall.
+        (&[0x89, 0xc8, 0x33, 0x44, 0x24, 4, 0xc2, 4, 0], X86Thiscall),
+        // A dead increment, a zeroing idiom and a replacement of ECX.
+        (
+            &[0x41, 0x31, 0xd2, 0xb9, 1, 0, 0, 0, 0x89, 0xc8, 0xc3],
+            X86Stdcall,
+        ),
+    ] {
+        let mut bytes = include_bytes!("parity/fixtures/stdcall.pe").to_vec();
+        bytes[0x400..0x400 + code.len()].copy_from_slice(code);
+        let program = Program::from_bytes(&bytes).unwrap();
+        let signature = analyze(&program, 0x401000).unwrap().signature.unwrap();
+        assert_eq!(signature.convention, expected);
+        for cc in [X86Stdcall, X86Cdecl, X86Fastcall, X86Thiscall] {
+            let f = analyze_with_convention(&program, 0x401000, cc).unwrap();
+            assert_eq!(f.signature.unwrap().convention, cc);
+        }
+    }
+}
+
+#[test]
+fn thiscall_alias_preserves_native_slots_and_receiver_width() {
+    use ferrodora::analysis::{TypeKind, analyze_with_convention};
+    for (bytes, entry, name, width) in [
+        (
+            include_bytes!("parity/fixtures/msp-abi.elf").as_slice(),
+            0x4018,
+            "R12",
+            2,
+        ),
+        (
+            include_bytes!("parity/fixtures/msp430x.elf"),
+            0x4000,
+            "R12",
+            4,
+        ),
+        (
+            include_bytes!("parity/fixtures/rv32.elf"),
+            0x401054,
+            "a0",
+            4,
+        ),
+        (
+            include_bytes!("parity/fixtures/rv64.elf"),
+            0x401050,
+            "a0",
+            8,
+        ),
+        (
+            include_bytes!("parity/fixtures/la32f.elf"),
+            0x401050,
+            "a0",
+            4,
+        ),
+        (
+            include_bytes!("parity/fixtures/la64d.elf"),
+            0x401050,
+            "a0",
+            8,
+        ),
+    ] {
+        let program = Program::from_bytes(bytes).unwrap();
+        let mut parent = analyze(&program, entry).unwrap().signature.unwrap();
+        let f = analyze_with_convention(&program, entry, CallingConvention::Thiscall).unwrap();
+        parent.convention = CallingConvention::Thiscall;
+        assert_eq!(f.signature.as_ref(), Some(&parent));
+        assert!(matches!(&parent.parameters[0].location,
+            ParameterLocation::Register {name: reg, ..} if reg == name));
+        let receiver = f.types().parameters[0];
+        assert_eq!(receiver.size, width);
+        assert!(matches!(receiver.kind, TypeKind::Pointer { .. }));
+        assert!(!f.decompile().contains("in_reg_"));
+    }
+    let program = Program::from_bytes(include_bytes!("parity/fixtures/rv64.elf")).unwrap();
+    // An unused receiver still occupies a0 at a bare return.
+    let ret = analyze_with_convention(&program, 0x40104c, CallingConvention::Thiscall).unwrap();
+    assert!(ret.decompile().contains("(void *arg0)"));
+    // Ghidra retains the signed 32-bit input to sext.w under __thiscall.
+    let narrow = analyze_with_convention(&program, 0x401030, CallingConvention::Thiscall).unwrap();
+    assert_eq!(narrow.types().parameters[0].kind, TypeKind::Signed);
+    assert_eq!(narrow.types().parameters[0].size, 4);
+    assert!(!narrow.decompile().contains("in_reg_"));
+    let x86 = Program::from_bytes(include_bytes!("parity/fixtures/stdcall.pe")).unwrap();
+    assert!(analyze_with_convention(&x86, 0x401000, CallingConvention::Thiscall).is_err());
+}
+
+#[test]
+fn riscv_profile_controls_lifting_and_saved_registers() {
+    use ferrodora::analysis::{Architecture, analyze_with_language};
+    let rv32 = Program::from_bytes(include_bytes!("parity/fixtures/rv32.elf")).unwrap();
+    for (profile, arch, saved) in [
+        ("RV32I", Architecture::RiscV32I, 14),
+        ("RV32GC", Architecture::RiscV32GC, 26),
+        ("AndeStar_v5", Architecture::RiscV32AndeStarV5, 26),
+    ] {
+        let id = format!("RISCV:LE:32:{profile}");
+        for cc in [None, Some(CallingConvention::Thiscall)] {
+            let f = analyze_with_language(&rv32, 0x40104c, &id, cc).unwrap();
+            assert_eq!(f.instructions[&f.entry].context.architecture(), arch);
+            assert_eq!(f.signature.unwrap().preserved.len(), saved);
+        }
+    }
+    for invalid in ["RISCV:LE:64:RV64G", "RISCV:LE:32:unknown"] {
+        assert!(analyze_with_language(&rv32, 0x401000, invalid, None).is_err());
+    }
+    assert!(
+        analyze_with_language(
+            &rv32,
+            0x401000,
+            "RISCV:LE:32:RV32I",
+            Some(CallingConvention::Win64)
+        )
+        .is_err()
+    );
 }
 
 #[test]

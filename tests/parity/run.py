@@ -89,6 +89,14 @@ class Target(NamedTuple):
     compiler: str
     prototype: str
     automatic: bool = True
+    infer: bool = False
+    sample: str = ''
+    members: tuple = ()
+
+    def language_options(self):
+        if self.language.startswith('RISCV:') and not self.language.endswith(':default'):
+            return ['--language', self.language]
+        return []
 
 
 # Ghidra's gcc __stdcall model is System V only in this language/compiler pair.
@@ -133,6 +141,35 @@ for name in BIG_ENDIAN:
     model = ANALYSIS[name]
     ANALYSIS[name + '-be'] = model._replace(language=model.language.replace(':LE:', ':BE:'))
 
+# Exercise the merged x86win.cspec model without telling either decompiler
+# which candidate to use. The expected model is still checked for each entry.
+for name, model in list(ANALYSIS.items()):
+    if model.abi in ('x86-stdcall', 'x86-fastcall', 'x86-thiscall'):
+        ANALYSIS[name + '-auto'] = model._replace(infer=True, sample=name.removesuffix('-clang'))
+
+# The same integer-only ELF works across profiles. Select the exact language
+# on both sides, including the soft-float specs and the AndeStar decoder.
+for sample, profiles in [('rv32', ('AndeStar_v5', 'RV32I', 'RV32IC', 'RV32IMC', 'RV32G', 'RV32GC')),
+                         ('rv64', ('RV64I', 'RV64IC', 'RV64G', 'RV64GC'))]:
+    for profile in profiles:
+        name = 'andestar-v5' if profile == 'AndeStar_v5' else profile.lower()
+        model = ANALYSIS[sample]
+        ANALYSIS[name] = model._replace(language=model.language.replace('default', profile), sample=sample)
+
+# Pin the functions that use the first slot as a receiver. Other functions
+# in these ELFs include narrow integers in that slot and are free functions.
+MEMBERS = {
+    'msp-abi': (0x4014, 0x4018),
+    'msp430x': (0x4000, 0x400e),
+    'rv32': (0x40104c, 0x401054),
+    **dict.fromkeys(('rv64', 'la32f', 'la32d', 'la64f', 'la64d'), (0x401048, 0x401050)),
+}
+for name, model in list(ANALYSIS.items()):
+    sample = model.sample or name
+    if sample in MEMBERS:
+        ANALYSIS[name + '-thiscall'] = model._replace(
+            abi='thiscall', prototype='__thiscall', automatic=False, sample=sample, members=MEMBERS[sample])
+
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),
@@ -174,9 +211,10 @@ def fixture_for(kind):
     if kind in PE_CASES:
         return kind + '.pe'
     if kind in ANALYSIS:
-        if cc := WIN32.get(kind.removesuffix('-clang')):
+        sample = ANALYSIS[kind].sample or kind
+        if cc := WIN32.get(sample.removesuffix('-clang')):
             return cc + '.pe'
-        return 'win64.pe' if ANALYSIS[kind].abi == 'win64' else kind + '.elf'
+        return 'win64.pe' if ANALYSIS[kind].abi == 'win64' else sample + '.elf'
     if kind in CALL_GRAPHS:
         return CALL_GRAPHS[kind]
     if kind.startswith('fat'):
@@ -210,10 +248,13 @@ def repeat(command):
 def abi_output(target, binary, command, fixture, addr, *options):
     abi = target.abi
     tail = [*options, fixture, hex(addr)]
-    output = repeat([binary, command, '--abi', abi, *tail])
+    prefix = [binary, command, *target.language_options()]
+    if target.infer:
+        return repeat([*prefix, *tail])
+    output = repeat([*prefix, '--abi', abi, *tail])
     if not target.automatic:
         return output
-    if output != run([binary, command, *tail], stdout=subprocess.PIPE).stdout:
+    if output != run([*prefix, *tail], stdout=subprocess.PIPE).stdout:
         raise ValueError(f'automatic and explicit {abi} {command} differ at {addr:#x}')
     return output
 
@@ -238,8 +279,8 @@ def storage_facts(target, addr, output, code):
 def compare_decompilation(kind, binary, fixture, ghidra, ferro):
     target = ANALYSIS[kind]
     # Both Windows compiler IDs decompile the same PE and have the same pinned entries.
-    sample = kind.removesuffix('-clang').removesuffix('-be')
-    entries = (entry_for(sample), *EXTRA_ENTRIES.get(sample, ()))
+    sample = target.sample or kind.removesuffix('-clang').removesuffix('-be')
+    entries = target.members or (entry_for(sample), *EXTRA_ENTRIES.get(sample, ()))
     exported = {addr: ghidra.pop(f'c:{addr:x}') for addr in entries}
     emitted = {}
     for addr in entries:
@@ -249,8 +290,8 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
         if split_function(code)[1] != f'sub_{addr:x}':
             raise ValueError(f'wrong decompiled entry at {addr:#x}')
         emitted[addr] = code
-    ghidra.update(c_facts(sample, exported))
-    ferro.update(c_facts(sample, emitted))
+    ghidra.update(c_facts(sample, exported, receiver=bool(target.members)))
+    ferro.update(c_facts(sample, emitted, receiver=bool(target.members)))
 
     # If Ghidra eliminated the diamond input, check its physical location
     # against the compiler model only when the C tolerance applies.
@@ -294,9 +335,11 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
                    '-postScript', 'CallGraphFacts.java', output, '-deleteProject']
     if kind in ANALYSIS:
         target = ANALYSIS[kind]
+        roots = target.members or (entry_for(target.sample or kind),)
+        selection = 'infer' if target.infer else target.prototype
         command = [headless, tmp, 'project-' + kind, '-import', imported,
                    '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
-                   '-postScript', 'FlowFacts.java', output, target.prototype, kind, hex(entry_for(kind)), '-deleteProject']
+                   '-postScript', 'FlowFacts.java', output, selection, kind, *map(hex, roots), '-deleteProject']
     if kind == 'raw':
         command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
     if kind == 'fixups':
@@ -315,7 +358,7 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
         if kind in CALL_GRAPHS:
             command = [ferrodora, 'callgraph', fixture]
         else:
-            command = [ferrodora, 'analyze', fixture, hex(entry_for(kind))]
+            command = [ferrodora, 'analyze', *target.language_options(), fixture, hex(roots[0])]
         ferro = parse_facts(repeat(command).splitlines())
         if kind in ANALYSIS:
             compare_decompilation(kind, ferrodora, fixture, ghidra, ferro)

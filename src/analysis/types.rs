@@ -199,14 +199,19 @@ impl Function {
             facts: vec![Fact::default(); n],
             edges: vec![vec![]; n],
         };
-        let live = self.live_values();
+        let live = ssa.live_values(self);
         let params = self.signature.as_ref().map_or(&[][..], |s| &s.parameters);
         let by_storage: HashMap<_, _> = params.iter().map(|p| (p.storage(), p.index)).collect();
         let mut inputs = vec![Fact::default(); params.len()];
         if self
             .signature
             .as_ref()
-            .is_some_and(|s| s.convention == super::CallingConvention::X86Thiscall)
+            .is_some_and(|s| s.convention.has_receiver())
+            && params[0].size
+                == self.instructions[&self.entry]
+                    .context
+                    .architecture()
+                    .pointer_size()
         {
             inputs[0].space = Hint::One(RAM);
         }
@@ -245,15 +250,17 @@ impl Function {
             return_type: size.map(|n| result.ty(n)),
         }
     }
+}
 
-    fn live_values(&self) -> Vec<bool> {
-        let ssa = &self.ssa;
+impl Ssa {
+    pub(super) fn live_values(&self, function: &Function) -> Vec<bool> {
+        let ssa = self;
         // Dead flag calculations frequently test the same operands for both
         // signed and unsigned overflow. Only live uses constrain their inputs.
         let mut live = vec![false; ssa.values.len()];
         let mut work = Vec::new();
         for (&(pc, index), &id) in &ssa.operations {
-            if expressions::is_effect(&self.instructions[&pc].ops[index]) {
+            if expressions::is_effect(&function.instructions[&pc].ops[index]) {
                 work.push(id);
             }
         }

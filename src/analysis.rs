@@ -23,7 +23,7 @@ pub use abi::{
     SavedRegister,
 };
 pub use callgraph::{CallGraph, discover};
-pub use cfg::{BasicBlock, Function, analyze, analyze_with_convention};
+pub use cfg::{BasicBlock, Function, analyze, analyze_with_convention, analyze_with_language};
 pub use expressions::{Effect, Expression, ExpressionKind, Expressions};
 pub use indirect::Indirect;
 pub use ssa::{StackFrame, StackSlot, StackSlotKind};

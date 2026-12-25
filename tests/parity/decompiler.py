@@ -185,11 +185,11 @@ def msp_body(body, width):
                   r'* ( u16 * ) ( \1 & \2 ) = \3 ;', body)
 
 
-def c_facts(kind, functions):
+def c_facts(kind, functions, *, receiver=False):
     """Normalize one export independently. Function names map to entry addresses."""
-    if kind in ('fastcall', 'thiscall', 'win32-cdecl'):
+    if receiver or kind in ('fastcall', 'thiscall', 'win32-cdecl'):
         # The prototype name is checked independently in the ABI facts.
-        keyword = '__' + kind.removeprefix('win32-')
+        keyword = '__thiscall' if receiver else '__' + kind.removeprefix('win32-')
         functions = {addr: re.sub(rf'^(\s*\w+\s+(?:\*\s*)?){keyword}\s+', r'\1', code)
                      for addr, code in functions.items()}
     if kind == 'sparc64':
@@ -221,6 +221,15 @@ def c_facts(kind, functions):
             body = countdown(body)
         if kind == 'calls' and addr == ENTRY:
             body = calls(body)
+        if receiver and args and args[0] == 'void*':
+            # Ghidra casts the receiver at the access. Keep the width
+            # and require an exact load or store of the first argument.
+            for word in ('u32', 'u64'):
+                access = f'* ( {word} * ) arg0'
+                if ((result, args, body) == (word, ['void*'], f'return {access} ;') or
+                        (result, args, body) == ('void', ['void*', word], f'{access} = arg1 ; return ;')):
+                    args[0] = word + '*'
+                    body = body.replace(access, '* arg0')
         if kind == 'thiscall' and args[1:] == ['u32']:
             # Ghidra casts its untyped receiver at each member access.
             if args[0] == 'void*' and '* ( u32 * ) arg0' in body:
@@ -232,7 +241,14 @@ def c_facts(kind, functions):
                 if re.fullmatch(r'u32 (v\d+|uVar\d+) ; \1 = (?:load32 \( arg0 \)|\* arg0) ; (?:store32 \( arg0 , arg1 \)|\* arg0 = arg1) ; return \1 ;', body):
                     body = 'u32 old = * arg0 ; * arg0 = arg1 ; return old ;'
         if kind in ('msp-abi', 'msp430x'):
-            body = msp_body(body, 'u16' if kind == 'msp-abi' else 'u32')
+            width = 'u16' if kind == 'msp-abi' else 'u32'
+            if receiver and args and args[0] == 'void*':
+                # Both casts convert the pointer to its native integer
+                # width before masking. Preserve the mask and its operand.
+                body = body.replace(f'( {width} ) ( ( u64 ) ( uintptr_t ) arg0 &',
+                                    f'( {width} ) ( ( u64 ) arg0 &')
+                body = body.replace(f'* ( u16 * ) ( ( {width} ) arg0 &', '* ( u16 * ) ( arg0 &')
+            body = msp_body(body, width)
         xor = XOR_ROOTS.get(kind)
         if kind == 'sparc64' and addr == 0x401044:
             xor = (2, 'u64')

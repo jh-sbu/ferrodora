@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **7,734 facts across
-74 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **11,923 facts across
+108 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -910,10 +910,10 @@ default RAM.
 ### Decompiled C
 
 The runner compares normalized C signatures and complete bodies for
-188 pinned binary functions in 43 cases. The two Windows compiler IDs
-bring the total to 211 function comparisons. For each function it runs `decompile`
-and `analyze --storage` twice with an explicit ABI. For default models
-it also requires byte-identical output with automatic selection.
+188 pinned binary functions in 77 cases. Repeated targets, aliases and
+automatic selection bring the total to 341 function comparisons. For each
+function it runs `decompile` and `analyze --storage` twice. Explicit checks
+of default models also require byte-identical output with automatic selection.
 The independent `analyze` constant-return checks still run for the
 six programs with a single constant result.
 
@@ -992,11 +992,19 @@ from the entry point. The cases compare the return address, ESP, EAX,
 six preserved registers and each function's actual stack cleanup.
 `stdcall.pe` and `cdecl.pe` pass all arguments on the stack. `fastcall.pe` starts in
 ECX and EDX. `thiscall.pe` uses ECX for the receiver, then the stack.
-PE32 defaults to stdcall. The other three conventions require explicit
-selection. The comparison checks the convention in the prototype facts
+The eight explicit cases pin the convention on both sides.
+The comparison checks the convention in the prototype facts
 and removes the matching C keyword from the function declaration.
 It recognizes a 32-bit dereference of Ghidra's untyped receiver, a member
 XOR and a read before a write that returns the original member.
+
+Six more cases append `-auto` to the stdcall, fastcall and thiscall case
+IDs for both compiler IDs. These leave Ghidra's analyzed conventions
+intact and omit Ferrodora's `--abi`. Each export must recover the expected
+model, storage, cleanup and C. The PE32 resolver scores live ECX, EDX
+and stack inputs in the order declared in `x86win.cspec`. The gap costs
+are 16, 10, 7, 5 and then 3 per missing slot. An unmatched or overlapping
+slot costs 20. Cdecl is selectable only by explicit override on PE32.
 
 The `win32-cdecl` and `win32-cdecl-clang` cases each compare 108 facts,
 including 53 ABI facts. All four exports use a plain `RET` that pops only
@@ -1072,6 +1080,12 @@ compares 283 facts, including 236 ABI facts across seven functions.
   Boolean results in byte 0 of `a0` (`register:2050:1`) at `0x401038` and
   `0x401040`, a 64-bit load at `0x401048`, a void 32-bit store at `0x401050`
   and a store returning its 64-bit pointer in `a0` at `0x401058`.
+
+The ten additional cases `andestar-v5`, `rv32i`, `rv32ic`, `rv32imc`,
+`rv32g`, `rv32gc`, `rv64i`, `rv64ic`, `rv64g` and `rv64gc` reuse the ELF
+of the corresponding width. The runner selects the exact language with
+`-processor` and `--language`. The five soft-float profiles omit fs0–fs11
+from the preservation checks, leaving 199 facts per case.
 
 #### MIPS storage (O32 and MIPS64)
 
@@ -1149,7 +1163,7 @@ done
 
 #### MSP430, SPARC and LoongArch storage
 
-All eight cases use the default compiler and `__stdcall`. Run
+The eight base cases use the default compiler and `__stdcall`. Run
 `bash build-abi.sh` in [fixtures](fixtures/) with LLVM MC and llvm-objcopy
 23.1.4, LLD 23.1.1 and Python 3 to reproduce the files. The script records
 ELF flag selection and the conversion of the relocation-free SPARC32
@@ -1173,6 +1187,21 @@ at the SLEIGH register-window guards. It checks the XOR of both original
 arguments through the rotated registers. The separate [SPARC inventory](targets/sparc.md)
 records the open SPARC32 joined-return case.
 
+#### Shared thiscall aliases
+
+Append `-thiscall` to any of the 12 RISC-V, four LoongArch or two MSP430
+case IDs. Each selects Ghidra's `__thiscall` and Ferrodora's `--abi thiscall`
+for two methods in the same pinned image. The first entry is the flow root.
+Both methods must export complete C and ABI storage. The free functions
+in these images remain covered by the base cases.
+
+| Image | Entries | Receiver and effects |
+| --- | --- | --- |
+| `msp-abi.elf` | 0x4014, 0x4018 | R12, masked 16-bit read and write |
+| `msp430x.elf` | 0x4000, 0x400e | 32-bit R12, masked 16-bit write and two ordered writes |
+| `rv32.elf` | 0x40104c, 0x401054 | a0, 32-bit read and write |
+| `rv64.elf`, all four LoongArch images | 0x401048, 0x401050 | a0, native-width read and 32-bit write |
+
 #### C normalization
 
 `decompiler.py` compares tokens after normalizing whitespace, decimal and
@@ -1186,6 +1215,12 @@ fixture-specific.
   tested models, including SPARC64. The XOR checks use the exact width
   and arity in `XOR_ROOTS` and accept only the matching unsigned cast chain
   with every operand and operator in order.
+- For the shared aliases, strip the matching `__thiscall` keyword after
+  checking the model separately. A cast of a `void *` receiver to a typed
+  pointer matches a typed parameter only for the exact single load or store
+  of that width. On MSP430, compare the pointer converted to its native
+  unsigned width before masking. Keep the address mask, access size,
+  argument positions and store order.
 - In `diamond`, the single unused 32-bit argument can disappear with the
   redundant branch. When Ghidra drops it, the exporter queries the compiler
   model separately for its storage. The `unused_param:0` fact checks the
@@ -1210,16 +1245,13 @@ normalization. To run only the C comparisons and their associated analysis
 checks with the headless setup above, use
 
 ```sh
-python3 tests/parity/run.py --case sysv --case arithmetic --case flow --case width \
-    --case diamond --case loop --case calls --case switch --case relative --case typed \
-    --case win64 --case win64-clang --case cdecl --case aapcs64 --case aapcs \
-    --case rv32 --case rv64 --case o32 --case mips64 --case ppc32 --case ppc64 \
-    --case stdcall --case stdcall-clang --case fastcall --case fastcall-clang \
-    --case win32-cdecl --case win32-cdecl-clang \
-    --case thiscall --case thiscall-clang --case aapcs-be --case aapcs64-be \
-    --case o32-be --case mips64-be --case ppc32-be --case ppc64-be \
-    --case msp-abi --case msp430x --case sparc32 --case sparc64 \
-    --case la32f --case la32d --case la64f --case la64d
+python3 - <<'PY'
+import subprocess, sys
+sys.path.insert(0, 'tests/parity')
+import run
+args = [flag for case in run.ANALYSIS for flag in ('--case', case)]
+subprocess.run([sys.executable, 'tests/parity/run.py', '--keep-going', *args], check=True)
+PY
 ```
 
 ### Jump tables and call graphs

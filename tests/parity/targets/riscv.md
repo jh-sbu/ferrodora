@@ -90,25 +90,30 @@ ABIs, each declaring a single `__stdcall` prototype (`extrapop="0"`,
 
 ## Ferrodora coverage
 
-[ABI selection](../../../src/analysis/abi.rs) currently maps every RV32 and
-RV64 architecture variant to one integer-only convention per width regardless
-of soft-float vs. hard-float target spec.
+[ABI selection](../../../src/analysis/abi.rs) uses the profile's saved registers
+and the integer argument slots for both `riscv` and its `thiscall` alias.
+Use `--language ID` before `--abi` to select a profile of the ELF's width.
 
 | Ferrodora | Selection | Ghidra target |
 | --- | --- | --- |
-| `riscv` (32-bit) | All 7 `is_riscv32()` variants; `--abi riscv` selects `riscv` explicitly | `RISCV:LE:32:default` / `gcc` / `__stdcall` (`a0`–`a7` integer arguments, `a0` return, `ra` return address, 4-byte stack alignment; `sp`/`gp`/`tp`/`s0`–`s11`/`fs0`–`fs11` callee-saved on hard-float variants, without `fs0`–`fs11` on `RV32I`/`RV32IC`/`RV32IMC`) |
-| `riscv` (64-bit) | All 5 `is_riscv64()` variants; `--abi riscv` selects `riscv` explicitly | `RISCV:LE:64:default` / `gcc` / `__stdcall` (`a0`–`a7` integer arguments, `a0` return, `ra` return address, 8-byte stack alignment; `sp`/`gp`/`tp`/`s0`–`s11`/`fs0`–`fs11` callee-saved on hard-float variants, without `fs0`–`fs11` on `RV64I`/`RV64IC`) |
+| `riscv` (32-bit) | All 7 `is_riscv32()` variants; `--abi riscv` selects `riscv` explicitly | All RV32 / `gcc` / `__stdcall` (`a0`–`a7` integer arguments, `a0` return, `ra` return address, 4-byte stack alignment; `sp`/`gp`/`tp`/`s0`–`s11`/`fs0`–`fs11` callee-saved on hard-float variants, without `fs0`–`fs11` on `RV32I`/`RV32IC`/`RV32IMC`) |
+| `riscv` (64-bit) | All 5 `is_riscv64()` variants; `--abi riscv` selects `riscv` explicitly | All RV64 / `gcc` / `__stdcall` (`a0`–`a7` integer arguments, `a0` return, `ra` return address, 8-byte stack alignment; `sp`/`gp`/`tp`/`s0`–`s11`/`fs0`–`fs11` callee-saved on hard-float variants, without `fs0`–`fs11` on `RV64I`/`RV64IC`) |
 
 The `rv32` and `rv64` parity cases compare 14 functions across
 `RISCV:LE:32:default` (`rv32.elf`, 283 facts including 236 ABI facts) and
 `RISCV:LE:64:default` (`rv64.elf`, 283 facts including 236 ABI facts),
 covering eight register and two stack arguments, sign extension, predicates,
 loads, stores, pointer returns, `ra` return-address reporting and integer +
-`fs0`–`fs11` register preservation. Hard-float argument/return storage
+`fs0`–`fs11` register preservation. Ten more cases repeat those checks with
+the AndeStar and deprecated profiles, including the shorter saved-register
+lists on the five soft-float profiles. Each of the 12 `-thiscall` cases
+compares a load and store through the receiver in a0. All 24 selectable
+combinations have headless comparisons.
+
+Hard-float argument/return storage
 (`fa0`–`fa7` and `fa0`–`fa1`), multi-register `a1:a0` returns, HFA and large
 aggregate pointer conversion, variadic alignment rules, `csreg`
-global/nohighptr semantics, `gp`/`tp` global handling and the remaining 10
-language/compiler pairs remain open.
+global/nohighptr semantics and `gp`/`tp` global handling remain open.
 
 ## Reproduce the inventory
 

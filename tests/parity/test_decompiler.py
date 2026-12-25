@@ -357,6 +357,56 @@ class DecompilerParity(unittest.TestCase):
         with self.assertRaises(ValueError):
             c_facts('win32-cdecl', {addr: ghidra[addr].replace('__cdecl', '__stdcall')})
 
+    def test_win32_resolver_runs_unforced_and_checks_actual_choice(self):
+        for cc in ('stdcall', 'fastcall', 'thiscall'):
+            for suffix in ('', '-clang'):
+                case = cc + suffix + '-auto'
+                target = run.ANALYSIS[case]
+                self.assertEqual(run.fixture_for(case), cc + '.pe')
+                self.assertEqual(target.prototype, '__' + cc)
+                with patch.object(run, 'run', return_value=Mock(stdout='same')) as command:
+                    run.abi_output(target, 'ferrodora', 'analyze', cc + '.pe', ENTRY, '--storage')
+                    self.assertEqual(command.call_count, 2)
+                    for call in command.call_args_list:
+                        self.assertEqual(call.args[0], ['ferrodora', 'analyze', '--storage', cc + '.pe', '0x401000'])
+                wrong = 'x86-fastcall' if cc == 'stdcall' else 'x86-stdcall'
+                with self.assertRaisesRegex(ValueError, 'unexpected calling convention'):
+                    run.storage_facts(target, ENTRY, 'convention=' + wrong, 'void f(void) { return; }')
+
+    def test_receiver_alias_checks_pointer_width_member_and_value(self):
+        for kind, reference, emitted, changes in [
+            ('rv64', 'ulong __thiscall read(void *this) { return *(ulong *)this; }',
+             'uint64_t f(uint64_t *p) { uint64_t v5; v5 = load64(p); return v5; }',
+             [('load64', 'load32'), ('uint64_t *p', 'uint32_t *p'), ('return v5', 'return 1')]),
+            ('la32d', 'void __thiscall write(void *this, uint n) { *(uint *)this = n; return; }',
+             'void f(uint32_t *p, uint32_t n) { store32(p,n); return; }',
+             [('store32', 'store16'), ('p,n', 'n,p'), ('uint32_t *p', 'void *p')]),
+            ('msp-abi', 'uint __thiscall read(void *this) { return *(uint *)((uint)this & 0xfffe); }',
+             'uint16_t f(void *p) { uint16_t v4; v4 = load16(((uint16_t)((uint64_t)(uintptr_t)p & 0xfffe))); return v4; }',
+             [('0xfffe', '0xffff'), ('load16', 'load32'), ('uintptr_t', 'uint32_t')]),
+            ('msp430x', 'void __thiscall write(void *this, uint n) { *(uint *)((ulong)this & 0xffff) = n; return; }',
+             'void f(void *p, uint16_t n) { store16(((uint32_t)((uint64_t)(uintptr_t)p & 0xffff)),n); return; }',
+             [('0xffff', '0xfffe'), ('uint32_t', 'uint16_t'), (',n);', ',p);')]),
+        ]:
+            addr = run.MEMBERS[kind][0]
+            expected = c_facts(kind, {addr: reference}, receiver=True)
+            self.assertEqual(expected, c_facts(kind, {addr: emitted}, receiver=True))
+            for old, new in changes:
+                with self.subTest(kind=kind, old=old):
+                    self.assertIn(old, emitted)
+                    self.assertNotEqual(expected, c_facts(kind, {addr: emitted.replace(old, new)}, receiver=True))
+            with self.assertRaises(ValueError):
+                c_facts(kind, {addr: reference.replace('__thiscall', '__fastcall')}, receiver=True)
+
+    def test_riscv_profile_used_for_explicit_and_default_abi(self):
+        for case in ('rv32i', 'andestar-v5', 'rv64gc', 'rv64ic-thiscall'):
+            target = run.ANALYSIS[case]
+            with patch.object(run, 'run', return_value=Mock(stdout='same')) as command:
+                run.abi_output(target, 'ferrodora', 'decompile', run.fixture_for(case), ENTRY)
+                for call in command.call_args_list:
+                    self.assertEqual(call.args[0][2:4], ['--language', target.language])
+                self.assertEqual(command.call_count, 2 if target.members else 3)
+
     def test_thiscall_member_access(self):
         ghidra = {ENTRY: 'uint __thiscall mix(void *this,uint n) { return *(uint *)this ^ n; }'}
         ferro = {ENTRY: 'uint32_t f(uint32_t *p,uint32_t n) { uint32_t v2; v2 = load32(p); return ((uint32_t)((uint64_t)v2 ^ n)); }'}

@@ -16,6 +16,8 @@ pub enum CallingConvention {
     X86Stdcall,
     X86Fastcall,
     X86Thiscall,
+    /// Ghidra’s __thiscall alias of a register-based default model.
+    Thiscall,
     Aapcs64,
     Aapcs,
     Riscv,
@@ -37,6 +39,7 @@ impl fmt::Display for CallingConvention {
             Self::X86Stdcall => "x86-stdcall",
             Self::X86Fastcall => "x86-fastcall",
             Self::X86Thiscall => "x86-thiscall",
+            Self::Thiscall => "thiscall",
             Self::Aapcs64 => "aapcs64",
             Self::Aapcs => "aapcs",
             Self::Riscv => "riscv",
@@ -905,6 +908,10 @@ const fn loongarch(width: u32, saved: &'static [NamedRegister]) -> Abi {
 }
 
 impl CallingConvention {
+    pub(super) fn has_receiver(self) -> bool {
+        matches!(self, Self::X86Thiscall | Self::Thiscall)
+    }
+
     pub(super) fn callee_cleanup(self) -> bool {
         matches!(
             self,
@@ -979,6 +986,17 @@ impl Abi {
                 CallingConvention::X86Thiscall => &WIN32_PARAMS[..1],
                 _ => &[],
             };
+            return Some(abi);
+        }
+        if convention == CallingConvention::Thiscall {
+            let mut abi = Self::for_program(arch, format)?;
+            if !matches!(
+                abi.convention,
+                CallingConvention::Riscv | CallingConvention::LoongArch | CallingConvention::Msp430
+            ) {
+                return None;
+            }
+            abi.convention = convention;
             return Some(abi);
         }
         Self::for_target(arch, convention == CallingConvention::Win64)
@@ -1282,9 +1300,55 @@ fn low_bytes(mut reg: Varnode, size: u32, big: bool) -> Varnode {
     reg
 }
 
+// ScoreProtoModel in Ghidra's fspec.cc charges for missing argument slots
+// and inputs outside a model. Only the number of leading register slots
+// varies across x86win.cspec's three candidates. Keep its order on ties.
+fn resolve_win32(regs: &[Option<u32>], stack: &BTreeMap<i64, u32>) -> (CallingConvention, usize) {
+    use CallingConvention::*;
+    // Cumulative gap cost. Large stack offsets must not cause linear scans.
+    fn gap_cost(end: u64) -> u64 {
+        match end {
+            0 => 0,
+            1 => 16,
+            2 => 26,
+            3 => 33,
+            _ => 38 + 3 * (end - 4),
+        }
+    }
+    [(X86Stdcall, 0), (X86Fastcall, 2), (X86Thiscall, 1)]
+        .into_iter()
+        .min_by_key(|&(_, count)| {
+            let mut score = 0;
+            let mut next = 0;
+            for (index, size) in regs.iter().enumerate() {
+                if size.is_none() {
+                    continue;
+                }
+                if index >= count {
+                    score += 20;
+                } else {
+                    score += gap_cost(index as u64) - gap_cost(next);
+                    next = index as u64 + 1;
+                }
+            }
+            for (&offset, &size) in stack {
+                let slot = count as u64 + (offset as u64 - 4) / 4;
+                if slot < next {
+                    score += 20;
+                } else {
+                    score += gap_cost(slot) - gap_cost(next);
+                }
+                next = next.max(slot + u64::from(size).div_ceil(4));
+            }
+            score
+        })
+        .unwrap()
+}
+
 impl FunctionSignature {
     pub(super) fn recover(
         abi: &Abi,
+        win32_trials: Option<&[bool]>,
         big: bool,
         ssa: &Ssa,
         frame: &mut StackFrame,
@@ -1292,10 +1356,6 @@ impl FunctionSignature {
         return_callee_saved: &HashMap<Varnode, BTreeMap<u64, ValueId>>,
     ) -> Self {
         let mut reg_sizes: Vec<Option<u32>> = vec![None; abi.param_registers.len()];
-        if abi.convention == CallingConvention::X86Thiscall {
-            // The implicit receiver occupies ECX even when unused.
-            reg_sizes[0] = Some(4);
-        }
         let mut stack_params: BTreeMap<i64, u32> = BTreeMap::new();
         // ABI results are implicit uses. Exclude untouched return registers,
         // which can also be argument registers (e.g. x0 on AArch64).
@@ -1306,7 +1366,10 @@ impl FunctionSignature {
             .filter(|&id| !is_unmodified_input(ssa, id, abi.return_register.varnode))
             .collect();
         for (id, v) in ssa.values.iter().enumerate() {
-            if v.definition != Definition::Input || !has_effective_use(ssa, id, &results) {
+            if v.definition != Definition::Input
+                || win32_trials.is_some_and(|live| !live[id])
+                || !has_effective_use(ssa, id, &results)
+            {
                 continue;
             }
             let Some(storage) = v.storage else {
@@ -1330,8 +1393,20 @@ impl FunctionSignature {
             }
         }
 
+        let convention = if win32_trials.is_some() {
+            let (selected, count) = resolve_win32(&reg_sizes, &stack_params);
+            reg_sizes.truncate(count);
+            selected
+        } else {
+            abi.convention
+        };
+        if convention.has_receiver() {
+            // Reserve an unused receiver. A narrower observed input is a
+            // scalar in Ghidra, not a pointer to the containing object.
+            reg_sizes[0].get_or_insert(abi.param_registers[0].varnode.size);
+        }
         let reg_count = if !stack_params.is_empty() {
-            abi.param_registers.len()
+            reg_sizes.len()
         } else if let Some(last) = reg_sizes.iter().rposition(Option::is_some) {
             last + 1
         } else {
@@ -1413,7 +1488,7 @@ impl FunctionSignature {
         }
 
         Self {
-            convention: abi.convention,
+            convention,
             parameters,
             has_return_value,
             return_register: has_return_value.then_some(abi.return_register),

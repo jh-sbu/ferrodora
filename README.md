@@ -332,23 +332,33 @@ register preservation across calls.
 | Processor | Default ABI | Other selections |
 | --- | --- | --- |
 | x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | Either model |
-| x86-32 | `x86-stdcall` on PE32, otherwise `x86-cdecl` | Both models, `x86-fastcall`, `x86-thiscall` |
+| x86-32 | Inferred on PE32, otherwise `x86-cdecl` | `x86-stdcall`, `x86-fastcall`, `x86-thiscall`, `x86-cdecl` |
 | AArch64 | `aapcs64` | |
 | ARM32 and Thumb | `aapcs` | |
-| RISC-V | `riscv` | |
+| RISC-V | `riscv` | `thiscall` |
 | MIPS | `mips-o32` or `mips64` by register width | |
 | PowerPC | `ppc32` or `ppc64` by register width | |
-| MSP430 and MSP430X | `msp430` | |
+| MSP430 and MSP430X | `msp430` | `thiscall` |
 | SPARC V9 | `sparc` | |
-| LoongArch | `loongarch` | |
+| LoongArch | `loongarch` | `thiscall` |
 
-On PE32, select `x86-cdecl`, `x86-fastcall` or `x86-thiscall` explicitly.
+On PE32, automatic analysis scores live ECX, EDX and stack inputs against
+`x86-stdcall`, `x86-fastcall` and `x86-thiscall` in that order. The first
+model wins a tie. Use `--abi` to override an ambiguous choice or to select
+`x86-cdecl`, which is outside Ghidra's Windows resolver.
 With `x86-cdecl`, the caller removes the arguments. The Windows model
 preserves DF and FS_OFFSET in addition to the registers saved under GCC.
 Ferrodora uses the immediate operand of a near `RET` to account for callee
 cleanup. A bounded scan of direct callees checks that their returns agree.
 Unresolved calls and conflicting cleanup leave the stack offset unknown.
 Rust callers can use `analysis::analyze_with_convention`.
+
+On RISC-V, MSP430 and LoongArch, `--abi thiscall` selects the Ghidra
+`__thiscall` alias of the default model. Its receiver occupies the first
+argument register (R12 or a0). To select a particular RISC-V profile,
+pass `--language ID` before `--abi` or use `analysis::analyze_with_language`.
+The [supported IDs](tests/parity/targets/riscv.md#execution-modes-and-address-spaces)
+include the deprecated profiles. The width must match the ELF class.
 
 ```sh
 cargo run -- decompile --abi sysv-amd64 tests/parity/fixtures/sysv.elf
@@ -361,6 +371,7 @@ cargo run -- decompile --abi aapcs64 tests/parity/fixtures/aapcs64.elf
 cargo run -- decompile --abi aapcs tests/parity/fixtures/aapcs.elf
 cargo run -- decompile --abi riscv tests/parity/fixtures/rv32.elf
 cargo run -- decompile --abi riscv tests/parity/fixtures/rv64.elf
+cargo run -- decompile --language RISCV:LE:32:RV32I --abi thiscall tests/parity/fixtures/rv32.elf 0x40104c
 cargo run -- decompile --abi mips-o32 tests/parity/fixtures/o32.elf
 cargo run -- decompile --abi mips64 tests/parity/fixtures/mips64.elf
 cargo run -- decompile --abi ppc32 tests/parity/fixtures/ppc32.elf
@@ -689,13 +700,13 @@ a countdown loop, integer arithmetic and two direct calls to one helper.
 Two more programs compare absolute and relative jump tables, including
 duplicate destinations. The runner compares [normalized C signatures,
 bodies and ABI storage](tests/parity/README.md#decompiled-c) for 188 binary
-functions across all 16 calling conventions in `src/analysis/abi.rs`.
+functions across all 17 calling conventions in `src/analysis/abi.rs`.
 The suite covers sign extension, predicates, loads, stores, pointer returns and multi-argument
 stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 7,734 facts matched across 74 cases** against the local Ghidra 12.3 DEV
+**All 11,923 facts matched across 108 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -723,9 +734,11 @@ functions (seven `ppc32` and seven `ppc64`). ARM32, AArch64, MIPS and
 PowerPC repeat all 42 functions in big-endian builds. The runner also
 compares seven MSP430 and MSP430X functions, nine SPARC functions and
 28 LoongArch functions across four builds. Each Windows function
-runs under both Ghidra Windows compiler IDs. The initial checks cover integer,
+runs under both Ghidra Windows compiler IDs. Separate comparisons exercise
+automatic PE32 selection, all 12 RISC-V profiles and `__thiscall` on RISC-V,
+MSP430 and LoongArch. The initial checks cover integer,
 Boolean and pointer values. The compiler matrix and broader feature suite
-remain open. The 7,734 facts across 74 cases include loader, lifting,
+remain open. The 11,923 facts across 108 cases include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
 function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11

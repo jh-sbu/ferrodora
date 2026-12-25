@@ -106,14 +106,17 @@ fn decompile_selects_one_function_by_entry_or_address() {
 fn decompile_reports_invalid_inputs_without_writing_c() {
     let fixture = Fixture::new(include_bytes!("parity/fixtures/calls.elf"));
     for (args, expected) in [
-        (&["decompile"][..], "decompile [--abi NAME] FILE [ADDRESS]"),
+        (
+            &["decompile"][..],
+            "decompile [--language ID] [--abi NAME] FILE [ADDRESS]",
+        ),
         (
             &["decompile", "{file}", "0", "1"],
-            "decompile [--abi NAME] FILE [ADDRESS]",
+            "decompile [--language ID] [--abi NAME] FILE [ADDRESS]",
         ),
         (
             &["decompile", "--abi", "unknown", "{file}"],
-            "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl, --abi x86-stdcall, --abi x86-fastcall, --abi x86-thiscall, --abi aapcs64, --abi aapcs, --abi riscv, --abi mips-o32, --abi mips64, --abi ppc32, --abi ppc64, --abi msp430, --abi sparc or --abi loongarch",
+            "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl, --abi x86-stdcall, --abi x86-fastcall, --abi x86-thiscall, --abi thiscall, --abi aapcs64, --abi aapcs, --abi riscv, --abi mips-o32, --abi mips64, --abi ppc32, --abi ppc64, --abi msp430, --abi sparc or --abi loongarch",
         ),
         (&["decompile", "{file}", "0xZZ"], "invalid number"),
         (

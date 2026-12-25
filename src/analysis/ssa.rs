@@ -110,11 +110,23 @@ impl Ssa {
     pub(super) fn build(
         function: &Function,
         program: &Program<'_>,
-        abi: Option<Abi>,
+        override_abi: Option<Abi>,
     ) -> (Self, StackFrame, Option<FunctionSignature>) {
         let arch = function.instructions[&function.entry]
             .context
             .architecture();
+        // The PE32 resolver considers ECX and EDX before it knows which
+        // candidate won. All three share preservation and cleanup rules.
+        let infer_win32 = override_abi.is_none()
+            && arch == Architecture::X86_32
+            && matches!(program.format, Format::Pe(_));
+        let abi = override_abi.or_else(|| {
+            if infer_win32 {
+                Abi::for_convention(arch, super::CallingConvention::X86Fastcall)
+            } else {
+                Abi::for_program(arch, &program.format)
+            }
+        });
         let sp = stack_pointer(arch);
         let mut written_callee_saved = HashSet::new();
         if let Some(ref abi) = abi {
@@ -162,7 +174,7 @@ impl Ssa {
                 builder.instruction(start, pc, ins, program);
             }
         }
-        builder.finish(function, program)
+        builder.finish(function, program, infer_win32)
     }
 
     pub(super) fn constant_return(&self) -> Option<u64> {
@@ -817,6 +829,7 @@ impl Builder {
         mut self,
         function: &Function,
         program: &Program<'_>,
+        infer_win32: bool,
     ) -> (Ssa, StackFrame, Option<FunctionSignature>) {
         while let Some((block, v, id)) = self.phis.pop() {
             let mut inputs = Vec::new();
@@ -898,8 +911,10 @@ impl Builder {
             escaped,
         );
         let signature = self.abi.as_ref().map(|abi| {
+            let win32_trials = infer_win32.then(|| self.graph.live_values(function));
             FunctionSignature::recover(
                 abi,
+                win32_trials.as_deref(),
                 self.big,
                 &self.graph,
                 &mut frame,

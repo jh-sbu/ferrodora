@@ -66,15 +66,63 @@ pub fn analyze_with_convention(
     entry: u64,
     convention: CallingConvention,
 ) -> Result<Function, Box<dyn Error>> {
-    let arch = architecture(program, entry)?;
-    let abi = Abi::for_program_with_convention(arch, &program.format, convention)
-        .ok_or_else(|| format!("calling convention {convention} is incompatible with {arch:?}"))?;
+    analyze_with_target(
+        program,
+        entry,
+        architecture(program, entry)?,
+        Some(convention),
+    )
+}
+
+/// Select a RISC-V language profile that the ELF machine and class alone
+/// cannot distinguish. Reject overrides that change the processor or width.
+pub fn analyze_with_language(
+    program: &Program<'_>,
+    entry: u64,
+    language: &str,
+    convention: Option<CallingConvention>,
+) -> Result<Function, Box<dyn Error>> {
+    use super::Architecture::*;
+    let arch = match language {
+        "RISCV:LE:32:default" => RiscV32,
+        "RISCV:LE:32:AndeStar_v5" => RiscV32AndeStarV5,
+        "RISCV:LE:32:RV32I" => RiscV32I,
+        "RISCV:LE:32:RV32IC" => RiscV32IC,
+        "RISCV:LE:32:RV32IMC" => RiscV32IMC,
+        "RISCV:LE:32:RV32G" => RiscV32G,
+        "RISCV:LE:32:RV32GC" => RiscV32GC,
+        "RISCV:LE:64:default" => RiscV64,
+        "RISCV:LE:64:RV64I" => RiscV64I,
+        "RISCV:LE:64:RV64IC" => RiscV64IC,
+        "RISCV:LE:64:RV64G" => RiscV64G,
+        "RISCV:LE:64:RV64GC" => RiscV64GC,
+        _ => return Err(format!("unsupported language {language}").into()),
+    };
+    let detected = architecture(program, entry)?;
+    if !(arch.is_riscv32() && detected.is_riscv32() || arch.is_riscv64() && detected.is_riscv64()) {
+        return Err(format!("language {language} is incompatible with {detected:?}").into());
+    }
+    analyze_with_target(program, entry, arch, convention)
+}
+
+fn analyze_with_target(
+    program: &Program<'_>,
+    entry: u64,
+    arch: super::Architecture,
+    convention: Option<CallingConvention>,
+) -> Result<Function, Box<dyn Error>> {
+    let abi = convention
+        .map(|cc| {
+            Abi::for_program_with_convention(arch, &program.format, cc)
+                .ok_or_else(|| format!("calling convention {cc} is incompatible with {arch:?}"))
+        })
+        .transpose()?;
     analyze_with_abi(
         program,
         entry,
         LiftContext::new(arch),
         &mut AnalysisState::default(),
-        Some(abi),
+        abi,
     )
 }
 
@@ -109,8 +157,7 @@ pub(super) fn analyze_in_context(
     context: LiftContext,
     state: &mut AnalysisState,
 ) -> Result<Function, Box<dyn Error>> {
-    let abi = Abi::for_program(context.architecture(), &program.format);
-    analyze_with_abi(program, entry, context, state, abi)
+    analyze_with_abi(program, entry, context, state, None)
 }
 
 fn analyze_with_abi(

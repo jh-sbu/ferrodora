@@ -89,7 +89,9 @@ matching 85,863 inputs across both variants in
 The `msp430` ABI selects MSP430X for ELF flags 0x2d and MSP430 otherwise.
 The tests compare the default convention on both languages, including
 R12–R15, masked word accesses and the distinct RET and RETA stack shifts.
-MSP430 also exercises two stack arguments. Multi-register joins, variadic
+MSP430 also exercises two stack arguments. The `msp-abi-thiscall` and
+`msp430x-thiscall` cases compare a 2-byte or 4-byte R12 receiver, respectively,
+including masked word accesses and ordered stores. Multi-register joins, variadic
 and aggregate storage, and MSP430X stack arguments remain open.
 
 See the [headless comparisons](../README.md#msp430-sparc-and-loongarch-storage) for fixtures and counts.
