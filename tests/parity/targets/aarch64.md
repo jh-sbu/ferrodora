@@ -103,6 +103,11 @@ the same functions under the corresponding `:BE:` language IDs in `aapcs64-be`.
 They check narrow arguments and Boolean returns at the high-address end
 of each register.
 
+The [`aapcs64-thiscall` and `aapcs64-be-thiscall` cases](../README.md#shared-thiscall-aliases)
+select the `__thiscall` alias of `__cdecl` on both v8A targets. They check
+a 64-bit read and 32-bit write through the receiver in x0. Rust tests
+verify that an indirect result pointer in x8 still escapes the stack frame.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

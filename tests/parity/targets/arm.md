@@ -103,7 +103,7 @@ The four compiler specs capture distinct ARM ABI rules:
 ## Ferrodora coverage
 
 [ABI selection](../../../src/analysis/abi.rs) currently maps every ARM
-architecture variant to one convention regardless of container format, ISA
+architecture variant to the AAPCS default regardless of container format, ISA
 revision or target ABI.
 
 | Ferrodora | Selection | Ghidra target |
@@ -124,6 +124,10 @@ The [big-endian comparisons](../README.md#big-endian-comparisons) repeat
 the same functions under the corresponding `:BE:` language IDs in `aapcs-be`.
 They check narrow arguments and Boolean returns at the high-address end
 of each register.
+
+The [`aapcs-thiscall` and `aapcs-be-thiscall` cases](../README.md#shared-thiscall-aliases)
+select the `__thiscall` alias on both v8 targets. The receiver is in r0.
+Both cases check a 32-bit load and store and retain AAPCS's PC preservation rule.
 
 ## Reproduce the inventory
 

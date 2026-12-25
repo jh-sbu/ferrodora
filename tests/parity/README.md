@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **11,923 facts across
-108 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **13,066 facts across
+123 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -910,8 +910,8 @@ default RAM.
 ### Decompiled C
 
 The runner compares normalized C signatures and complete bodies for
-188 pinned binary functions in 77 cases. Repeated targets, aliases and
-automatic selection bring the total to 341 function comparisons. For each
+188 pinned binary functions in 92 cases. Repeated targets, aliases and
+automatic selection bring the total to 371 function comparisons. For each
 function it runs `decompile` and `analyze --storage` twice. Explicit checks
 of default models also require byte-identical output with automatic selection.
 The independent `analyze` constant-return checks still run for the
@@ -1189,14 +1189,28 @@ records the open SPARC32 joined-return case.
 
 #### Shared thiscall aliases
 
-Append `-thiscall` to any of the 12 RISC-V, four LoongArch or two MSP430
-case IDs. Each selects Ghidra's `__thiscall` and Ferrodora's `--abi thiscall`
-for two methods in the same pinned image. The first entry is the flow root.
-Both methods must export complete C and ABI storage. The free functions
-in these images remain covered by the base cases.
+The 33 alias cases select Ghidra's `__thiscall` and Ferrodora's
+`--abi thiscall` for two methods in each pinned image. Append `-thiscall`
+to the base case ID, including any `-be` suffix. For example,
+`ppc64-be-thiscall` uses `ppc64-be.elf` and the same entries as
+`ppc64-thiscall`. The first entry is the flow root. Both methods must
+export complete C and ABI storage. The base cases still cover the free
+functions in these images.
+
+The AArch64 cases inherit `__cdecl`. The other shared aliases inherit
+`__stdcall`. The ARM comparisons check PC preservation. Rust tests also
+exercise AArch64's hidden result pointer in x8, SPARC window rotation
+and the range of saved register slots.
 
 | Image | Entries | Receiver and effects |
 | --- | --- | --- |
+| `typed.elf` (System V AMD64) | 0x401016, 0x40101a | RDI, 64-bit read and 32-bit write |
+| `aapcs.elf`, `aapcs-be.elf` | 0x401048, 0x401050 | r0, 32-bit read and write |
+| `aapcs64.elf`, `aapcs64-be.elf` | 0x401050, 0x401058 | x0, 64-bit read and 32-bit write |
+| `o32.elf`, `o32-be.elf` | 0x40104c, 0x401058 | a0, 32-bit read and write |
+| `mips64.elf`, `mips64-be.elf` | 0x40105c, 0x401068 | a0, 64-bit read and 32-bit write |
+| `ppc32.elf`, `ppc64.elf` and their `-be` builds | 0x401060, 0x401068 | r3, native-width read and 32-bit write |
+| `sparc32.elf`, `sparc64.elf` | 0x401028, 0x401030 | o0, native-width read and 32-bit write in delay slots |
 | `msp-abi.elf` | 0x4014, 0x4018 | R12, masked 16-bit read and write |
 | `msp430x.elf` | 0x4000, 0x400e | 32-bit R12, masked 16-bit write and two ordered writes |
 | `rv32.elf` | 0x40104c, 0x401054 | a0, 32-bit read and write |

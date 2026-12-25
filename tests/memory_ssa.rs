@@ -589,6 +589,7 @@ fn stack_arithmetic_wraps_at_32_bits() {
 
 #[test]
 fn aapcs64_result_buffer_escapes_via_x8() {
+    use ferrodora::analysis::{CallingConvention, analyze_with_convention};
     let mut elf = include_bytes!("parity/fixtures/relative.elf").to_vec();
     elf[18..20].copy_from_slice(&183u16.to_le_bytes()); // EM_AARCH64
     let words: [u32; 9] = [
@@ -604,6 +605,11 @@ fn aapcs64_result_buffer_escapes_via_x8() {
     ];
     let code = words.map(u32::to_le_bytes);
     elf[0x1000..0x1000 + code.as_flattened().len()].copy_from_slice(code.as_flattened());
-    let f = analyze(&Program::from_bytes(&elf).unwrap(), 0x401000).unwrap();
-    assert_eq!((f.frame.escaped, f.return_value), (true, None));
+    let program = Program::from_bytes(&elf).unwrap();
+    for f in [
+        analyze(&program, 0x401000).unwrap(),
+        analyze_with_convention(&program, 0x401000, CallingConvention::Thiscall).unwrap(),
+    ] {
+        assert_eq!((f.frame.escaped, f.return_value), (true, None));
+    }
 }

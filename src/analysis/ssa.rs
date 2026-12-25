@@ -670,7 +670,7 @@ impl Builder {
                     let pre_sp = self.register(start, sp);
 
                     let pop = match &self.abi {
-                        Some(abi) if abi.convention.callee_cleanup() => {
+                        Some(abi) if abi.model().callee_cleanup() => {
                             ins.flow.call_target().and_then(|target| {
                                 *self.callee_pops.entry(target).or_insert_with(|| {
                                     callee_pop(program, abi, target, &mut self.pop_visits)
@@ -695,7 +695,7 @@ impl Builder {
                     let boundary = if self
                         .abi
                         .as_ref()
-                        .is_some_and(|a| a.convention.callee_cleanup())
+                        .is_some_and(|a| a.model().callee_cleanup())
                     {
                         post_sp
                     } else {
@@ -863,7 +863,7 @@ impl Builder {
         let call_clobber_offset = self
             .abi
             .as_ref()
-            .filter(|a| !a.convention.callee_cleanup())
+            .filter(|a| !a.model().callee_cleanup())
             .map_or(0, |a| a.stack_param_offset.max(a.extrapop));
         let snapshot = |graph: &Ssa| memory::snapshot(graph, &self.call_sp);
         let mut facts = snapshot(&self.graph);

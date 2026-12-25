@@ -373,6 +373,21 @@ class DecompilerParity(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'unexpected calling convention'):
                     run.storage_facts(target, ENTRY, 'convention=' + wrong, 'void f(void) { return; }')
 
+    def test_receiver_alias_keeps_language_compiler_and_fixture(self):
+        for base in ('typed', 'sparc32', 'sparc64', *run.BIG_ENDIAN):
+            entries = run.EXTRA_ENTRIES[base]
+            methods = entries[:2] if base.startswith('sparc') else entries[-3:-1]
+            for suffix in ('', '-be') if base in run.BIG_ENDIAN else ('',):
+                name = base + suffix
+                case = name + '-thiscall'
+                with self.subTest(case=case):
+                    parent, alias = run.ANALYSIS[name], run.ANALYSIS[case]
+                    self.assertEqual(run.fixture_for(case), name + '.elf')
+                    self.assertEqual(alias.members, methods)
+                    self.assertEqual((alias.language, alias.compiler), (parent.language, parent.compiler))
+                    self.assertEqual((alias.abi, alias.prototype), ('thiscall', '__thiscall'))
+                    self.assertFalse(alias.infer or alias.automatic)
+
     def test_receiver_alias_checks_pointer_width_member_and_value(self):
         for kind, reference, emitted, changes in [
             ('rv64', 'ulong __thiscall read(void *this) { return *(ulong *)this; }',

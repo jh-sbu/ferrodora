@@ -331,15 +331,15 @@ register preservation across calls.
 
 | Processor | Default ABI | Other selections |
 | --- | --- | --- |
-| x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | Either model |
+| x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | Either model, `thiscall` on System V |
 | x86-32 | Inferred on PE32, otherwise `x86-cdecl` | `x86-stdcall`, `x86-fastcall`, `x86-thiscall`, `x86-cdecl` |
-| AArch64 | `aapcs64` | |
-| ARM32 and Thumb | `aapcs` | |
+| AArch64 | `aapcs64` | `thiscall` |
+| ARM32 and Thumb | `aapcs` | `thiscall` |
 | RISC-V | `riscv` | `thiscall` |
-| MIPS | `mips-o32` or `mips64` by register width | |
-| PowerPC | `ppc32` or `ppc64` by register width | |
+| MIPS | `mips-o32` or `mips64` by register width | `thiscall` |
+| PowerPC | `ppc32` or `ppc64` by register width | `thiscall` |
 | MSP430 and MSP430X | `msp430` | `thiscall` |
-| SPARC V9 | `sparc` | |
+| SPARC V9 | `sparc` | `thiscall` |
 | LoongArch | `loongarch` | `thiscall` |
 
 On PE32, automatic analysis scores live ECX, EDX and stack inputs against
@@ -353,15 +353,21 @@ cleanup. A bounded scan of direct callees checks that their returns agree.
 Unresolved calls and conflicting cleanup leave the stack offset unknown.
 Rust callers can use `analysis::analyze_with_convention`.
 
-On RISC-V, MSP430 and LoongArch, `--abi thiscall` selects the Ghidra
-`__thiscall` alias of the default model. Its receiver occupies the first
-argument register (R12 or a0). To select a particular RISC-V profile,
-pass `--language ID` before `--abi` or use `analysis::analyze_with_language`.
+Use `--abi thiscall` for Ghidra's [shared `__thiscall` aliases](tests/parity/README.md#shared-thiscall-aliases).
+The receiver occupies the first argument register, which must match the
+target pointer width. In Rust, `Abi::convention` reports the selection and
+`Abi::alias_of` identifies the parent model that governs stack layout,
+hidden arguments and register preservation. Windows x86-32 uses
+`x86-thiscall`. Win64's distinct `__thiscall` prototype remains open.
+
+To select a RISC-V profile, pass `--language ID` before `--abi` or use
+`analysis::analyze_with_language`.
 The [supported IDs](tests/parity/targets/riscv.md#execution-modes-and-address-spaces)
 include the deprecated profiles. The width must match the ELF class.
 
 ```sh
 cargo run -- decompile --abi sysv-amd64 tests/parity/fixtures/sysv.elf
+cargo run -- decompile --abi thiscall tests/parity/fixtures/typed.elf 0x401016
 cargo run -- decompile --abi win64 tests/parity/fixtures/win64.pe
 cargo run -- decompile --abi x86-cdecl tests/parity/fixtures/cdecl.elf
 cargo run -- decompile --abi x86-cdecl tests/parity/fixtures/cdecl.pe
@@ -706,7 +712,7 @@ stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 11,923 facts matched across 108 cases** against the local Ghidra 12.3 DEV
+**All 13,066 facts matched across 123 cases** against the local Ghidra 12.3 DEV
 build from December 13, 2026. The distribution records the exact source
 commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
@@ -735,10 +741,10 @@ PowerPC repeat all 42 functions in big-endian builds. The runner also
 compares seven MSP430 and MSP430X functions, nine SPARC functions and
 28 LoongArch functions across four builds. Each Windows function
 runs under both Ghidra Windows compiler IDs. Separate comparisons exercise
-automatic PE32 selection, all 12 RISC-V profiles and `__thiscall` on RISC-V,
-MSP430 and LoongArch. The initial checks cover integer,
+automatic PE32 selection, all 12 RISC-V profiles and 33 shared
+`__thiscall` aliases across nine processor modules. The initial checks cover integer,
 Boolean and pointer values. The compiler matrix and broader feature suite
-remain open. The 11,923 facts across 108 cases include loader, lifting,
+remain open. The 13,066 facts across 123 cases include loader, lifting,
 control-flow and call-graph checks. Track decompiler coverage separately by
 function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11

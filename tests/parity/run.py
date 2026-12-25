@@ -159,6 +159,15 @@ for sample, profiles in [('rv32', ('AndeStar_v5', 'RV32I', 'RV32IC', 'RV32IMC', 
 # Pin the functions that use the first slot as a receiver. Other functions
 # in these ELFs include narrow integers in that slot and are free functions.
 MEMBERS = {
+    'typed': (0x401016, 0x40101a),
+    'aapcs': (0x401048, 0x401050),
+    'aapcs64': (0x401050, 0x401058),
+    'o32': (0x40104c, 0x401058),
+    'mips64': (0x40105c, 0x401068),
+    'ppc32': (0x401060, 0x401068),
+    'ppc64': (0x401060, 0x401068),
+    'sparc32': (0x401028, 0x401030),
+    'sparc64': (0x401028, 0x401030),
     'msp-abi': (0x4014, 0x4018),
     'msp430x': (0x4000, 0x400e),
     'rv32': (0x40104c, 0x401054),
@@ -166,9 +175,11 @@ MEMBERS = {
 }
 for name, model in list(ANALYSIS.items()):
     sample = model.sample or name
-    if sample in MEMBERS:
+    # Endian variants share entry addresses but use separate binaries.
+    members = MEMBERS.get(sample.removesuffix('-be'))
+    if members:
         ANALYSIS[name + '-thiscall'] = model._replace(
-            abi='thiscall', prototype='__thiscall', automatic=False, sample=sample, members=MEMBERS[sample])
+            abi='thiscall', prototype='__thiscall', automatic=False, sample=sample, members=members)
 
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
@@ -279,7 +290,7 @@ def storage_facts(target, addr, output, code):
 def compare_decompilation(kind, binary, fixture, ghidra, ferro):
     target = ANALYSIS[kind]
     # Both Windows compiler IDs decompile the same PE and have the same pinned entries.
-    sample = target.sample or kind.removesuffix('-clang').removesuffix('-be')
+    sample = (target.sample or kind).removesuffix('-clang').removesuffix('-be')
     entries = target.members or (entry_for(sample), *EXTRA_ENTRIES.get(sample, ()))
     exported = {addr: ghidra.pop(f'c:{addr:x}') for addr in entries}
     emitted = {}

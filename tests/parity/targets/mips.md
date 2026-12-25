@@ -163,6 +163,10 @@ the same functions under the corresponding `:BE:` language IDs in `o32-be` and `
 They check narrow arguments and Boolean returns at the high-address end
 of each register.
 
+The [four `-thiscall` cases](../README.md#shared-thiscall-aliases) cover
+`o32`, `mips64` and both `-be` builds. They check a native-width load and a
+32-bit store through the receiver in a0 with the parent model's saved registers.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

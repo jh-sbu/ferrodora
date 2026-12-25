@@ -73,7 +73,10 @@ const fn reg(offset: u64, size: u32, name: &'static str) -> NamedRegister {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Abi {
+    /// Selected convention, including the alias name when requested.
     pub convention: CallingConvention,
+    /// The underlying model supplies storage, call effects and preservation rules.
+    pub alias_of: Option<CallingConvention>,
     pub stack_pointer: NamedRegister,
     pub return_register: NamedRegister,
     /// Dedicated link/return-address register when the Ghidra `.cspec` declares `<returnaddress>`.
@@ -743,6 +746,7 @@ const fn gpr(base: u64, index: u64, width: u32, name: &'static str) -> NamedRegi
 const fn msp430(width: u32) -> Abi {
     Abi {
         convention: CallingConvention::Msp430,
+        alias_of: None,
         stack_pointer: gpr(0, 1, width, "SP"),
         return_register: gpr(0, 12, width, "R12"),
         return_address_register: None,
@@ -832,6 +836,7 @@ const SPARC64_SAVED: [NamedRegister; 26] = sparc_saved(8);
 const fn sparc(width: u32) -> Abi {
     Abi {
         convention: CallingConvention::Sparc,
+        alias_of: None,
         stack_pointer: gpr(0, 14, width, "sp"),
         return_register: gpr(0, 8, width, "o0"),
         return_address_register: None,
@@ -892,6 +897,7 @@ const LA64_PARAMS: [NamedRegister; 8] = loong_params(8);
 const fn loongarch(width: u32, saved: &'static [NamedRegister]) -> Abi {
     Abi {
         convention: CallingConvention::LoongArch,
+        alias_of: None,
         stack_pointer: gpr(0x100, 3, width, "sp"),
         return_register: gpr(0x100, 4, width, "a0"),
         return_address_register: Some(gpr(0x100, 1, width, "ra")),
@@ -921,10 +927,14 @@ impl CallingConvention {
 }
 
 impl Abi {
+    pub(super) fn model(&self) -> CallingConvention {
+        self.alias_of.unwrap_or(self.convention)
+    }
+
     // A near RET pops the return address and optionally an immediate byte
     // count. Measure only the instruction's SP updates, never a frame imbalance.
     pub(super) fn return_pop(&self, ins: &super::Instruction) -> Option<i64> {
-        if !self.convention.callee_cleanup() {
+        if !self.model().callee_cleanup() {
             return Some(self.extrapop);
         }
         let sp = self.stack_pointer.varnode;
@@ -942,7 +952,7 @@ impl Abi {
     }
 
     fn function_pop(&self, f: &Function) -> Option<i64> {
-        if !self.convention.callee_cleanup() {
+        if !self.model().callee_cleanup() {
             return Some(self.extrapop);
         }
         let mut pops = f
@@ -990,12 +1000,14 @@ impl Abi {
         }
         if convention == CallingConvention::Thiscall {
             let mut abi = Self::for_program(arch, format)?;
-            if !matches!(
-                abi.convention,
-                CallingConvention::Riscv | CallingConvention::LoongArch | CallingConvention::Msp430
-            ) {
+            // Win64 has a distinct __thiscall prototype. The shared alias
+            // requires a native-width first register for the receiver.
+            if abi.convention == CallingConvention::Win64
+                || abi.param_registers.first()?.varnode.size != arch.pointer_size()
+            {
                 return None;
             }
+            abi.alias_of = Some(abi.convention);
             abi.convention = convention;
             return Some(abi);
         }
@@ -1015,6 +1027,7 @@ impl Abi {
             Architecture::LoongArch64Lp64d => loongarch(8, &const { loong_saved(8, 8) }),
             Architecture::X86_64 if windows => Self {
                 convention: CallingConvention::Win64,
+                alias_of: None,
                 stack_pointer: reg(0x20, 8, "RSP"),
                 return_register: reg(0, 8, "RAX"),
                 return_address_register: None,
@@ -1026,6 +1039,7 @@ impl Abi {
             },
             Architecture::X86_64 => Self {
                 convention: CallingConvention::SysVAmd64,
+                alias_of: None,
                 stack_pointer: reg(0x20, 8, "RSP"),
                 return_register: reg(0, 8, "RAX"),
                 return_address_register: None,
@@ -1037,6 +1051,7 @@ impl Abi {
             },
             Architecture::X86_64Compat32 => Self {
                 convention: CallingConvention::X86Cdecl,
+                alias_of: None,
                 stack_pointer: reg(0x20, 4, "ESP"),
                 return_register: reg(0, 4, "EAX"),
                 return_address_register: None,
@@ -1052,6 +1067,7 @@ impl Abi {
                 } else {
                     CallingConvention::X86Cdecl
                 },
+                alias_of: None,
                 stack_pointer: reg(0x10, 4, "ESP"),
                 return_register: reg(0, 4, "EAX"),
                 return_address_register: None,
@@ -1067,6 +1083,7 @@ impl Abi {
             },
             a if a.is_aarch64() => Self {
                 convention: CallingConvention::Aapcs64,
+                alias_of: None,
                 stack_pointer: reg(0x08, 8, "sp"),
                 return_register: reg(0x4000, 8, "x0"),
                 return_address_register: None,
@@ -1083,6 +1100,7 @@ impl Abi {
             },
             a if a.is_arm() => Self {
                 convention: CallingConvention::Aapcs,
+                alias_of: None,
                 stack_pointer: reg(0x54, 4, "sp"),
                 return_register: reg(0x20, 4, "r0"),
                 return_address_register: None,
@@ -1111,6 +1129,7 @@ impl Abi {
             },
             a if a.is_riscv32() => Self {
                 convention: CallingConvention::Riscv,
+                alias_of: None,
                 stack_pointer: reg(0x2008, 4, "sp"),
                 return_register: reg(0x2028, 4, "a0"),
                 return_address_register: Some(reg(0x2004, 4, "ra")),
@@ -1129,6 +1148,7 @@ impl Abi {
             },
             a if a.is_riscv64() => Self {
                 convention: CallingConvention::Riscv,
+                alias_of: None,
                 stack_pointer: reg(0x2010, 8, "sp"),
                 return_register: reg(0x2050, 8, "a0"),
                 return_address_register: Some(reg(0x2008, 8, "ra")),
@@ -1144,6 +1164,7 @@ impl Abi {
             },
             a if a.is_mips64() => Self {
                 convention: CallingConvention::Mips64,
+                alias_of: None,
                 stack_pointer: reg(0xe8, 8, "sp"),
                 return_register: reg(0x10, 8, "v0"),
                 return_address_register: None,
@@ -1155,6 +1176,7 @@ impl Abi {
             },
             a if a.is_mips() => Self {
                 convention: CallingConvention::MipsO32,
+                alias_of: None,
                 stack_pointer: reg(0x74, 4, "sp"),
                 return_register: reg(0x08, 4, "v0"),
                 return_address_register: Some(reg(0x7c, 4, "ra")),
@@ -1172,6 +1194,7 @@ impl Abi {
             },
             a if a.is_powerpc64_gpr() => Self {
                 convention: CallingConvention::PowerPc64,
+                alias_of: None,
                 stack_pointer: reg(0x08, 8, "r1"),
                 return_register: reg(0x18, 8, "r3"),
                 return_address_register: None,
@@ -1195,6 +1218,7 @@ impl Abi {
             },
             a if a.is_powerpc32_gpr() => Self {
                 convention: CallingConvention::PowerPc32,
+                alias_of: None,
                 stack_pointer: reg(0x04, 4, "r1"),
                 return_register: reg(0x0c, 4, "r3"),
                 return_address_register: None,
@@ -1222,7 +1246,7 @@ impl Abi {
     /// AAPCS64 passes the indirect result address in x8 outside the x0-x7 list.
     pub(super) fn call_inputs(&self) -> impl Iterator<Item = Varnode> {
         let result =
-            (self.convention == CallingConvention::Aapcs64).then_some(reg(0x4040, 8, "x8").varnode);
+            (self.model() == CallingConvention::Aapcs64).then_some(reg(0x4040, 8, "x8").varnode);
         self.param_registers.iter().map(|r| r.varnode).chain(result)
     }
 
@@ -1233,7 +1257,7 @@ impl Abi {
         }
         let end = v.offset.saturating_add(u64::from(v.size));
         // Backing slots for the previous SPARC window survive nested calls.
-        if self.convention == CallingConvention::Sparc
+        if self.model() == CallingConvention::Sparc
             && v.offset >= 0x500
             && end <= 0x500 + 16 * u64::from(self.stack_pointer.varnode.size)
         {
@@ -1444,9 +1468,9 @@ impl FunctionSignature {
                 continue;
             }
             if !written_callee_saved.contains(&reg.varnode)
-                || (abi.convention == CallingConvention::Aapcs && reg.name == "pc")
+                || (abi.model() == CallingConvention::Aapcs && reg.name == "pc")
                 // SLEIGH uses this synthetic flag to mark a completed RESTORE.
-                || (abi.convention == CallingConvention::Sparc && reg.name == "didrestore")
+                || (abi.model() == CallingConvention::Sparc && reg.name == "didrestore")
             {
                 preserved.push(reg);
                 continue;

@@ -1337,6 +1337,60 @@ fn thiscall_alias_preserves_native_slots_and_receiver_width() {
             "a0",
             8,
         ),
+        (
+            include_bytes!("parity/fixtures/typed.elf"),
+            0x40101a,
+            "RDI",
+            8,
+        ),
+        (
+            include_bytes!("parity/fixtures/aapcs.elf"),
+            0x401050,
+            "r0",
+            4,
+        ),
+        (
+            include_bytes!("parity/fixtures/aapcs64-be.elf"),
+            0x401058,
+            "x0",
+            8,
+        ),
+        (
+            include_bytes!("parity/fixtures/o32-be.elf"),
+            0x401058,
+            "a0",
+            4,
+        ),
+        (
+            include_bytes!("parity/fixtures/mips64.elf"),
+            0x401068,
+            "a0",
+            8,
+        ),
+        (
+            include_bytes!("parity/fixtures/ppc32.elf"),
+            0x401068,
+            "r3",
+            4,
+        ),
+        (
+            include_bytes!("parity/fixtures/ppc64-be.elf"),
+            0x401068,
+            "r3",
+            8,
+        ),
+        (
+            include_bytes!("parity/fixtures/sparc32.elf"),
+            0x401030,
+            "o0",
+            4,
+        ),
+        (
+            include_bytes!("parity/fixtures/sparc64.elf"),
+            0x401030,
+            "o0",
+            8,
+        ),
     ] {
         let program = Program::from_bytes(bytes).unwrap();
         let mut parent = analyze(&program, entry).unwrap().signature.unwrap();
@@ -1359,8 +1413,29 @@ fn thiscall_alias_preserves_native_slots_and_receiver_width() {
     assert_eq!(narrow.types().parameters[0].kind, TypeKind::Signed);
     assert_eq!(narrow.types().parameters[0].size, 4);
     assert!(!narrow.decompile().contains("in_reg_"));
-    let x86 = Program::from_bytes(include_bytes!("parity/fixtures/stdcall.pe")).unwrap();
-    assert!(analyze_with_convention(&x86, 0x401000, CallingConvention::Thiscall).is_err());
+}
+
+#[test]
+fn shared_thiscall_requires_an_eligible_parent_and_native_pointer_slot() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention};
+    for bytes in [
+        include_bytes!("parity/fixtures/stdcall.pe").as_slice(),
+        include_bytes!("parity/fixtures/win64.pe"),
+    ] {
+        let program = Program::from_bytes(bytes).unwrap();
+        assert!(analyze_with_convention(&program, 0x401000, CallingConvention::Thiscall).is_err());
+    }
+    for arch in [
+        Architecture::X86_64Compat32,
+        Architecture::AArch64LeIlp32,
+        Architecture::Mips64Be32Addr,
+        Architecture::PowerPC64Le32Addr,
+    ] {
+        assert!(Abi::for_convention(arch, CallingConvention::Thiscall).is_none());
+    }
+    let alias = Abi::for_convention(Architecture::X86_64, CallingConvention::Thiscall).unwrap();
+    assert_eq!(alias.convention, CallingConvention::Thiscall);
+    assert_eq!(alias.alias_of, Some(CallingConvention::SysVAmd64));
 }
 
 #[test]
@@ -1544,6 +1619,8 @@ fn msp430_stack_masks_and_large_model_return_addresses() {
 
 #[test]
 fn sparc_biased_stack_and_window_restore_in_delay_slot() {
+    use ferrodora::analysis::{Abi, REGISTER, analyze_with_convention};
+    use ferrodora::pcode::Varnode;
     let bytes32 = include_bytes!("parity/fixtures/sparc32.elf");
     let bytes64 = include_bytes!("parity/fixtures/sparc64.elf");
     for (bytes, slots) in [
@@ -1575,6 +1652,23 @@ fn sparc_biased_stack_and_window_restore_in_delay_slot() {
         let (f, facts) = checked_storage(bytes, entry, CallingConvention::Sparc);
         assert_eq!(f.frame.min_offset, min);
         assert_eq!(facts.matches("preserved:").count(), 25);
+        let arch = f.instructions[&entry].context.architecture();
+        let alias = Abi::for_convention(arch, CallingConvention::Thiscall).unwrap();
+        let width = alias.stack_pointer.varnode.size;
+        let slot = |index: u64| Varnode {
+            space: REGISTER,
+            offset: 0x500 + index * u64::from(width),
+            size: width,
+        };
+        assert!(alias.is_callee_saved(slot(0)));
+        assert!(alias.is_callee_saved(slot(15)));
+        assert!(!alias.is_callee_saved(slot(16)));
+        let program = Program::from_bytes(bytes).unwrap();
+        let method = analyze_with_convention(&program, entry, CallingConvention::Thiscall).unwrap();
+        let mut expected = f.signature.clone().unwrap();
+        expected.convention = CallingConvention::Thiscall;
+        assert_eq!(method.signature, Some(expected));
+        assert!(method.frame.balanced());
         let c = f.decompile();
         assert!(c.contains("arg0 ^ arg1"), "{c}");
         assert!(!c.contains("pcode_"));

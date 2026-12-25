@@ -153,6 +153,10 @@ the same functions under the corresponding `:BE:` language IDs in `ppc32-be` and
 They check narrow arguments and Boolean returns at the high-address end
 of each register.
 
+The [four `-thiscall` cases](../README.md#shared-thiscall-aliases) cover
+`ppc32`, `ppc64` and both `-be` builds. They check a native-width load and a
+32-bit store through the receiver in r3 with the parent model's saved registers.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

@@ -94,6 +94,11 @@ single word in o0. Analysis follows the SLEIGH DECOMPILE_MODE path and
 tracks a single saved register window. The tests cover both widths,
 delay-slot effects, the V9 stack bias and a windowed SPARC64 function.
 
+The [`sparc32-thiscall` and `sparc64-thiscall` cases](../README.md#shared-thiscall-aliases)
+check a native-width read and a 32-bit write through o0 in return delay slots.
+Rust tests check that the alias preserves the register window and the
+`didrestore` flag under the same rules as the parent model.
+
 A SPARC32 SAVE / XOR / RET / RESTORE example is retained in
 [`tests/abi_signature.rs`](../../abi_signature.rs). Ghidra recovered a
 joined o1:o0 result for it while Ferrodora recovered o0. The Rust test
