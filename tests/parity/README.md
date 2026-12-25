@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **7,518 facts across
-72 cases**. Its `Ghidra/application.properties` records the pinned commit
+The December 13, 2026 build from the local mirror matched **7,734 facts across
+74 cases**. Its `Ghidra/application.properties` records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -58,6 +58,7 @@ Run `python3 tests/parity/test_run.py` to test this behavior without Ghidra.
 | `sysv.elf` | System V AMD64 XOR of six register arguments and two stack arguments, all 64 bits wide |
 | `win64.pe` | Seven Win64 exports under both Windows compiler IDs, covering four register and two stack arguments, sign extension, predicates, loads, stores and pointer returns |
 | `cdecl.elf` | Seven x86-32 `gcc` `__cdecl` functions covering four stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, stores and pointer returns |
+| `cdecl.pe` | Four PE32 `__cdecl` exports under `windows` and `clangwindows` covering caller cleanup, preserved registers, stack arguments, loads, stores and pointer returns |
 | `aapcs64.elf` | Seven AArch64 `default` `__cdecl` functions covering eight register and two stack arguments, 32-to-64-bit sign extension, predicates, 64-bit loads, 32-bit stores and pointer returns |
 | `aapcs.elf` | Seven ARM32 `default` `__stdcall` functions covering four register and two stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, 32-bit stores and pointer returns |
 | `rv32.elf` | Seven RV32 `gcc` `__stdcall` functions covering eight register and two stack arguments, 16-to-32-bit sign extension, predicates, 32-bit loads, 32-bit stores and pointer returns |
@@ -909,8 +910,8 @@ default RAM.
 ### Decompiled C
 
 The runner compares normalized C signatures and complete bodies for
-184 pinned binary functions in 41 cases. The two Windows compiler IDs
-bring the total to 203 function comparisons. For each function it runs `decompile`
+188 pinned binary functions in 43 cases. The two Windows compiler IDs
+bring the total to 211 function comparisons. For each function it runs `decompile`
 and `analyze --storage` twice with an explicit ABI. For default models
 it also requires byte-identical output with automatic selection.
 The independent `analyze` constant-return checks still run for the
@@ -985,22 +986,29 @@ functions.
 
 #### Windows x86-32 storage
 
-The three PE32 fixtures use `x86:LE:32:default` under both `windows` and
+The four PE32 fixtures use `x86:LE:32:default` under both `windows` and
 `clangwindows`. Each exports four functions at offsets 0, 32, 48 and 64
 from the entry point. The cases compare the return address, ESP, EAX,
 six preserved registers and each function's actual stack cleanup.
-`stdcall.pe` passes all arguments on the stack. `fastcall.pe` starts in
+`stdcall.pe` and `cdecl.pe` pass all arguments on the stack. `fastcall.pe` starts in
 ECX and EDX. `thiscall.pe` uses ECX for the receiver, then the stack.
-The latter two require explicit ABI selection. The comparison checks
-the convention in the prototype facts and removes the matching C keyword.
+PE32 defaults to stdcall. The other three conventions require explicit
+selection. The comparison checks the convention in the prototype facts
+and removes the matching C keyword from the function declaration.
 It recognizes a 32-bit dereference of Ghidra's untyped receiver, a member
 XOR and a read before a write that returns the original member.
+
+The `win32-cdecl` and `win32-cdecl-clang` cases each compare 108 facts,
+including 53 ABI facts. All four exports use a plain `RET` that pops only
+the return address (`extrapop=4`). The caller removes the arguments.
+Both Windows specifications preserve DF and FS_OFFSET along with EBX,
+EBP, ESI and EDI. The separate `cdecl` case checks the GCC model on ELF.
 
 Rebuild from the fixtures directory with LLVM MC 23.1.4 and LLD 23.1.1.
 
 ```sh
 i=0
-for cc in stdcall fastcall thiscall; do
+for cc in stdcall fastcall thiscall cdecl; do
   llvm-mc -triple=i686-pc-windows-msvc -defsym=FLAG=$i -filetype=obj win32.s -o /tmp/$cc.obj
   lld-link /machine:x86 /safeseh:no /entry:mix /subsystem:console /nodefaultlib /timestamp:0 \
     /export:mix /export:read_word /export:write_word /export:store_and_return \
@@ -1207,6 +1215,7 @@ python3 tests/parity/run.py --case sysv --case arithmetic --case flow --case wid
     --case win64 --case win64-clang --case cdecl --case aapcs64 --case aapcs \
     --case rv32 --case rv64 --case o32 --case mips64 --case ppc32 --case ppc64 \
     --case stdcall --case stdcall-clang --case fastcall --case fastcall-clang \
+    --case win32-cdecl --case win32-cdecl-clang \
     --case thiscall --case thiscall-clang --case aapcs-be --case aapcs64-be \
     --case o32-be --case mips64-be --case ppc32-be --case ppc64-be \
     --case msp-abi --case msp430x --case sparc32 --case sparc64 \

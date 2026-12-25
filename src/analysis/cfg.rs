@@ -67,7 +67,7 @@ pub fn analyze_with_convention(
     convention: CallingConvention,
 ) -> Result<Function, Box<dyn Error>> {
     let arch = architecture(program, entry)?;
-    let abi = Abi::for_convention(arch, convention)
+    let abi = Abi::for_program_with_convention(arch, &program.format, convention)
         .ok_or_else(|| format!("calling convention {convention} is incompatible with {arch:?}"))?;
     analyze_with_abi(
         program,

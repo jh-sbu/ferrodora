@@ -19,7 +19,7 @@ EXTRA_ENTRIES = {
     'sparc64': (0x401028, 0x401030, 0x401038, 0x401044),
     **dict.fromkeys(('la32f', 'la32d', 'la64f', 'la64d'),
                     (0x401030, 0x401038, 0x401040, 0x401048, 0x401050, 0x401058)),
-    **dict.fromkeys(('stdcall', 'fastcall', 'thiscall'), (0x401020, 0x401030, 0x401040)),
+    **dict.fromkeys(('stdcall', 'fastcall', 'thiscall', 'win32-cdecl'), (0x401020, 0x401030, 0x401040)),
     'ppc64': (0x401030, 0x401038, 0x40104c, 0x401060, 0x401068, 0x401070),
     'ppc32': (0x401030, 0x401038, 0x40104c, 0x401060, 0x401068, 0x401070),
     'mips64': (0x401034, 0x401044, 0x401050, 0x40105c, 0x401068, 0x401074),
@@ -165,7 +165,7 @@ def typed_body(result, args, body):
 
 XOR_ROOTS = {
     'msp-abi': (6, 'u16'),
-    **dict.fromkeys(('cdecl', 'stdcall', 'fastcall'), (4, 'u32')),
+    **dict.fromkeys(('cdecl', 'win32-cdecl', 'stdcall', 'fastcall'), (4, 'u32')),
     **dict.fromkeys(('aapcs', 'o32'), (6, 'u32')),
     'sparc32': (8, 'u32'),
     **dict.fromkeys(('rv32', 'ppc32', 'la32f', 'la32d'), (10, 'u32')),
@@ -187,9 +187,11 @@ def msp_body(body, width):
 
 def c_facts(kind, functions):
     """Normalize one export independently. Function names map to entry addresses."""
-    if kind in ('fastcall', 'thiscall'):
+    if kind in ('fastcall', 'thiscall', 'win32-cdecl'):
         # The prototype name is checked independently in the ABI facts.
-        functions = {addr: code.replace('__' + kind + ' ', '', 1) for addr, code in functions.items()}
+        keyword = '__' + kind.removeprefix('win32-')
+        functions = {addr: re.sub(rf'^(\s*\w+\s+(?:\*\s*)?){keyword}\s+', r'\1', code)
+                     for addr, code in functions.items()}
     if kind == 'sparc64':
         # Ghidra prunes SLEIGH's physical register-window emulation at
         # DECOMPILE_MODE guards. Only strip those two precise diagnostics.
@@ -198,7 +200,7 @@ def c_facts(kind, functions):
                      if addr == 0x401044 else code for addr, code in functions.items()}
     types = LONG32_TYPES if kind in (
         'sparc32', 'sparc64', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
-        'win64', 'cdecl', 'aapcs', 'rv32', 'o32', 'ppc32',
+        'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'rv32', 'o32', 'ppc32',
     ) else TYPES
     if kind in ('msp-abi', 'msp430x'):
         types = MSP_TYPES

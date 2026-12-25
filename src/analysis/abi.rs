@@ -951,10 +951,28 @@ impl Abi {
         Self::for_target(arch, matches!(format, Format::Pe(_)))
     }
 
-    /// Select a model without trusting the file format to identify the ABI.
+    /// Select a model without a file format. x86 cdecl uses the GCC register set.
     pub fn for_convention(arch: Architecture, convention: CallingConvention) -> Option<Self> {
-        if arch == Architecture::X86_32 && convention.callee_cleanup() {
-            let mut abi = Self::for_target(arch, true)?;
+        Self::for_program_with_convention(arch, &Format::Raw, convention)
+    }
+
+    /// Override the convention while retaining platform-specific register rules.
+    pub fn for_program_with_convention(
+        arch: Architecture,
+        format: &Format<'_>,
+        convention: CallingConvention,
+    ) -> Option<Self> {
+        if arch == Architecture::X86_32 {
+            // Both cdecl models use caller cleanup, but x86win.cspec also
+            // preserves DF and FS_OFFSET across calls.
+            let windows = match convention {
+                CallingConvention::X86Cdecl => matches!(format, Format::Pe(_)),
+                CallingConvention::X86Stdcall
+                | CallingConvention::X86Fastcall
+                | CallingConvention::X86Thiscall => true,
+                _ => return None,
+            };
+            let mut abi = Self::for_target(arch, windows)?;
             abi.convention = convention;
             abi.param_registers = match convention {
                 CallingConvention::X86Fastcall => WIN32_PARAMS,

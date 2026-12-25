@@ -7,14 +7,14 @@ from decompiler import ENTRY, c_facts
 
 
 class DecompilerParity(unittest.TestCase):
-    def check_changes(self, kind, reference, emitted, changes):
+    def check_changes(self, kind, reference, emitted, changes, addr=ENTRY):
         expected = c_facts(kind, reference)
         self.assertEqual(expected, c_facts(kind, emitted))
         for old, new in changes:
             with self.subTest(old=old, new=new):
                 changed = emitted.copy()
-                self.assertIn(old, changed[ENTRY])
-                changed[ENTRY] = changed[ENTRY].replace(old, new, 1)
+                self.assertIn(old, changed[addr])
+                changed[addr] = changed[addr].replace(old, new, 1)
                 self.assertNotEqual(expected, c_facts(kind, changed))
 
     def test_countdown_checks_step_exit_and_back_edge(self):
@@ -338,6 +338,25 @@ class DecompilerParity(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.storage_facts(target, ENTRY, storage.replace(target.abi, 'sysv-amd64'), code)
 
+    def test_win32_cdecl_uses_pe_entries_and_explicit_selection(self):
+        for kind, compiler in [('win32-cdecl', 'windows'), ('win32-cdecl-clang', 'clangwindows')]:
+            target = run.ANALYSIS[kind]
+            self.assertEqual(run.fixture_for(kind), 'cdecl.pe')
+            self.assertEqual(target.compiler, compiler)
+            self.assertEqual(target.prototype, '__cdecl')
+            with patch.object(run, 'run', return_value=Mock(stdout='same')) as command:
+                run.abi_output(target, 'ferrodora', 'decompile', 'cdecl.pe', ENTRY)
+                self.assertEqual(command.call_count, 2)
+                for call in command.call_args_list:
+                    self.assertEqual(call.args[0][2:4], ['--abi', 'x86-cdecl'])
+
+        addr = ENTRY + 0x40
+        ghidra = {addr: 'undefined4 * __cdecl store(uint *p, uint n) { *p = n; return p; }'}
+        ferro = {addr: 'uint32_t *sub_401040(uint32_t *p, uint32_t n) { store32(p,n); return p; }'}
+        self.check_changes('win32-cdecl', ghidra, ferro, [('store32', 'store16'), ('return p', 'return n')], addr)
+        with self.assertRaises(ValueError):
+            c_facts('win32-cdecl', {addr: ghidra[addr].replace('__cdecl', '__stdcall')})
+
     def test_thiscall_member_access(self):
         ghidra = {ENTRY: 'uint __thiscall mix(void *this,uint n) { return *(uint *)this ^ n; }'}
         ferro = {ENTRY: 'uint32_t f(uint32_t *p,uint32_t n) { uint32_t v2; v2 = load32(p); return ((uint32_t)((uint64_t)v2 ^ n)); }'}
@@ -378,7 +397,7 @@ class DecompilerParity(unittest.TestCase):
             c_facts('sparc64', {addr: reference[addr].replace('40104c', '401048')})
 
     def test_automatic_selection_must_match_explicit(self):
-        for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'),
+        for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'), ('x86-stdcall', 'stdcall.pe'),
                              ('x86-cdecl', 'cdecl.elf'), ('aapcs64', 'aapcs64.elf'),
                              ('aapcs', 'aapcs.elf'), ('riscv', 'rv32.elf'),
                              ('riscv', 'rv64.elf'), ('mips-o32', 'o32.elf'),
@@ -386,7 +405,8 @@ class DecompilerParity(unittest.TestCase):
                              ('ppc64', 'ppc64.elf')]:
             with patch.object(run, 'run', side_effect=[Mock(stdout=s) for s in ('one', 'one', 'two')]) as cmd:
                 with self.assertRaisesRegex(ValueError, 'automatic and explicit'):
-                    run.abi_output(abi, 'ferrodora', 'decompile', fixture, ENTRY)
+                    target = run.ANALYSIS[fixture.split('.')[0]]
+                    run.abi_output(target, 'ferrodora', 'decompile', fixture, ENTRY)
                 self.assertEqual(cmd.call_args_list[0].args[0][2:4], ['--abi', abi])
                 self.assertNotIn('--abi', cmd.call_args_list[2].args[0])
 

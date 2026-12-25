@@ -528,16 +528,21 @@ fn x86_cdecl_storage_covers_stack_parameters_preservation_and_typed_returns() {
     let err = analyze_with_convention(&x64, 0x401000, CallingConvention::X86Cdecl).unwrap_err();
     assert!(err.to_string().contains("incompatible"), "{err}");
 
-    // EBX survives calls under x86-cdecl, while ECX is clobbered; modifying EBX
-    // without restoring drops it from preserved.
+    // EBX survives calls under Windows cdecl. Changing EBX and DF without
+    // restoring them removes both from the recovered preservation set.
     let mut pe32 = include_bytes!("parity/fixtures/config32.pe").to_vec();
-    // mov ebx, 42; call +0x20; mov eax, ebx; ret
-    let preserve_ebx = [0xbb, 42, 0, 0, 0, 0xe8, 0x20, 0, 0, 0, 0x89, 0xd8, 0xc3];
+    // mov ebx, 42; call +0x20; mov eax, ebx; std; ret
+    let preserve_ebx = [
+        0xbb, 42, 0, 0, 0, 0xe8, 0x20, 0, 0, 0, 0x89, 0xd8, 0xfd, 0xc3,
+    ];
     pe32[0x200..0x200 + preserve_ebx.len()].copy_from_slice(&preserve_ebx);
-    let f = analyze(&Program::from_bytes(&pe32).unwrap(), 0x401000).unwrap();
+    let program = Program::from_bytes(&pe32).unwrap();
+    let f = analyze_with_convention(&program, 0x401000, CallingConvention::X86Cdecl).unwrap();
     assert_eq!(f.return_value, Some(42));
     let sig = f.signature.unwrap();
     assert!(!sig.preserved.iter().any(|r| r.name == "EBX"));
+    assert!(!sig.preserved.iter().any(|r| r.name == "DF"));
+    assert!(sig.preserved.iter().any(|r| r.name == "FS_OFFSET"));
     assert!(sig.preserved.iter().any(|r| r.name == "ESI"));
     assert!(sig.preserved.iter().any(|r| r.name == "EDI"));
     assert!(sig.preserved.iter().any(|r| r.name == "EBP"));
@@ -1203,6 +1208,12 @@ fn windows_x86_storage_and_cleanup() {
     use ferrodora::analysis::{TypeKind, analyze_with_convention};
     for (cc, bytes, pop, locations) in [
         (
+            X86Cdecl,
+            include_bytes!("parity/fixtures/cdecl.pe"),
+            4,
+            &["stack:4", "stack:8", "stack:c", "stack:10"][..],
+        ),
+        (
             X86Stdcall,
             include_bytes!("parity/fixtures/stdcall.pe"),
             20,
@@ -1255,6 +1266,25 @@ fn windows_x86_storage_and_cleanup() {
         let x64 = Program::from_bytes(include_bytes!("parity/fixtures/sysv.elf")).unwrap();
         assert!(analyze_with_convention(&x64, 0x401000, cc).is_err());
     }
+}
+
+#[test]
+fn win32_cdecl_caller_reclaims_arguments_after_indirect_call() {
+    use ferrodora::analysis::analyze_with_convention;
+    let mut image = include_bytes!("parity/fixtures/cdecl.pe").to_vec();
+    // push 7; call eax; add esp, 4; mov eax, [esp+4]; ret
+    let code = [
+        0x6a, 7, 0xff, 0xd0, 0x83, 0xc4, 4, 0x8b, 0x44, 0x24, 4, 0xc3,
+    ];
+    image[0x400..0x400 + code.len()].copy_from_slice(&code);
+    let program = Program::from_bytes(&image).unwrap();
+    let function =
+        analyze_with_convention(&program, 0x401000, CallingConvention::X86Cdecl).unwrap();
+    assert!(function.frame.balanced());
+    assert_eq!(
+        function.signature.unwrap().parameters[0].location,
+        ParameterLocation::Stack { offset: 4, size: 4 }
+    );
 }
 
 #[test]
