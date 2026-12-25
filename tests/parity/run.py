@@ -265,11 +265,146 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
         ghidra['statement'] = final.group()
 
 
+def case_facts(kind, addresses, headless, ferrodora, tmp, env):
+    fixture = HERE / 'fixtures' / fixture_for(kind)
+    imported = fixture
+    if kind.startswith('fat'):
+        # Parse the universal table independently of Ferrodora and let Ghidra
+        # import each extracted thin image as a separate program.
+        data = fixture.read_bytes()
+        magic, count = struct.unpack_from('>II', data)
+        index = int(kind[-1])
+        wide = kind.startswith('fat64-')
+        if magic != (0xcafebabf if wide else 0xcafebabe) or count != 2:
+            raise ValueError('unexpected universal Mach-O table')
+        record = struct.Struct('>IIQQI4x' if wide else '>IIIII')
+        cpu, subtype, offset, size, align = record.unpack_from(data, 8 + record.size * index)
+        if align >= 64 or offset % (1 << align) or offset + size > len(data):
+            raise ValueError('invalid universal Mach-O slice')
+        imported = tmp / (kind + '.macho')
+        imported.write_bytes(data[offset:offset + size])
+    output = tmp / (kind + '.facts')
+    command = [headless, tmp, 'project-' + kind, '-import', imported, '-noanalysis', '-scriptPath', HERE,
+               '-postScript', 'ExportFacts.java', kind, output, '-deleteProject']
+    if kind in CALL_GRAPHS:
+        command = [headless, tmp, 'project-' + kind, '-import', imported, '-scriptPath', HERE,
+                   '-postScript', 'CallGraphFacts.java', output, '-deleteProject']
+    if kind in ANALYSIS:
+        target = ANALYSIS[kind]
+        command = [headless, tmp, 'project-' + kind, '-import', imported,
+                   '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
+                   '-postScript', 'FlowFacts.java', output, target.prototype, kind, hex(entry_for(kind)), '-deleteProject']
+    if kind == 'raw':
+        command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
+    if kind == 'fixups':
+        command.extend(['-loader-imagebase', '10000'])
+    if kind == 'pic30':
+        command.extend(['-processor', 'dsPIC30F:LE:24:default', '-loader-imagebase', '8000', '-loader-dataImageBase', '1000'])
+    if kind == 'avr':
+        command.extend(['-processor', 'avr8:LE:16:default', '-loader-imagebase', '8000', '-loader-dataImageBase', '100'])
+    log = run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+    lines = output.read_text().splitlines() if output.is_file() else []
+    if not lines or lines[-1] != 'END':
+        raise RuntimeError('Ghidra did not export facts:\n' + log)
+    ghidra = parse_facts(lines[:-1])
+    ferro = {}
+    if kind in ANALYSIS or kind in CALL_GRAPHS:
+        if kind in CALL_GRAPHS:
+            command = [ferrodora, 'callgraph', fixture]
+        else:
+            command = [ferrodora, 'analyze', fixture, hex(entry_for(kind))]
+        ferro = parse_facts(repeat(command).splitlines())
+        if kind in ANALYSIS:
+            compare_decompilation(kind, ferrodora, fixture, ghidra, ferro)
+    for address, length in addresses:
+        opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
+        if kind == 'fixups':
+            opts = ['--fixup-base', '0x10000']
+        if kind.startswith('rebase'):
+            opts = ['--pe-base', '0x500000' if kind == 'rebase32' else '0x130000000']
+        result = run([ferrodora, 'read', *opts, fixture, hex(address), str(length)], stdout=subprocess.PIPE).stdout
+        ferro['bytes:%x:%d' % (address, length)] = ''.join(result.split()[1:])
+    if kind.startswith('fat'):
+        info = run([ferrodora, 'info', '--slice', kind[-1], fixture], stdout=subprocess.PIPE).stdout
+        matches = re.findall(r'^\s+0x([0-9a-f]+)–0x([0-9a-f]+)\s+([rwx-]{3})\s+__TEXT\s', info, re.MULTILINE)
+        if len(matches) != 1:
+            raise ValueError('expected one mapped __TEXT block')
+        start, end, permissions = matches[0]
+        ferro['block'] = '%x:%x:%s' % (int(start, 16), int(end, 16), permissions)
+    if kind in OBJECT_SPACES:
+        info = run([ferrodora, 'info', fixture], stdout=subprocess.PIPE).stdout
+        code, data = OBJECT_SPACES[kind]
+        for name in ('.text', '.text.second', '.data', '.bss'):
+            matches = [line for line in info.splitlines() if re.search(r'\s' + re.escape(name) + r'\s', line) and 'offset=' in line and '–' in line]
+            if len(matches) != 1:
+                raise ValueError('expected one mapped block ' + name)
+            start, end = matches[0].strip().split()[0].split('–')
+            parts = start.split(':')
+            if len(parts) == 1:
+                actual_space, address = code, int(parts[0], 16)
+            else:
+                actual_space, address = (data if parts[0] == '1' else 'space:' + parts[0]), int(parts[1], 16)
+            ferro['block:' + name] = '%s:%x' % (actual_space, address)
+            ferro['permissions:' + name] = matches[0].split()[1]
+            ferro['size:' + name] = '%x' % (int(end, 16) - address + 1)
+            if name == '.bss':
+                continue
+            result = run([ferrodora, 'read', fixture, start, '2'], stdout=subprocess.PIPE).stdout
+            ferro['content:' + name] = ''.join(result.split()[1:])
+    if kind in ('metadata', 'tables'):
+        commands = ('debug', 'relocations') if kind == 'metadata' else ('resources', 'exceptions')
+        for command in commands:
+            lines = run([ferrodora, command, fixture], stdout=subprocess.PIPE).stdout.splitlines()
+            if len(lines) != 2:
+                raise ValueError('expected two ' + command + ' records')
+            for index, line in enumerate(lines):
+                ferro['%s:%d' % (command, index)] = line
+    if kind == 'nested':
+        lines = run([ferrodora, 'load-config', '--tables', fixture], stdout=subprocess.PIPE).stdout
+        ferro = parse_facts(lines.splitlines())
+    if kind == 'clr':
+        ferro = parse_facts(run([ferrodora, kind, fixture], stdout=subprocess.PIPE).stdout.splitlines())
+    if kind in ('config32', 'config64'):
+        lines = run([ferrodora, 'load-config', fixture], stdout=subprocess.PIPE).stdout.splitlines()
+        fields = parse_facts(lines)
+        for name in ('size', 'critical_section_default_timeout', 'se_handler_table',
+                     'se_handler_count', 'guard_cf_function_count', 'guard_cf_function_table'):
+            ferro[name] = fields[name]
+    if kind in ('tls', 'certificates'):
+        lines = run([ferrodora, kind, fixture], stdout=subprocess.PIPE).stdout.splitlines()
+        for index, line in enumerate(lines):
+            ferro['%s:%d' % (kind, index)] = line
+    if kind == 'imports':
+        for flag, expected_count in (('bound', 1), ('delay', 2)):
+            lines = run([ferrodora, 'imports', '--' + flag, fixture], stdout=subprocess.PIPE).stdout.splitlines()
+            if len(lines) != expected_count:
+                raise ValueError('unexpected Ferrodora ' + flag + ' count')
+            for index, line in enumerate(lines):
+                ferro['%s:%d' % (flag, index)] = line
+    if kind == 'exports':
+        result = run([ferrodora, 'symbols', fixture], stdout=subprocess.PIPE).stdout
+        for name in ('alpha', 'beta'):
+            matches = re.findall(r'^rva=0x([0-9a-f]+) ordinal=\d+ ' + re.escape(name) + r'$', result, re.MULTILINE)
+            if len(matches) != 1:
+                raise ValueError('expected one Ferrodora export ' + name)
+            ferro['symbol:' + name] = '%x' % int(matches[0], 16)
+    if kind == 'elf':
+        result = run([ferrodora, 'symbols', fixture], stdout=subprocess.PIPE).stdout
+        for name in ('_start', 'payload'):
+            matches = [line for line in result.splitlines() if line.endswith(' ' + name)]
+            if len(matches) != 1:
+                raise ValueError('expected one Ferrodora symbol ' + name)
+            ferro['symbol:' + name] = '%x' % int(matches[0].split()[0], 16)
+    return ghidra, ferro
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--headless', default=os.environ.get('GHIDRA_HEADLESS', '/opt/ghidra/support/analyzeHeadless'))
     parser.add_argument('--ferrodora', default=str(ROOT / 'target/debug/ferrodora'))
     parser.add_argument('--case', action='append', choices=CASES, help='run only selected cases (repeatable)')
+    parser.add_argument('--keep-going', action='store_true',
+                        help='continue after case failures and summarize passed and failed cases')
     args = parser.parse_args()
     headless = Path(args.headless).resolve()
     properties = headless.parent.parent / 'Ghidra/application.properties'
@@ -281,6 +416,8 @@ def main():
         actual = hashlib.sha256((HERE / 'fixtures' / filename).read_bytes()).hexdigest()
         if actual != expected:
             raise ValueError('fixture hash mismatch: %s: %s' % (filename, actual))
+    passed = 0
+    failed = []
     with tempfile.TemporaryDirectory(prefix='ferrodora-parity-') as tmp:
         tmp = Path(tmp)
         env = os.environ.copy()
@@ -288,141 +425,33 @@ def main():
         for kind, addresses in CASES.items():
             if args.case and kind not in args.case:
                 continue
-            fixture = HERE / 'fixtures' / fixture_for(kind)
-            imported = fixture
-            if kind.startswith('fat'):
-                # Parse the universal table independently of Ferrodora and let Ghidra
-                # import each extracted thin image as a separate program.
-                data = fixture.read_bytes()
-                magic, count = struct.unpack_from('>II', data)
-                index = int(kind[-1])
-                wide = kind.startswith('fat64-')
-                if magic != (0xcafebabf if wide else 0xcafebabe) or count != 2:
-                    raise ValueError('unexpected universal Mach-O table')
-                record = struct.Struct('>IIQQI4x' if wide else '>IIIII')
-                cpu, subtype, offset, size, align = record.unpack_from(data, 8 + record.size * index)
-                if align >= 64 or offset % (1 << align) or offset + size > len(data):
-                    raise ValueError('invalid universal Mach-O slice')
-                imported = tmp / (kind + '.macho')
-                imported.write_bytes(data[offset:offset + size])
-            output = tmp / (kind + '.facts')
-            command = [headless, tmp, 'project-' + kind, '-import', imported, '-noanalysis', '-scriptPath', HERE,
-                       '-postScript', 'ExportFacts.java', kind, output, '-deleteProject']
-            if kind in CALL_GRAPHS:
-                command = [headless, tmp, 'project-' + kind, '-import', imported, '-scriptPath', HERE,
-                           '-postScript', 'CallGraphFacts.java', output, '-deleteProject']
-            if kind in ANALYSIS:
-                target = ANALYSIS[kind]
-                command = [headless, tmp, 'project-' + kind, '-import', imported,
-                           '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
-                           '-postScript', 'FlowFacts.java', output, target.prototype, kind, hex(entry_for(kind)), '-deleteProject']
-            if kind == 'raw':
-                command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
-            if kind == 'fixups':
-                command.extend(['-loader-imagebase', '10000'])
-            if kind == 'pic30':
-                command.extend(['-processor', 'dsPIC30F:LE:24:default', '-loader-imagebase', '8000', '-loader-dataImageBase', '1000'])
-            if kind == 'avr':
-                command.extend(['-processor', 'avr8:LE:16:default', '-loader-imagebase', '8000', '-loader-dataImageBase', '100'])
-            log = run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
-            lines = output.read_text().splitlines() if output.is_file() else []
-            if not lines or lines[-1] != 'END':
-                raise RuntimeError('Ghidra did not export facts:\n' + log)
-            ghidra = parse_facts(lines[:-1])
-            ferro = {}
-            if kind in ANALYSIS or kind in CALL_GRAPHS:
-                if kind in CALL_GRAPHS:
-                    command = [args.ferrodora, 'callgraph', fixture]
-                else:
-                    command = [args.ferrodora, 'analyze', fixture, hex(entry_for(kind))]
-                ferro = parse_facts(repeat(command).splitlines())
-                if kind in ANALYSIS:
-                    compare_decompilation(kind, args.ferrodora, fixture, ghidra, ferro)
-            for address, length in addresses:
-                opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
-                if kind == 'fixups':
-                    opts = ['--fixup-base', '0x10000']
-                if kind.startswith('rebase'):
-                    opts = ['--pe-base', '0x500000' if kind == 'rebase32' else '0x130000000']
-                result = run([args.ferrodora, 'read', *opts, fixture, hex(address), str(length)], stdout=subprocess.PIPE).stdout
-                ferro['bytes:%x:%d' % (address, length)] = ''.join(result.split()[1:])
-            if kind.startswith('fat'):
-                info = run([args.ferrodora, 'info', '--slice', kind[-1], fixture], stdout=subprocess.PIPE).stdout
-                matches = re.findall(r'^\s+0x([0-9a-f]+)–0x([0-9a-f]+)\s+([rwx-]{3})\s+__TEXT\s', info, re.MULTILINE)
-                if len(matches) != 1:
-                    raise ValueError('expected one mapped __TEXT block')
-                start, end, permissions = matches[0]
-                ferro['block'] = '%x:%x:%s' % (int(start, 16), int(end, 16), permissions)
-            if kind in OBJECT_SPACES:
-                info = run([args.ferrodora, 'info', fixture], stdout=subprocess.PIPE).stdout
-                code, data = OBJECT_SPACES[kind]
-                for name in ('.text', '.text.second', '.data', '.bss'):
-                    matches = [line for line in info.splitlines() if re.search(r'\s' + re.escape(name) + r'\s', line) and 'offset=' in line and '–' in line]
-                    if len(matches) != 1:
-                        raise ValueError('expected one mapped block ' + name)
-                    start, end = matches[0].strip().split()[0].split('–')
-                    parts = start.split(':')
-                    if len(parts) == 1:
-                        actual_space, address = code, int(parts[0], 16)
-                    else:
-                        actual_space, address = (data if parts[0] == '1' else 'space:' + parts[0]), int(parts[1], 16)
-                    ferro['block:' + name] = '%s:%x' % (actual_space, address)
-                    ferro['permissions:' + name] = matches[0].split()[1]
-                    ferro['size:' + name] = '%x' % (int(end, 16) - address + 1)
-                    if name == '.bss':
-                        continue
-                    result = run([args.ferrodora, 'read', fixture, start, '2'], stdout=subprocess.PIPE).stdout
-                    ferro['content:' + name] = ''.join(result.split()[1:])
-            if kind in ('metadata', 'tables'):
-                commands = ('debug', 'relocations') if kind == 'metadata' else ('resources', 'exceptions')
-                for command in commands:
-                    lines = run([args.ferrodora, command, fixture], stdout=subprocess.PIPE).stdout.splitlines()
-                    if len(lines) != 2:
-                        raise ValueError('expected two ' + command + ' records')
-                    for index, line in enumerate(lines):
-                        ferro['%s:%d' % (command, index)] = line
-            if kind == 'nested':
-                lines = run([args.ferrodora, 'load-config', '--tables', fixture], stdout=subprocess.PIPE).stdout
-                ferro = parse_facts(lines.splitlines())
-            if kind == 'clr':
-                ferro = parse_facts(run([args.ferrodora, kind, fixture], stdout=subprocess.PIPE).stdout.splitlines())
-            if kind in ('config32', 'config64'):
-                lines = run([args.ferrodora, 'load-config', fixture], stdout=subprocess.PIPE).stdout.splitlines()
-                fields = parse_facts(lines)
-                for name in ('size', 'critical_section_default_timeout', 'se_handler_table',
-                             'se_handler_count', 'guard_cf_function_count', 'guard_cf_function_table'):
-                    ferro[name] = fields[name]
-            if kind in ('tls', 'certificates'):
-                lines = run([args.ferrodora, kind, fixture], stdout=subprocess.PIPE).stdout.splitlines()
-                for index, line in enumerate(lines):
-                    ferro['%s:%d' % (kind, index)] = line
-            if kind == 'imports':
-                for flag, expected_count in (('bound', 1), ('delay', 2)):
-                    lines = run([args.ferrodora, 'imports', '--' + flag, fixture], stdout=subprocess.PIPE).stdout.splitlines()
-                    if len(lines) != expected_count:
-                        raise ValueError('unexpected Ferrodora ' + flag + ' count')
-                    for index, line in enumerate(lines):
-                        ferro['%s:%d' % (flag, index)] = line
-            if kind == 'exports':
-                result = run([args.ferrodora, 'symbols', fixture], stdout=subprocess.PIPE).stdout
-                for name in ('alpha', 'beta'):
-                    matches = re.findall(r'^rva=0x([0-9a-f]+) ordinal=\d+ ' + re.escape(name) + r'$', result, re.MULTILINE)
-                    if len(matches) != 1:
-                        raise ValueError('expected one Ferrodora export ' + name)
-                    ferro['symbol:' + name] = '%x' % int(matches[0], 16)
-            if kind == 'elf':
-                result = run([args.ferrodora, 'symbols', fixture], stdout=subprocess.PIPE).stdout
-                for name in ('_start', 'payload'):
-                    matches = [line for line in result.splitlines() if line.endswith(' ' + name)]
-                    if len(matches) != 1:
-                        raise ValueError('expected one Ferrodora symbol ' + name)
-                    ferro['symbol:' + name] = '%x' % int(matches[0].split()[0], 16)
+            try:
+                ghidra, ferro = case_facts(kind, addresses, headless, args.ferrodora, tmp, env)
+            except Exception as error:
+                if not args.keep_going:
+                    raise
+                failed.append(kind)
+                print(f'{kind}: ERROR {type(error).__name__}: {error}', flush=True)
+                if isinstance(error, subprocess.CalledProcessError) and error.stdout:
+                    print(error.stdout, flush=True)
+                continue
             print(kind + ':', flush=True)
             for key in sorted(set(ghidra) | set(ferro)):
-                print('  %s: Ghidra=%s Ferrodora=%s %s' % (key, ghidra.get(key), ferro.get(key), 'PASS' if ghidra.get(key) == ferro.get(key) else 'MISMATCH'), flush=True)
-            if ghidra != ferro:
+                status = 'PASS' if ghidra.get(key) == ferro.get(key) else 'MISMATCH'
+                print(f'  {key}: Ghidra={ghidra.get(key)} Ferrodora={ferro.get(key)} {status}', flush=True)
+            if ghidra == ferro:
+                passed += 1
+            elif args.keep_going:
+                failed.append(kind)
+            else:
                 raise SystemExit('parity mismatch')
+    if args.keep_going:
+        print(f'Cases: {passed} passed, {len(failed)} failed')
+        if failed:
+            print('Failed cases: ' + ', '.join(failed))
+            raise SystemExit(1)
     print('All compared facts match.')
+
 
 if __name__ == '__main__':
     main()

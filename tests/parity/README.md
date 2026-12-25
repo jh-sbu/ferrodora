@@ -34,6 +34,14 @@ runs the entire corpus. The runner checks every fixture hash even when filtering
 Each Ghidra script writes a final completion marker so an interrupted export
 cannot pass as a shorter set of facts.
 
+The runner stops at the first failure by default. Use `--keep-going` to run
+every selected case after a mismatch or case error. The summary counts
+passed and failed cases and lists the failed case IDs. Any failure still
+produces a nonzero exit status. Setup and fixture hash checks must pass
+before any cases run.
+
+Run `python3 tests/parity/test_run.py` to test this behavior without Ghidra.
+
 ## Scope and limitations
 
 | Fixture | Explicit compared facts |
