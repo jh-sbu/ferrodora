@@ -1425,12 +1425,7 @@ fn shared_thiscall_requires_an_eligible_parent_and_native_pointer_slot() {
         let program = Program::from_bytes(bytes).unwrap();
         assert!(analyze_with_convention(&program, 0x401000, CallingConvention::Thiscall).is_err());
     }
-    for arch in [
-        Architecture::X86_64Compat32,
-        Architecture::AArch64LeIlp32,
-        Architecture::Mips64Be32Addr,
-        Architecture::PowerPC64Le32Addr,
-    ] {
+    for arch in [Architecture::X86_64Compat32, Architecture::X86_32] {
         assert!(Abi::for_convention(arch, CallingConvention::Thiscall).is_none());
     }
     let alias = Abi::for_convention(Architecture::X86_64, CallingConvention::Thiscall).unwrap();
@@ -1736,4 +1731,37 @@ fn sparc64_nonwindowcall_uses_global_inputs_and_void_return() {
     assert!(
         Abi::for_convention(Architecture::Sparc32, CallingConvention::SparcNonWindow).is_none()
     );
+}
+
+#[test]
+fn aarch64_ilp32_windows_apple_and_go_conventions() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention, analyze_with_language};
+    let ilp32 = Program::from_bytes(include_bytes!("parity/fixtures/aapcs64-ilp32.elf")).unwrap();
+    let f = analyze(&ilp32, 0x401000).unwrap();
+    let mut facts = Vec::new();
+    f.write_storage(&mut facts).unwrap();
+    let facts = String::from_utf8(facts).unwrap();
+    assert!(facts.contains("param:8=stack:0:4\nparam:9=stack:4:4\n"));
+    let rd = analyze_with_convention(&ilp32, 0x401030, CallingConvention::Thiscall).unwrap();
+    let mut rd_facts = Vec::new();
+    rd.write_storage(&mut rd_facts).unwrap();
+    let rd_facts = String::from_utf8(rd_facts).unwrap();
+    assert!(rd_facts.contains("param:0=register:4000:4\nreturn=register:4000:8\n"));
+
+    let v8 = Program::from_bytes(include_bytes!("parity/fixtures/aapcs64.elf")).unwrap();
+    let apple = analyze_with_language(&v8, 0x401000, "AARCH64:LE:64:AppleSilicon", None).unwrap();
+    assert_eq!(
+        apple.instructions[&0x401000].context.architecture(),
+        Architecture::AArch64Apple
+    );
+    let win_std = Abi::for_convention(Architecture::AArch64, CallingConvention::Stdcall).unwrap();
+    assert_eq!(win_std.alias_of, Some(CallingConvention::Aapcs64));
+
+    let go = Program::from_bytes(include_bytes!("parity/fixtures/aapcs64-go.elf")).unwrap();
+    let abi0 = analyze_with_convention(&go, 0x401048, CallingConvention::GoAbi0).unwrap();
+    let mut go_facts = Vec::new();
+    abi0.write_storage(&mut go_facts).unwrap();
+    let go_facts = String::from_utf8(go_facts).unwrap();
+    assert!(go_facts.contains("convention=go-abi0\nextrapop=8\n"));
+    assert!(go_facts.contains("param:0=stack:8:8\nparam:1=stack:10:8\nreturn=void\n"));
 }

@@ -298,6 +298,17 @@ impl Expressions {
                     Definition::Input => params
                         .get(&storage)
                         .copied()
+                        .or_else(|| {
+                            (storage.space == super::REGISTER).then(|| {
+                                params.iter().find_map(|(&ps, &idx)| {
+                                    (ps.space == super::REGISTER
+                                        && ps.offset >= storage.offset
+                                        && ps.offset + u64::from(ps.size)
+                                            <= storage.offset + u64::from(storage.size))
+                                    .then_some(idx)
+                                })
+                            })?
+                        })
                         .map_or(ExpressionKind::Input, ExpressionKind::Parameter),
                     Definition::Op { pc, index, .. } if self.effects.contains_key(&(pc, index)) => {
                         ExpressionKind::Result { pc, index }

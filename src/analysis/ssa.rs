@@ -799,12 +799,11 @@ impl Builder {
             conditional |= matches!(op.opcode, Opcode::Branch | Opcode::Cbranch);
         }
         if ins.flow == Flow::Return {
-            if let Some(v) = self
-                .abi
-                .as_ref()
-                .map(|a| a.return_register.varnode)
-                .or_else(|| return_register(arch))
-            {
+            let ret_reg = match self.abi.as_ref() {
+                Some(abi) => abi.return_register.map(|r| r.varnode),
+                None => return_register(arch),
+            };
+            if let Some(v) = ret_reg {
                 let id = self.register(start, v);
                 self.graph.returns.insert(pc, id);
             }
@@ -921,6 +920,10 @@ impl Builder {
                 abi,
                 win32_trials.as_deref(),
                 self.big,
+                function.instructions[&function.entry]
+                    .context
+                    .architecture()
+                    .pointer_size(),
                 &self.graph,
                 &mut frame,
                 &self.written_callee_saved,

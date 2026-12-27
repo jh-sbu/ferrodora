@@ -108,6 +108,22 @@ select the `__thiscall` alias of `__cdecl` on both v8A targets. They check
 a 64-bit read and 32-bit write through the receiver in x0. Rust tests
 verify that an indirect result pointer in x8 still escapes the stack frame.
 
+Additional headless Ghidra cases close out the remaining AArch64 language,
+compiler and calling-convention combinations:
+
+- `aapcs64-apple` and `aapcs64-apple-thiscall`: `AARCH64:LE:64:AppleSilicon` / `default`
+  (`__cdecl` and `__thiscall`) selected via `--language AARCH64:LE:64:AppleSilicon`.
+- `aapcs64-win`, `aapcs64-win-stdcall` (`--abi stdcall`) and `aapcs64-win-thiscall`:
+  `AARCH64:LE:64:v8A` / `windows` (`__cdecl`, `__stdcall`, `__thiscall`).
+- `aapcs64-ilp32`, `aapcs64-ilp32-be`, `aapcs64-ilp32-thiscall` and
+  `aapcs64-ilp32-be-thiscall`: `AARCH64:{LE,BE}:32:ilp32` / `default`, exercising
+  4-byte stack alignment (`stack:0:4`, `stack:4:4`) and truncated 32-bit RAM
+  pointer storage (`register:4000:4` LE, `register:4004:4` BE).
+- `aapcs64-go-internal`, `aapcs64-go-abi0`, `aapcs64-go-gcwrite-batch`,
+  `aapcs64-go-gcwrite-buffered`, `aapcs64-go-duffzero` and `aapcs64-go-duffcopy`:
+  all six `AARCH64_golang.cspec` prototypes (`--abi go-abi-internal`, `go-abi0`,
+  `go-gcwrite-batch`, `go-gcwrite-buffered`, `go-duffzero`, `go-duffcopy`).
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

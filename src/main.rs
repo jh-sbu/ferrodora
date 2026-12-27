@@ -33,8 +33,8 @@ const USAGE: &str = "Usage
   ferrodora certificates FILE
   ferrodora imports [--delay | --bound] FILE
 
---language selects a compatible RISC-V language ID.
---abi accepts sysv-amd64, win64, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, thiscall, aapcs64, aapcs, riscv, mips-o32, mips64, ppc32, ppc64, msp430, sparc, sparc-nonwindow or loongarch.
+--language selects a compatible language ID.
+--abi accepts sysv-amd64, win64, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, thiscall, stdcall, aapcs64, go-abi-internal, go-abi0, go-gcwrite-batch, go-gcwrite-buffered, go-duffzero, go-duffcopy, aapcs, riscv, mips-o32, mips64, ppc32, ppc64, msp430, sparc, sparc-nonwindow or loongarch.
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
 const MAX_READ: usize = 1024 * 1024;
@@ -1177,7 +1177,14 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("x86-fastcall") => CallingConvention::X86Fastcall,
                 Some("x86-thiscall") => CallingConvention::X86Thiscall,
                 Some("thiscall") => CallingConvention::Thiscall,
+                Some("stdcall") => CallingConvention::Stdcall,
                 Some("aapcs64") => CallingConvention::Aapcs64,
+                Some("go-abi-internal") => CallingConvention::GoAbiInternal,
+                Some("go-abi0") => CallingConvention::GoAbi0,
+                Some("go-gcwrite-batch") => CallingConvention::GoGcWriteBatch,
+                Some("go-gcwrite-buffered") => CallingConvention::GoGcWriteBuffered,
+                Some("go-duffzero") => CallingConvention::GoDuffZero,
+                Some("go-duffcopy") => CallingConvention::GoDuffCopy,
                 Some("aapcs") => CallingConvention::Aapcs,
                 Some("riscv") => CallingConvention::Riscv,
                 Some("mips-o32") => CallingConvention::MipsO32,

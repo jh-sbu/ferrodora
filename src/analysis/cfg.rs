@@ -96,10 +96,21 @@ pub fn analyze_with_language(
         "RISCV:LE:64:RV64IC" => RiscV64IC,
         "RISCV:LE:64:RV64G" => RiscV64G,
         "RISCV:LE:64:RV64GC" => RiscV64GC,
+        "AARCH64:LE:64:v8A" => AArch64,
+        "AARCH64:BE:64:v8A" => AArch64Be,
+        "AARCH64:LE:64:AppleSilicon" => AArch64Apple,
+        "AARCH64:LE:32:ilp32" => AArch64LeIlp32,
+        "AARCH64:BE:32:ilp32" => AArch64BeIlp32,
         _ => return Err(format!("unsupported language {language}").into()),
     };
     let detected = architecture(program, entry)?;
-    if !(arch.is_riscv32() && detected.is_riscv32() || arch.is_riscv64() && detected.is_riscv64()) {
+    let compatible = arch.is_riscv32() && detected.is_riscv32()
+        || arch.is_riscv64() && detected.is_riscv64()
+        || (arch.is_aarch64()
+            && detected.is_aarch64()
+            && arch.big_endian() == detected.big_endian()
+            && arch.pointer_size() == detected.pointer_size());
+    if !compatible {
         return Err(format!("language {language} is incompatible with {detected:?}").into());
     }
     analyze_with_target(program, entry, arch, convention)

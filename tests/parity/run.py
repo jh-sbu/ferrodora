@@ -29,6 +29,9 @@ HASHES = {
     'ppc64-be.elf': 'c9641d0989baec9ae32ced4f2d04adc4ed72f189ed173124f0fef0ea62b58df2',
     'ppc32-be.elf': 'be8dbbb9f03b4ce032b42c057b3e050a73670a737a9a8e1167cd20f6d2a90645',
     'aapcs64-be.elf': '93b9d62f7b35a4f709551bf74be1145086e28ae370ec96272551774ebff6494e',
+    'aapcs64-ilp32.elf': 'a211694939ed1f50a446a1374f4e877a5339f0f215d8f6b4f6e6a681e1e39a78',
+    'aapcs64-ilp32-be.elf': 'c69ed9af0a934add91e691c5c1abd10f6b011bab486c09fea3e8dacb510d9c39',
+    'aapcs64-go.elf': '00560f76b204934c1b03dbdb9e9c202d353a7c3fef6d583a7e5dcde6747201bf',
     'aapcs-be.elf': '3acdcc996ce2b34fd006bce8866caee5bfb8b8c6c8c05b806ac5c520ab7d0fb7',
     'thiscall.pe': 'b46c256de0fad0eec5db3d91628deaa8384454d934fa82373ced7a9a80d6ce75',
     'fastcall.pe': 'dfdaf339a0a2889c029eb162dff318ddfa82a7ccc463710c26ab1c6aeda679d3',
@@ -95,7 +98,9 @@ class Target(NamedTuple):
     members: tuple = ()
 
     def language_options(self):
-        if self.language.startswith('RISCV:') and not self.language.endswith(':default'):
+        if (self.language.startswith('RISCV:') and not self.language.endswith(':default')) or (
+            self.language == 'AARCH64:LE:64:AppleSilicon'
+        ):
             return ['--language', self.language]
         return []
 
@@ -130,6 +135,17 @@ ANALYSIS = {
     'win64-clang': WIN64._replace(compiler='clangwindows'),
     'cdecl': CDECL,
     'aapcs64': AAPCS64,
+    'aapcs64-apple': AAPCS64._replace(language='AARCH64:LE:64:AppleSilicon', sample='aapcs64'),
+    'aapcs64-win': AAPCS64._replace(compiler='windows', sample='aapcs64'),
+    'aapcs64-win-stdcall': AAPCS64._replace(abi='stdcall', compiler='windows', prototype='__stdcall', automatic=False, sample='aapcs64'),
+    'aapcs64-ilp32': Target('aapcs64', 'AARCH64:LE:32:ilp32', 'default', '__cdecl'),
+    'aapcs64-ilp32-be': Target('aapcs64', 'AARCH64:BE:32:ilp32', 'default', '__cdecl'),
+    'aapcs64-go-internal': Target('go-abi-internal', 'AARCH64:LE:64:v8A', 'golang', 'abi-internal', automatic=False, sample='aapcs64-go', members=(0x401000,)),
+    'aapcs64-go-abi0': Target('go-abi0', 'AARCH64:LE:64:v8A', 'golang', 'abi0', automatic=False, sample='aapcs64-go', members=(0x401048,)),
+    'aapcs64-go-gcwrite-batch': Target('go-gcwrite-batch', 'AARCH64:LE:64:v8A', 'golang', 'gcwrite_batch', automatic=False, sample='aapcs64-go', members=(0x401058,)),
+    'aapcs64-go-gcwrite-buffered': Target('go-gcwrite-buffered', 'AARCH64:LE:64:v8A', 'golang', 'gcwrite_buffered', automatic=False, sample='aapcs64-go', members=(0x401060,)),
+    'aapcs64-go-duffzero': Target('go-duffzero', 'AARCH64:LE:64:v8A', 'golang', 'duffzero', automatic=False, sample='aapcs64-go', members=(0x401068,)),
+    'aapcs64-go-duffcopy': Target('go-duffcopy', 'AARCH64:LE:64:v8A', 'golang', 'duffcopy', automatic=False, sample='aapcs64-go', members=(0x401074,)),
     'aapcs': AAPCS,
     'rv32': RISCV32,
     'rv64': RISCV64,
@@ -164,6 +180,7 @@ MEMBERS = {
     'typed': (0x401016, 0x40101a),
     'aapcs': (0x401048, 0x401050),
     'aapcs64': (0x401050, 0x401058),
+    'aapcs64-ilp32': (0x401030, 0x401038),
     'o32': (0x40104c, 0x401058),
     'mips64': (0x40105c, 0x401068),
     'ppc32': (0x401060, 0x401068),
@@ -179,7 +196,7 @@ for name, model in list(ANALYSIS.items()):
     sample = model.sample or name
     # Endian variants share entry addresses but use separate binaries.
     members = MEMBERS.get(sample.removesuffix('-be'))
-    if members:
+    if members and not model.members and model.abi != 'stdcall':
         ANALYSIS[name + '-thiscall'] = model._replace(
             abi='thiscall', prototype='__thiscall', automatic=False, sample=sample, members=members)
 
@@ -282,7 +299,7 @@ def storage_facts(target, addr, output, code):
     if {k for k in fields if k.startswith('param:')} != expected:
         raise ValueError(f'storage and C parameters disagree at {addr:#x}')
     required = {'return', 'sp', 'extrapop'}
-    if fields.get('extrapop') != '0':
+    if fields.get('extrapop') != '0' and not target.abi.startswith('go-'):
         required.add('return_address')
     if not required <= fields.keys():
         raise ValueError(f'incomplete {target.abi} storage at {addr:#x}')
@@ -303,8 +320,8 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
         if split_function(code)[1] != f'sub_{addr:x}':
             raise ValueError(f'wrong decompiled entry at {addr:#x}')
         emitted[addr] = code
-    ghidra.update(c_facts(sample, exported, receiver=bool(target.members)))
-    ferro.update(c_facts(sample, emitted, receiver=bool(target.members)))
+    ghidra.update(c_facts(sample, exported, receiver=target.prototype == '__thiscall', prototype=target.prototype))
+    ferro.update(c_facts(sample, emitted, receiver=target.prototype == '__thiscall', prototype=target.prototype))
 
     # If Ghidra eliminated the diamond input, check its physical location
     # against the compiler model only when the C tolerance applies.
@@ -349,6 +366,8 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
     if kind in ANALYSIS:
         target = ANALYSIS[kind]
         roots = target.members or (entry_for(target.sample or kind),)
+        if len(target.members) == 1:
+            roots = target.members * 2
         selection = 'infer' if target.infer else target.prototype
         command = [headless, tmp, 'project-' + kind, '-import', imported,
                    '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,

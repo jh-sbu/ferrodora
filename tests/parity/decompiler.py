@@ -29,6 +29,7 @@ EXTRA_ENTRIES = {
     'rv32': (0x401030, 0x40103c, 0x401044, 0x40104c, 0x401054, 0x40105c),
     'aapcs': (0x401020, 0x401028, 0x401038, 0x401048, 0x401050, 0x401058),
     'aapcs64': (0x401030, 0x401038, 0x401044, 0x401050, 0x401058, 0x401060),
+    'aapcs64-ilp32': (0x401030, 0x401038),
     'cdecl': (0x401011, 0x401017, 0x401026, 0x401033, 0x40103a, 0x401045),
     'win64': (0x401017, 0x40101b, 0x401024, 0x40102d, 0x401031, 0x401034),
     'calls': (0x401014,),
@@ -46,6 +47,7 @@ TYPES = {
 }
 LONG32_TYPES = {**TYPES, 'long': 'i32', 'ulong': 'u32'}
 MSP_TYPES = {**LONG32_TYPES, 'int': 'i16', 'uint': 'u16'}
+GO64_TYPES = {**TYPES, 'int': 'i64', 'uint': 'u64'}
 TOKEN = re.compile(r'0x[0-9a-fA-F]+|[0-9]+|[A-Za-z_]\w*|==|!=|<=|>=|\S')
 IDENT = re.compile(r'[A-Za-z_]\w*')
 
@@ -159,8 +161,16 @@ def typed_body(result, args, body):
             return 'return * arg0 ;'
     if args == ['u32*', 'u32']:
         return body.replace('store32 ( arg0 , arg1 ) ;', '* arg0 = arg1 ;')
+    if args == ['u64*', 'u64']:
+        return body.replace('store64 ( arg0 , arg1 ) ;', '* arg0 = arg1 ;')
     if args == ['u32', 'u32*']:
         return body.replace('store32 ( arg1 , arg0 ) ;', '* arg1 = arg0 ;')
+    if result == 'u64*' and args == ['u64*']:
+        if body == 'store64 ( arg0 , 0 ) ; return ( u64 * ) ( uintptr_t ) ( ( u64 ) ( ( u64 ) ( uintptr_t ) arg0 + 8 ) ) ;':
+            return '* arg0 = 0 ; return arg0 + 1 ;'
+    if result == 'u64*' and args == ['u64*', 'u64*']:
+        if re.fullmatch(r'u64 (v\d+) ; \1 = load64 \( arg1 \) ; store64 \( arg0 , \1 \) ; return \( u64 \* \) \( uintptr_t \) \( \( u64 \) \( \( u64 \) \( uintptr_t \) arg0 \+ 8 \) \) ;', body):
+            return '* arg0 = * arg1 ; return arg0 + 1 ;'
     return body
 
 
@@ -173,6 +183,7 @@ XOR_ROOTS = {
     'win64': (6, 'u64'),
     **dict.fromkeys(('sysv', 'sparc64'), (8, 'u64')),
     **dict.fromkeys(('aapcs64', 'rv64', 'mips64', 'ppc64', 'la64f', 'la64d'), (10, 'u64')),
+    'aapcs64-go': (17, 'u64'),
 }
 
 
@@ -186,18 +197,22 @@ def msp_body(body, width):
                   r'* ( u16 * ) ( \1 & \2 ) = \3 ;', body)
 
 
-def c_facts(kind, functions, *, receiver=False):
+def c_facts(kind, functions, *, receiver=False, prototype=None):
     """Normalize one export independently. Function names map to entry addresses."""
-    if receiver or kind in ('fastcall', 'thiscall', 'win32-cdecl', 'sparc64-nonwindow'):
+    strip = None
+    if receiver:
+        strip = '__thiscall'
+    elif prototype and prototype != '__cdecl' and (
+        prototype in ('__stdcall', '__nonwindowcall', 'abi0', 'gcwrite_batch',
+                      'gcwrite_buffered', 'duffzero', 'duffcopy')
+        or kind in ('fastcall', 'thiscall', 'win32-cdecl')
+    ):
+        strip = prototype
+    elif kind in ('fastcall', 'thiscall', 'win32-cdecl', 'sparc64-nonwindow'):
+        strip = '__nonwindowcall' if kind == 'sparc64-nonwindow' else '__' + kind.removeprefix('win32-')
+    if strip:
         # The prototype name is checked independently in the ABI facts.
-        keyword = (
-            '__thiscall'
-            if receiver
-            else '__nonwindowcall'
-            if kind == 'sparc64-nonwindow'
-            else '__' + kind.removeprefix('win32-')
-        )
-        functions = {addr: re.sub(rf'^(\s*\w+\s+(?:\*\s*)?){keyword}\s+', r'\1', code)
+        functions = {addr: re.sub(rf'^(\s*\w+\s+(?:\*\s*)?){re.escape(strip)}\s+', r'\1', code)
                      for addr, code in functions.items()}
     if kind == 'sparc64':
         # Ghidra prunes SLEIGH's physical register-window emulation at
@@ -207,10 +222,12 @@ def c_facts(kind, functions, *, receiver=False):
                      if addr == 0x401044 else code for addr, code in functions.items()}
     types = LONG32_TYPES if kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
-        'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'rv32', 'o32', 'ppc32',
+        'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32', 'ppc32',
     ) else TYPES
     if kind in ('msp-abi', 'msp430x'):
         types = MSP_TYPES
+    elif kind == 'aapcs64-go':
+        types = GO64_TYPES
     parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
     if len(symbols) != len(parsed):
@@ -270,13 +287,21 @@ def c_facts(kind, functions, *, receiver=False):
                 expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
+        if kind == 'aapcs64-ilp32' and addr == entry_for(kind) and result == 'u64' and args == ['u64'] * 8 + ['u32', 'u32']:
+            expr = 'arg0'
+            for i in range(1, 8):
+                expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
+            expr = f'( ( u64 ) ( ( u64 ) {expr} ^ ( ( u64 ) arg8 ) ) )'
+            expr = f'( ( u64 ) ( ( u64 ) {expr} ^ ( ( u64 ) arg9 ) ) )'
+            if body == f'return {expr} ;':
+                body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(8)) + ' ^ ( u64 ) arg8 ^ ( u64 ) arg9 ;'
         if kind == 'sparc64-nonwindow' and addr == entry_for(kind) and result == 'void' and args == ['u64*'] + ['u64'] * 7:
             expr = 'arg1'
             for i in range(2, 8):
                 expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'store64 ( arg0 , {expr} ) ; return ;':
                 body = '* arg0 = ' + ' ^ '.join(f'arg{i}' for i in range(1, 8)) + ' ; return ;'
-        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow'))):
+        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32'))):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

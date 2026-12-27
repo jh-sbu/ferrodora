@@ -476,6 +476,14 @@ class DecompilerParity(unittest.TestCase):
         self.check_changes('sparc64-nonwindow', ghidra, ferro, [('store64', 'store32'), ('^ g', '| g')], ENTRY)
         self.check_changes('sparc64-nonwindow', ghidra, ferro, [('store32', 'store16'), ('p, v', 'v, p')], 0x401028)
 
+    def test_aarch64_ilp32_and_go_normalizations(self):
+        ghidra_duff = {0x401068: 'undefined8 * duffzero go_duffzero(undefined8 *p) { *p = 0; return p + 1; }'}
+        ferro_duff = {0x401068: 'uint64_t *sub_401068(uint64_t *p) { store64(p, 0); return (uint64_t *)(uintptr_t)((uint64_t)((uint64_t)(uintptr_t)p + 8)); }'}
+        expected = c_facts('aapcs64-go', ghidra_duff, prototype='duffzero')
+        self.assertEqual(expected, c_facts('aapcs64-go', ferro_duff, prototype='duffzero'))
+        self.assertNotEqual(expected, c_facts('aapcs64-go', {0x401068: ferro_duff[0x401068].replace('+ 8', '+ 4')}, prototype='duffzero'))
+        self.assertNotEqual(expected, c_facts('aapcs64-go', {0x401068: ferro_duff[0x401068].replace('store64', 'store32')}, prototype='duffzero'))
+
     def test_automatic_selection_must_match_explicit(self):
         for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'), ('x86-stdcall', 'stdcall.pe'),
                              ('x86-cdecl', 'cdecl.elf'), ('aapcs64', 'aapcs64.elf'),

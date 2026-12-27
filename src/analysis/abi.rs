@@ -18,7 +18,15 @@ pub enum CallingConvention {
     X86Thiscall,
     /// Ghidra’s __thiscall alias of a register-based default model.
     Thiscall,
+    /// Explicit __stdcall alias on models where __stdcall aliases the default.
+    Stdcall,
     Aapcs64,
+    GoAbiInternal,
+    GoAbi0,
+    GoGcWriteBatch,
+    GoGcWriteBuffered,
+    GoDuffZero,
+    GoDuffCopy,
     Aapcs,
     Riscv,
     MipsO32,
@@ -41,7 +49,14 @@ impl fmt::Display for CallingConvention {
             Self::X86Fastcall => "x86-fastcall",
             Self::X86Thiscall => "x86-thiscall",
             Self::Thiscall => "thiscall",
+            Self::Stdcall => "stdcall",
             Self::Aapcs64 => "aapcs64",
+            Self::GoAbiInternal => "go-abi-internal",
+            Self::GoAbi0 => "go-abi0",
+            Self::GoGcWriteBatch => "go-gcwrite-batch",
+            Self::GoGcWriteBuffered => "go-gcwrite-buffered",
+            Self::GoDuffZero => "go-duffzero",
+            Self::GoDuffCopy => "go-duffcopy",
             Self::Aapcs => "aapcs",
             Self::Riscv => "riscv",
             Self::MipsO32 => "mips-o32",
@@ -80,7 +95,7 @@ pub struct Abi {
     /// The underlying model supplies storage, call effects and preservation rules.
     pub alias_of: Option<CallingConvention>,
     pub stack_pointer: NamedRegister,
-    pub return_register: NamedRegister,
+    pub return_register: Option<NamedRegister>,
     /// Dedicated link/return-address register when the Ghidra `.cspec` declares `<returnaddress>`.
     pub return_address_register: Option<NamedRegister>,
     pub param_registers: &'static [NamedRegister],
@@ -181,6 +196,57 @@ const AARCH64_PARAMS: &[NamedRegister] = &[
     reg(0x4028, 8, "x5"),
     reg(0x4030, 8, "x6"),
     reg(0x4038, 8, "x7"),
+];
+
+const AARCH64_GO_ABI_INTERNAL_PARAMS: &[NamedRegister] = &[
+    reg(0x4000, 8, "x0"),
+    reg(0x4008, 8, "x1"),
+    reg(0x4010, 8, "x2"),
+    reg(0x4018, 8, "x3"),
+    reg(0x4020, 8, "x4"),
+    reg(0x4028, 8, "x5"),
+    reg(0x4030, 8, "x6"),
+    reg(0x4038, 8, "x7"),
+    reg(0x4040, 8, "x8"),
+    reg(0x4048, 8, "x9"),
+    reg(0x4050, 8, "x10"),
+    reg(0x4058, 8, "x11"),
+    reg(0x4060, 8, "x12"),
+    reg(0x4068, 8, "x13"),
+    reg(0x4070, 8, "x14"),
+    reg(0x4078, 8, "x15"),
+];
+const AARCH64_GO_GCWRITE_BATCH_PARAMS: &[NamedRegister] = &[reg(0x40c8, 8, "x25")];
+const AARCH64_GO_GCWRITE_BUFFERED_PARAMS: &[NamedRegister] =
+    &[reg(0x4018, 8, "x3"), reg(0x4010, 8, "x2")];
+const AARCH64_GO_DUFFZERO_PARAMS: &[NamedRegister] = &[reg(0x40a0, 8, "x20")];
+const AARCH64_GO_DUFFCOPY_PARAMS: &[NamedRegister] =
+    &[reg(0x40a8, 8, "x21"), reg(0x40a0, 8, "x20")];
+const AARCH64_GO_MIN_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "sp"),
+    reg(0x4080, 8, "x16"),
+    reg(0x4088, 8, "x17"),
+];
+const AARCH64_GO_ALL_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "sp"),
+    reg(0x4000, 8, "x0"),
+    reg(0x4008, 8, "x1"),
+    reg(0x4010, 8, "x2"),
+    reg(0x4018, 8, "x3"),
+    reg(0x4020, 8, "x4"),
+    reg(0x4028, 8, "x5"),
+    reg(0x4030, 8, "x6"),
+    reg(0x4038, 8, "x7"),
+    reg(0x4040, 8, "x8"),
+    reg(0x4048, 8, "x9"),
+    reg(0x4050, 8, "x10"),
+    reg(0x4058, 8, "x11"),
+    reg(0x4060, 8, "x12"),
+    reg(0x4068, 8, "x13"),
+    reg(0x4070, 8, "x14"),
+    reg(0x4078, 8, "x15"),
+    reg(0x4080, 8, "x16"),
+    reg(0x4088, 8, "x17"),
 ];
 
 const AARCH64_CALLEE_SAVED: &[NamedRegister] = &[
@@ -750,7 +816,7 @@ const fn msp430(width: u32) -> Abi {
         convention: CallingConvention::Msp430,
         alias_of: None,
         stack_pointer: gpr(0, 1, width, "SP"),
-        return_register: gpr(0, 12, width, "R12"),
+        return_register: Some(gpr(0, 12, width, "R12")),
         return_address_register: None,
         param_registers: if width == 2 {
             &MSP_PARAMS
@@ -848,7 +914,7 @@ const fn sparc(width: u32) -> Abi {
         convention: CallingConvention::Sparc,
         alias_of: None,
         stack_pointer: gpr(0, 14, width, "sp"),
-        return_register: gpr(0, 8, width, "o0"),
+        return_register: Some(gpr(0, 8, width, "o0")),
         return_address_register: None,
         param_registers: if width == 4 {
             &SPARC32_PARAMS
@@ -871,7 +937,7 @@ const fn sparc_nonwindow() -> Abi {
         convention: CallingConvention::SparcNonWindow,
         alias_of: None,
         stack_pointer: gpr(0, 14, 8, "sp"),
-        return_register: gpr(0, 0, 8, "g0"),
+        return_register: Some(gpr(0, 0, 8, "g0")),
         return_address_register: None,
         param_registers: &SPARC64_NONWINDOW_PARAMS,
         callee_saved: &SPARC64_SAVED,
@@ -923,7 +989,7 @@ const fn loongarch(width: u32, saved: &'static [NamedRegister]) -> Abi {
         convention: CallingConvention::LoongArch,
         alias_of: None,
         stack_pointer: gpr(0x100, 3, width, "sp"),
-        return_register: gpr(0x100, 4, width, "a0"),
+        return_register: Some(gpr(0x100, 4, width, "a0")),
         return_address_register: Some(gpr(0x100, 1, width, "ra")),
         param_registers: if width == 4 {
             &LA32_PARAMS
@@ -1025,15 +1091,26 @@ impl Abi {
         if convention == CallingConvention::Thiscall {
             let mut abi = Self::for_program(arch, format)?;
             // Win64 has a distinct __thiscall prototype. The shared alias
-            // requires a native-width first register for the receiver.
+            // requires a first register wide enough for the receiver pointer.
             if abi.convention == CallingConvention::Win64
-                || abi.param_registers.first()?.varnode.size != arch.pointer_size()
+                || abi.param_registers.first()?.varnode.size < arch.pointer_size()
             {
                 return None;
             }
             abi.alias_of = Some(abi.convention);
             abi.convention = convention;
             return Some(abi);
+        }
+        if convention == CallingConvention::Stdcall && arch == Architecture::AArch64 {
+            let mut abi = Self::for_program(arch, format)?;
+            abi.alias_of = Some(abi.convention);
+            abi.convention = convention;
+            return Some(abi);
+        }
+        if arch.is_aarch64() {
+            if let Some(go) = Self::aarch64_golang(convention) {
+                return Some(go);
+            }
         }
         if arch == Architecture::Sparc64 && convention == CallingConvention::SparcNonWindow {
             return Some(sparc_nonwindow());
@@ -1056,7 +1133,7 @@ impl Abi {
                 convention: CallingConvention::Win64,
                 alias_of: None,
                 stack_pointer: reg(0x20, 8, "RSP"),
-                return_register: reg(0, 8, "RAX"),
+                return_register: Some(reg(0, 8, "RAX")),
                 return_address_register: None,
                 param_registers: WIN64_PARAMS,
                 callee_saved: WIN64_CALLEE_SAVED,
@@ -1068,7 +1145,7 @@ impl Abi {
                 convention: CallingConvention::SysVAmd64,
                 alias_of: None,
                 stack_pointer: reg(0x20, 8, "RSP"),
-                return_register: reg(0, 8, "RAX"),
+                return_register: Some(reg(0, 8, "RAX")),
                 return_address_register: None,
                 param_registers: SYSV_AMD64_PARAMS,
                 callee_saved: SYSV_AMD64_CALLEE_SAVED,
@@ -1080,7 +1157,7 @@ impl Abi {
                 convention: CallingConvention::X86Cdecl,
                 alias_of: None,
                 stack_pointer: reg(0x20, 4, "ESP"),
-                return_register: reg(0, 4, "EAX"),
+                return_register: Some(reg(0, 4, "EAX")),
                 return_address_register: None,
                 param_registers: &[],
                 callee_saved: X86_64_COMPAT32_CALLEE_SAVED,
@@ -1096,7 +1173,7 @@ impl Abi {
                 },
                 alias_of: None,
                 stack_pointer: reg(0x10, 4, "ESP"),
-                return_register: reg(0, 4, "EAX"),
+                return_register: Some(reg(0, 4, "EAX")),
                 return_address_register: None,
                 param_registers: &[],
                 callee_saved: if windows {
@@ -1112,7 +1189,7 @@ impl Abi {
                 convention: CallingConvention::Aapcs64,
                 alias_of: None,
                 stack_pointer: reg(0x08, 8, "sp"),
-                return_register: reg(0x4000, 8, "x0"),
+                return_register: Some(reg(0x4000, 8, "x0")),
                 return_address_register: None,
                 param_registers: AARCH64_PARAMS,
                 callee_saved: if matches!(a, Architecture::AArch64Be | Architecture::AArch64BeIlp32)
@@ -1123,13 +1200,20 @@ impl Abi {
                 },
                 extrapop: 0,
                 stack_param_offset: 0,
-                stack_param_align: 8,
+                stack_param_align: if matches!(
+                    a,
+                    Architecture::AArch64LeIlp32 | Architecture::AArch64BeIlp32
+                ) {
+                    4
+                } else {
+                    8
+                },
             },
             a if a.is_arm() => Self {
                 convention: CallingConvention::Aapcs,
                 alias_of: None,
                 stack_pointer: reg(0x54, 4, "sp"),
-                return_register: reg(0x20, 4, "r0"),
+                return_register: Some(reg(0x20, 4, "r0")),
                 return_address_register: None,
                 param_registers: ARM_PARAMS,
                 callee_saved: match a {
@@ -1158,7 +1242,7 @@ impl Abi {
                 convention: CallingConvention::Riscv,
                 alias_of: None,
                 stack_pointer: reg(0x2008, 4, "sp"),
-                return_register: reg(0x2028, 4, "a0"),
+                return_register: Some(reg(0x2028, 4, "a0")),
                 return_address_register: Some(reg(0x2004, 4, "ra")),
                 param_registers: RISCV32_PARAMS,
                 callee_saved: if matches!(
@@ -1177,7 +1261,7 @@ impl Abi {
                 convention: CallingConvention::Riscv,
                 alias_of: None,
                 stack_pointer: reg(0x2010, 8, "sp"),
-                return_register: reg(0x2050, 8, "a0"),
+                return_register: Some(reg(0x2050, 8, "a0")),
                 return_address_register: Some(reg(0x2008, 8, "ra")),
                 param_registers: RISCV64_PARAMS,
                 callee_saved: if matches!(a, Architecture::RiscV64I | Architecture::RiscV64IC) {
@@ -1193,7 +1277,7 @@ impl Abi {
                 convention: CallingConvention::Mips64,
                 alias_of: None,
                 stack_pointer: reg(0xe8, 8, "sp"),
-                return_register: reg(0x10, 8, "v0"),
+                return_register: Some(reg(0x10, 8, "v0")),
                 return_address_register: None,
                 param_registers: MIPS64_PARAMS,
                 callee_saved: MIPS64_CALLEE_SAVED,
@@ -1205,7 +1289,7 @@ impl Abi {
                 convention: CallingConvention::MipsO32,
                 alias_of: None,
                 stack_pointer: reg(0x74, 4, "sp"),
-                return_register: reg(0x08, 4, "v0"),
+                return_register: Some(reg(0x08, 4, "v0")),
                 return_address_register: Some(reg(0x7c, 4, "ra")),
                 param_registers: MIPS32_PARAMS,
                 callee_saved: match a {
@@ -1223,7 +1307,7 @@ impl Abi {
                 convention: CallingConvention::PowerPc64,
                 alias_of: None,
                 stack_pointer: reg(0x08, 8, "r1"),
-                return_register: reg(0x18, 8, "r3"),
+                return_register: Some(reg(0x18, 8, "r3")),
                 return_address_register: None,
                 param_registers: PPC64_PARAMS,
                 callee_saved: if matches!(
@@ -1247,7 +1331,7 @@ impl Abi {
                 convention: CallingConvention::PowerPc32,
                 alias_of: None,
                 stack_pointer: reg(0x04, 4, "r1"),
-                return_register: reg(0x0c, 4, "r3"),
+                return_register: Some(reg(0x0c, 4, "r3")),
                 return_address_register: None,
                 param_registers: PPC32_PARAMS,
                 callee_saved: if matches!(
@@ -1264,6 +1348,85 @@ impl Abi {
                 extrapop: 0,
                 stack_param_offset: 8,
                 stack_param_align: 4,
+            },
+            _ => return None,
+        })
+    }
+
+    fn aarch64_golang(convention: CallingConvention) -> Option<Self> {
+        let sp = reg(0x08, 8, "sp");
+        Some(match convention {
+            CallingConvention::GoAbiInternal => Self {
+                convention,
+                alias_of: None,
+                stack_pointer: sp,
+                return_register: Some(reg(0x4000, 8, "x0")),
+                return_address_register: None,
+                param_registers: AARCH64_GO_ABI_INTERNAL_PARAMS,
+                callee_saved: AARCH64_GO_MIN_SAVED,
+                extrapop: 8,
+                stack_param_offset: 8,
+                stack_param_align: 16,
+            },
+            CallingConvention::GoAbi0 => Self {
+                convention,
+                alias_of: None,
+                stack_pointer: sp,
+                return_register: None,
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: AARCH64_GO_MIN_SAVED,
+                extrapop: 8,
+                stack_param_offset: 8,
+                stack_param_align: 8,
+            },
+            CallingConvention::GoGcWriteBatch => Self {
+                convention,
+                alias_of: None,
+                stack_pointer: sp,
+                return_register: Some(reg(0x40c8, 8, "x25")),
+                return_address_register: None,
+                param_registers: AARCH64_GO_GCWRITE_BATCH_PARAMS,
+                callee_saved: AARCH64_GO_ALL_SAVED,
+                extrapop: 8,
+                stack_param_offset: 8,
+                stack_param_align: 8,
+            },
+            CallingConvention::GoGcWriteBuffered => Self {
+                convention,
+                alias_of: None,
+                stack_pointer: sp,
+                return_register: None,
+                return_address_register: None,
+                param_registers: AARCH64_GO_GCWRITE_BUFFERED_PARAMS,
+                callee_saved: AARCH64_GO_ALL_SAVED,
+                extrapop: 8,
+                stack_param_offset: 8,
+                stack_param_align: 8,
+            },
+            CallingConvention::GoDuffZero => Self {
+                convention,
+                alias_of: None,
+                stack_pointer: sp,
+                return_register: Some(reg(0x40a0, 8, "x20")),
+                return_address_register: None,
+                param_registers: AARCH64_GO_DUFFZERO_PARAMS,
+                callee_saved: AARCH64_GO_MIN_SAVED,
+                extrapop: 8,
+                stack_param_offset: 8,
+                stack_param_align: 8,
+            },
+            CallingConvention::GoDuffCopy => Self {
+                convention,
+                alias_of: None,
+                stack_pointer: sp,
+                return_register: Some(reg(0x40a8, 8, "x21")),
+                return_address_register: None,
+                param_registers: AARCH64_GO_DUFFCOPY_PARAMS,
+                callee_saved: AARCH64_GO_ALL_SAVED,
+                extrapop: 8,
+                stack_param_offset: 8,
+                stack_param_align: 8,
             },
             _ => return None,
         })
@@ -1403,6 +1566,7 @@ impl FunctionSignature {
         abi: &Abi,
         win32_trials: Option<&[bool]>,
         big: bool,
+        pointer_size: u32,
         ssa: &Ssa,
         frame: &mut StackFrame,
         written_callee_saved: &HashSet<Varnode>,
@@ -1412,12 +1576,16 @@ impl FunctionSignature {
         let mut stack_params: BTreeMap<i64, u32> = BTreeMap::new();
         // ABI results are implicit uses. Exclude untouched return registers,
         // which can also be argument registers (e.g. x0 on AArch64).
-        let results: HashSet<_> = ssa
-            .returns
-            .values()
-            .copied()
-            .filter(|&id| !is_unmodified_input(ssa, id, abi.return_register.varnode))
-            .collect();
+        let results: HashSet<_> = abi
+            .return_register
+            .map(|ret_reg| {
+                ssa.returns
+                    .values()
+                    .copied()
+                    .filter(|&id| !is_unmodified_input(ssa, id, ret_reg.varnode))
+                    .collect()
+            })
+            .unwrap_or_default();
         for (id, v) in ssa.values.iter().enumerate() {
             if v.definition != Definition::Input
                 || win32_trials.is_some_and(|live| !live[id])
@@ -1431,7 +1599,10 @@ impl FunctionSignature {
             if storage.space == REGISTER {
                 for (i, param) in abi.param_registers.iter().enumerate() {
                     if reg_overlaps(storage, param.varnode) {
-                        let size = storage.size.min(param.varnode.size);
+                        let mut size = storage.size.min(param.varnode.size);
+                        if size > pointer_size && is_ram_pointer_input(ssa, id) {
+                            size = pointer_size;
+                        }
                         reg_sizes[i] = Some(reg_sizes[i].map_or(size, |prev| prev.max(size)));
                     }
                 }
@@ -1456,7 +1627,7 @@ impl FunctionSignature {
         if convention.has_receiver() {
             // Reserve an unused receiver. A narrower observed input is a
             // scalar in Ghidra, not a pointer to the containing object.
-            reg_sizes[0].get_or_insert(abi.param_registers[0].varnode.size);
+            reg_sizes[0].get_or_insert(abi.param_registers[0].varnode.size.min(pointer_size));
         }
         let reg_count = if !stack_params.is_empty() {
             reg_sizes.len()
@@ -1547,7 +1718,7 @@ impl FunctionSignature {
             convention,
             parameters,
             has_return_value,
-            return_register: has_return_value.then_some(abi.return_register),
+            return_register: abi.return_register.filter(|_| has_return_value),
             preserved,
             saved_registers,
         }
@@ -1660,6 +1831,30 @@ impl Function {
             writeln!(out, "return=void")
         }
     }
+}
+
+fn is_ram_pointer_input(ssa: &Ssa, root: ValueId) -> bool {
+    let mut stack = vec![root];
+    let mut seen = HashSet::new();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        for &user in &ssa.values[id].users {
+            match ssa.values[user].definition {
+                Definition::Op {
+                    opcode: Opcode::Copy,
+                    ..
+                } => stack.push(user),
+                Definition::Op {
+                    opcode: Opcode::Load | Opcode::Store,
+                    ..
+                } if ssa.values[user].inputs.get(1) == Some(&id) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 fn reg_overlaps(a: Varnode, b: Varnode) -> bool {
@@ -1797,7 +1992,7 @@ fn traces_to_input(ssa: &Ssa, id: ValueId, target: Varnode) -> (bool, Option<i64
 /// that do not yet have full calling convention descriptors.
 pub(super) fn return_register(arch: Architecture) -> Option<Varnode> {
     if let Some(abi) = Abi::for_program(arch, &Format::Raw) {
-        return Some(abi.return_register.varnode);
+        return abi.return_register.map(|r| r.varnode);
     }
     match arch {
         Architecture::X86_32Smm | Architecture::X86_16Protected | Architecture::X86_16Real => {

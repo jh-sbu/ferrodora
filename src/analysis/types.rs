@@ -226,10 +226,22 @@ impl Function {
         for (id, v) in ssa.values.iter().enumerate() {
             values.push(v.storage.map(|storage| {
                 let fact = pass.facts[id];
-                if v.definition == Definition::Input
-                    && let Some(&i) = by_storage.get(&storage)
-                {
-                    inputs[i].merge(fact);
+                if v.definition == Definition::Input {
+                    let param_index = by_storage.get(&storage).copied().or_else(|| {
+                        (storage.space == super::REGISTER).then(|| {
+                            params.iter().find_map(|p| {
+                                let ps = p.storage();
+                                (ps.space == super::REGISTER
+                                    && ps.offset >= storage.offset
+                                    && ps.offset + u64::from(ps.size)
+                                        <= storage.offset + u64::from(storage.size))
+                                .then_some(p.index)
+                            })
+                        })?
+                    });
+                    if let Some(i) = param_index {
+                        inputs[i].merge(fact);
+                    }
                 }
                 fact.ty(storage.size)
             }));
