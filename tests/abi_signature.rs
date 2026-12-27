@@ -1765,3 +1765,39 @@ fn aarch64_ilp32_windows_apple_and_go_conventions() {
     assert!(go_facts.contains("convention=go-abi0\nextrapop=8\n"));
     assert!(go_facts.contains("param:0=stack:8:8\nparam:1=stack:10:8\nreturn=void\n"));
 }
+
+#[test]
+fn powerpc_mac_e500_e500mc_and_64_32addr_conventions() {
+    use ferrodora::analysis::{analyze_with_convention, analyze_with_language};
+    let mac32 = Program::from_bytes(include_bytes!("parity/fixtures/ppc32-mac.elf")).unwrap();
+    let f = analyze_with_convention(&mac32, 0x401000, CallingConvention::PowerPc32Mac).unwrap();
+    let mut facts = Vec::new();
+    f.write_storage(&mut facts).unwrap();
+    let facts = String::from_utf8(facts).unwrap();
+    assert!(facts.contains("convention=ppc32-mac\nextrapop=0\nsp=register:4:4\n"));
+    assert!(facts.contains("param:8=stack:38:4\nparam:9=stack:3c:4\n"));
+    assert!(!facts.contains("preserved:904="));
+
+    let mac64 = Program::from_bytes(include_bytes!("parity/fixtures/ppc64-mac.elf")).unwrap();
+    let f64 = analyze_with_convention(&mac64, 0x401000, CallingConvention::PowerPc64Mac).unwrap();
+    let mut facts64 = Vec::new();
+    f64.write_storage(&mut facts64).unwrap();
+    let facts64 = String::from_utf8(facts64).unwrap();
+    assert!(facts64.contains("convention=ppc64-mac\nextrapop=0\nsp=register:8:8\n"));
+    assert!(facts64.contains("param:8=stack:c0:8\nparam:9=stack:c8:8\n"));
+
+    let ppc32 = Program::from_bytes(include_bytes!("parity/fixtures/ppc32.elf")).unwrap();
+    let e500 = analyze_with_language(&ppc32, 0x401000, "PowerPC:LE:32:e500", None).unwrap();
+    let mut e500_facts = Vec::new();
+    e500.write_storage(&mut e500_facts).unwrap();
+    let e500_facts = String::from_utf8(e500_facts).unwrap();
+    assert!(e500_facts.contains("param:0=register:18:4\n"));
+    assert!(!e500_facts.contains("preserved:904="));
+
+    let p32_64 = analyze_with_language(&ppc32, 0x401068, "PowerPC:LE:64:64-32addr", None).unwrap();
+    let mut p32_64_facts = Vec::new();
+    p32_64.write_storage(&mut p32_64_facts).unwrap();
+    let p32_64_facts = String::from_utf8(p32_64_facts).unwrap();
+    assert!(p32_64_facts.contains("param:0=register:18:4\nparam:1=register:20:4\n"));
+    assert!(p32_64_facts.contains("preserved:904=register:904:1\n"));
+}

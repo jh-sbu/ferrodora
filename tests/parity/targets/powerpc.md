@@ -157,6 +157,21 @@ The [four `-thiscall` cases](../README.md#shared-thiscall-aliases) cover
 `ppc32`, `ppc64` and both `-be` builds. They check a native-width load and a
 32-bit store through the receiver in r3 with the parent model's saved registers.
 
+Additional headless Ghidra cases cover all ten PowerPC compiler specs and
+variant families via `--language` and `--abi`:
+
+- `ppc32-mac` (`--abi ppc32-mac`) and `ppc64-mac` (`--abi ppc64-mac`):
+  `ppc_32_be_Mac.cspec` (stack offset 56, `r1`/`r2`/`r13`–`r31` preserved) and
+  `ppc_64_be_Mac.cspec` (stack offset 192, `r1`/`r14`–`r31` preserved).
+- `ppc32-e500` and `ppc32-e500-be`: `ppc_32_e500_{le,be}.cspec` (`_r3`–`_r10`
+  low 32-bit sub-registers, stack offset 8, `cr4` preserved on BE only).
+- `ppc32-e500mc` and `ppc32-e500mc-be`: `ppc_32_e500mc_{le,be}.cspec`
+  (`r1`/`r14`–`r31`/`cr4` preserved, excluding `r2` and `r13`).
+- `ppc64-32addr` and `ppc64-32addr-be`: `ppc_64_32.cspec` (64-bit GPRs with
+  32-bit pointers, stack offset 8, `r1`/`r14`–`r31`/`cr4` preserved).
+- `ppc32-win`, `ppc32-4xx`, `ppc32-quicc`, `ppc32-mpc8270` and `ppc64-a2alt`:
+  Windows compiler ID and remaining PowerPC ISA profiles.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

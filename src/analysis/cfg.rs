@@ -101,6 +101,29 @@ pub fn analyze_with_language(
         "AARCH64:LE:64:AppleSilicon" => AArch64Apple,
         "AARCH64:LE:32:ilp32" => AArch64LeIlp32,
         "AARCH64:BE:32:ilp32" => AArch64BeIlp32,
+        "PowerPC:BE:32:default" => PowerPC32,
+        "PowerPC:LE:32:default" => PowerPC32Le,
+        "PowerPC:BE:32:4xx" => PowerPC32Be4xx,
+        "PowerPC:LE:32:4xx" => PowerPC32Le4xx,
+        "PowerPC:BE:32:MPC8270" => PowerPC32BeMpc8270,
+        "PowerPC:BE:32:QUICC" => PowerPC32BeQuicc,
+        "PowerPC:LE:32:QUICC" => PowerPC32LeQuicc,
+        "PowerPC:BE:32:e500" => PowerPC32BeE500,
+        "PowerPC:LE:32:e500" => PowerPC32LeE500,
+        "PowerPC:BE:32:e500mc" => PowerPC32BeE500mc,
+        "PowerPC:LE:32:e500mc" => PowerPC32LeE500mc,
+        "PowerPC:BE:64:default" => PowerPC64,
+        "PowerPC:LE:64:default" => PowerPC64Le,
+        "PowerPC:BE:64:A2ALT" => PowerPC64BeA2Alt,
+        "PowerPC:LE:64:A2ALT" => PowerPC64LeA2Alt,
+        "PowerPC:BE:64:64-32addr" => PowerPC64Be32Addr,
+        "PowerPC:LE:64:64-32addr" => PowerPC64Le32Addr,
+        "PowerPC:BE:64:A2-32addr" => PowerPC64BeA232Addr,
+        "PowerPC:LE:64:A2-32addr" => PowerPC64LeA232Addr,
+        "PowerPC:BE:64:A2ALT-32addr" => PowerPC64BeA2Alt32Addr,
+        "PowerPC:LE:64:A2ALT-32addr" => PowerPC64LeA2Alt32Addr,
+        "PowerPC:BE:64:VLE-32addr" => PowerPC64BeVle32Addr,
+        "PowerPC:BE:64:VLEALT-32addr" => PowerPC64BeVleAlt32Addr,
         _ => return Err(format!("unsupported language {language}").into()),
     };
     let detected = architecture(program, entry)?;
@@ -108,6 +131,10 @@ pub fn analyze_with_language(
         || arch.is_riscv64() && detected.is_riscv64()
         || (arch.is_aarch64()
             && detected.is_aarch64()
+            && arch.big_endian() == detected.big_endian()
+            && arch.pointer_size() == detected.pointer_size())
+        || ((arch.is_powerpc32_gpr() || arch.is_powerpc64_gpr())
+            && (detected.is_powerpc32_gpr() || detected.is_powerpc64_gpr())
             && arch.big_endian() == detected.big_endian()
             && arch.pointer_size() == detected.pointer_size());
     if !compatible {

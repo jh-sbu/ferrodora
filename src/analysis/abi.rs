@@ -32,7 +32,9 @@ pub enum CallingConvention {
     MipsO32,
     Mips64,
     PowerPc32,
+    PowerPc32Mac,
     PowerPc64,
+    PowerPc64Mac,
     Msp430,
     Sparc,
     SparcNonWindow,
@@ -62,7 +64,9 @@ impl fmt::Display for CallingConvention {
             Self::MipsO32 => "mips-o32",
             Self::Mips64 => "mips64",
             Self::PowerPc32 => "ppc32",
+            Self::PowerPc32Mac => "ppc32-mac",
             Self::PowerPc64 => "ppc64",
+            Self::PowerPc64Mac => "ppc64-mac",
             Self::Msp430 => "msp430",
             Self::Sparc => "sparc",
             Self::SparcNonWindow => "sparc-nonwindow",
@@ -714,6 +718,140 @@ const PPC64_PARAMS: &[NamedRegister] = &[
     reg(0x48, 8, "r9"),
     reg(0x50, 8, "r10"),
 ];
+const PPC32_E500_LE_PARAMS: &[NamedRegister] = &[
+    reg(0x18, 4, "_r3"),
+    reg(0x20, 4, "_r4"),
+    reg(0x28, 4, "_r5"),
+    reg(0x30, 4, "_r6"),
+    reg(0x38, 4, "_r7"),
+    reg(0x40, 4, "_r8"),
+    reg(0x48, 4, "_r9"),
+    reg(0x50, 4, "_r10"),
+];
+const PPC32_E500_BE_PARAMS: &[NamedRegister] = &[
+    reg(0x1c, 4, "_r3"),
+    reg(0x24, 4, "_r4"),
+    reg(0x2c, 4, "_r5"),
+    reg(0x34, 4, "_r6"),
+    reg(0x3c, 4, "_r7"),
+    reg(0x44, 4, "_r8"),
+    reg(0x4c, 4, "_r9"),
+    reg(0x54, 4, "_r10"),
+];
+const PPC32_MAC_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x04, 4, "r1"),
+    reg(0x08, 4, "r2"),
+    reg(0x34, 4, "r13"),
+    reg(0x38, 4, "r14"),
+    reg(0x3c, 4, "r15"),
+    reg(0x40, 4, "r16"),
+    reg(0x44, 4, "r17"),
+    reg(0x48, 4, "r18"),
+    reg(0x4c, 4, "r19"),
+    reg(0x50, 4, "r20"),
+    reg(0x54, 4, "r21"),
+    reg(0x58, 4, "r22"),
+    reg(0x5c, 4, "r23"),
+    reg(0x60, 4, "r24"),
+    reg(0x64, 4, "r25"),
+    reg(0x68, 4, "r26"),
+    reg(0x6c, 4, "r27"),
+    reg(0x70, 4, "r28"),
+    reg(0x74, 4, "r29"),
+    reg(0x78, 4, "r30"),
+    reg(0x7c, 4, "r31"),
+];
+const PPC32_E500MC_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x04, 4, "r1"),
+    reg(0x38, 4, "r14"),
+    reg(0x3c, 4, "r15"),
+    reg(0x40, 4, "r16"),
+    reg(0x44, 4, "r17"),
+    reg(0x48, 4, "r18"),
+    reg(0x4c, 4, "r19"),
+    reg(0x50, 4, "r20"),
+    reg(0x54, 4, "r21"),
+    reg(0x58, 4, "r22"),
+    reg(0x5c, 4, "r23"),
+    reg(0x60, 4, "r24"),
+    reg(0x64, 4, "r25"),
+    reg(0x68, 4, "r26"),
+    reg(0x6c, 4, "r27"),
+    reg(0x70, 4, "r28"),
+    reg(0x74, 4, "r29"),
+    reg(0x78, 4, "r30"),
+    reg(0x7c, 4, "r31"),
+    reg(0x904, 1, "cr4"),
+];
+const PPC32_E500_BE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "r1"),
+    reg(0x10, 8, "r2"),
+    reg(0x68, 8, "r13"),
+    reg(0x70, 8, "r14"),
+    reg(0x78, 8, "r15"),
+    reg(0x80, 8, "r16"),
+    reg(0x88, 8, "r17"),
+    reg(0x90, 8, "r18"),
+    reg(0x98, 8, "r19"),
+    reg(0xa0, 8, "r20"),
+    reg(0xa8, 8, "r21"),
+    reg(0xb0, 8, "r22"),
+    reg(0xb8, 8, "r23"),
+    reg(0xc0, 8, "r24"),
+    reg(0xc8, 8, "r25"),
+    reg(0xd0, 8, "r26"),
+    reg(0xd8, 8, "r27"),
+    reg(0xe0, 8, "r28"),
+    reg(0xe8, 8, "r29"),
+    reg(0xf0, 8, "r30"),
+    reg(0xf8, 8, "r31"),
+    reg(0x904, 1, "cr4"),
+];
+const PPC32_E500_LE_CALLEE_SAVED: &[NamedRegister] =
+    PPC32_E500_BE_CALLEE_SAVED.split_last().unwrap().1;
+const PPC64_MAC_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "r1"),
+    reg(0x70, 8, "r14"),
+    reg(0x78, 8, "r15"),
+    reg(0x80, 8, "r16"),
+    reg(0x88, 8, "r17"),
+    reg(0x90, 8, "r18"),
+    reg(0x98, 8, "r19"),
+    reg(0xa0, 8, "r20"),
+    reg(0xa8, 8, "r21"),
+    reg(0xb0, 8, "r22"),
+    reg(0xb8, 8, "r23"),
+    reg(0xc0, 8, "r24"),
+    reg(0xc8, 8, "r25"),
+    reg(0xd0, 8, "r26"),
+    reg(0xd8, 8, "r27"),
+    reg(0xe0, 8, "r28"),
+    reg(0xe8, 8, "r29"),
+    reg(0xf0, 8, "r30"),
+    reg(0xf8, 8, "r31"),
+];
+const PPC64_32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 8, "r1"),
+    reg(0x70, 8, "r14"),
+    reg(0x78, 8, "r15"),
+    reg(0x80, 8, "r16"),
+    reg(0x88, 8, "r17"),
+    reg(0x90, 8, "r18"),
+    reg(0x98, 8, "r19"),
+    reg(0xa0, 8, "r20"),
+    reg(0xa8, 8, "r21"),
+    reg(0xb0, 8, "r22"),
+    reg(0xb8, 8, "r23"),
+    reg(0xc0, 8, "r24"),
+    reg(0xc8, 8, "r25"),
+    reg(0xd0, 8, "r26"),
+    reg(0xd8, 8, "r27"),
+    reg(0xe0, 8, "r28"),
+    reg(0xe8, 8, "r29"),
+    reg(0xf0, 8, "r30"),
+    reg(0xf8, 8, "r31"),
+    reg(0x904, 1, "cr4"),
+];
 
 // ppc_64_le.cspec / ppc_64_be.cspec preserve r1, r2, r2Save, r14-r31, f14-f31 and cr2-cr4.
 const PPC64_CALLEE_SAVED: &[NamedRegister] = &[
@@ -1112,6 +1250,34 @@ impl Abi {
                 return Some(go);
             }
         }
+        if arch == Architecture::PowerPC32 && convention == CallingConvention::PowerPc32Mac {
+            return Some(Self {
+                convention,
+                alias_of: None,
+                stack_pointer: reg(0x04, 4, "r1"),
+                return_register: Some(reg(0x0c, 4, "r3")),
+                return_address_register: None,
+                param_registers: PPC32_PARAMS,
+                callee_saved: PPC32_MAC_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 56,
+                stack_param_align: 4,
+            });
+        }
+        if arch == Architecture::PowerPC64 && convention == CallingConvention::PowerPc64Mac {
+            return Some(Self {
+                convention,
+                alias_of: None,
+                stack_pointer: reg(0x08, 8, "r1"),
+                return_register: Some(reg(0x18, 8, "r3")),
+                return_address_register: None,
+                param_registers: PPC64_PARAMS,
+                callee_saved: PPC64_MAC_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 192,
+                stack_param_align: 8,
+            });
+        }
         if arch == Architecture::Sparc64 && convention == CallingConvention::SparcNonWindow {
             return Some(sparc_nonwindow());
         }
@@ -1303,6 +1469,42 @@ impl Abi {
                 stack_param_offset: 16,
                 stack_param_align: 4,
             },
+            Architecture::PowerPC32BeE500 => Self {
+                convention: CallingConvention::PowerPc32,
+                alias_of: None,
+                stack_pointer: reg(0x08, 8, "r1"),
+                return_register: Some(reg(0x1c, 4, "_r3")),
+                return_address_register: None,
+                param_registers: PPC32_E500_BE_PARAMS,
+                callee_saved: PPC32_E500_BE_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 8,
+                stack_param_align: 4,
+            },
+            Architecture::PowerPC32LeE500 => Self {
+                convention: CallingConvention::PowerPc32,
+                alias_of: None,
+                stack_pointer: reg(0x08, 8, "r1"),
+                return_register: Some(reg(0x18, 4, "_r3")),
+                return_address_register: None,
+                param_registers: PPC32_E500_LE_PARAMS,
+                callee_saved: PPC32_E500_LE_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 8,
+                stack_param_align: 4,
+            },
+            a if a.is_powerpc64_gpr() && a.pointer_size() == 4 => Self {
+                convention: CallingConvention::PowerPc64,
+                alias_of: None,
+                stack_pointer: reg(0x08, 8, "r1"),
+                return_register: Some(reg(0x18, 8, "r3")),
+                return_address_register: None,
+                param_registers: PPC64_PARAMS,
+                callee_saved: PPC64_32_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 8,
+                stack_param_align: 4,
+            },
             a if a.is_powerpc64_gpr() => Self {
                 convention: CallingConvention::PowerPc64,
                 alias_of: None,
@@ -1312,12 +1514,7 @@ impl Abi {
                 param_registers: PPC64_PARAMS,
                 callee_saved: if matches!(
                     a,
-                    Architecture::PowerPC32LeE500
-                        | Architecture::PowerPC64Le
-                        | Architecture::PowerPC64Le32Addr
-                        | Architecture::PowerPC64LeA232Addr
-                        | Architecture::PowerPC64LeA2Alt
-                        | Architecture::PowerPC64LeA2Alt32Addr
+                    Architecture::PowerPC64Le | Architecture::PowerPC64LeA2Alt
                 ) {
                     PPC64_CALLEE_SAVED
                 } else {
@@ -1334,16 +1531,14 @@ impl Abi {
                 return_register: Some(reg(0x0c, 4, "r3")),
                 return_address_register: None,
                 param_registers: PPC32_PARAMS,
-                callee_saved: if matches!(
-                    a,
+                callee_saved: match a {
+                    Architecture::PowerPC32BeE500mc | Architecture::PowerPC32LeE500mc => {
+                        PPC32_E500MC_CALLEE_SAVED
+                    }
                     Architecture::PowerPC32Le
-                        | Architecture::PowerPC32Le4xx
-                        | Architecture::PowerPC32LeQuicc
-                        | Architecture::PowerPC32LeE500mc
-                ) {
-                    PPC32_CALLEE_SAVED
-                } else {
-                    PPC32_BE_CALLEE_SAVED
+                    | Architecture::PowerPC32Le4xx
+                    | Architecture::PowerPC32LeQuicc => PPC32_CALLEE_SAVED,
+                    _ => PPC32_BE_CALLEE_SAVED,
                 },
                 extrapop: 0,
                 stack_param_offset: 8,
@@ -1843,7 +2038,7 @@ fn is_ram_pointer_input(ssa: &Ssa, root: ValueId) -> bool {
         for &user in &ssa.values[id].users {
             match ssa.values[user].definition {
                 Definition::Op {
-                    opcode: Opcode::Copy,
+                    opcode: Opcode::Copy | Opcode::IntAdd,
                     ..
                 } => stack.push(user),
                 Definition::Op {

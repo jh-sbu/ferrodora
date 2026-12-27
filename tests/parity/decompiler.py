@@ -22,7 +22,9 @@ EXTRA_ENTRIES = {
                     (0x401030, 0x401038, 0x401040, 0x401048, 0x401050, 0x401058)),
     **dict.fromkeys(('stdcall', 'fastcall', 'thiscall', 'win32-cdecl'), (0x401020, 0x401030, 0x401040)),
     'ppc64': (0x401030, 0x401038, 0x40104c, 0x401060, 0x401068, 0x401070),
+    'ppc64-mac': (0x401030, 0x401038),
     'ppc32': (0x401030, 0x401038, 0x40104c, 0x401060, 0x401068, 0x401070),
+    'ppc32-mac': (0x401030, 0x401038),
     'mips64': (0x401034, 0x401044, 0x401050, 0x40105c, 0x401068, 0x401074),
     'o32': (0x401024, 0x401034, 0x401040, 0x40104c, 0x401058, 0x401064),
     'rv64': (0x401030, 0x401038, 0x401040, 0x401048, 0x401050, 0x401058),
@@ -179,10 +181,10 @@ XOR_ROOTS = {
     **dict.fromkeys(('cdecl', 'win32-cdecl', 'stdcall', 'fastcall'), (4, 'u32')),
     **dict.fromkeys(('aapcs', 'o32'), (6, 'u32')),
     'sparc32': (8, 'u32'),
-    **dict.fromkeys(('rv32', 'ppc32', 'la32f', 'la32d'), (10, 'u32')),
+    **dict.fromkeys(('rv32', 'ppc32', 'ppc32-mac', 'la32f', 'la32d'), (10, 'u32')),
     'win64': (6, 'u64'),
     **dict.fromkeys(('sysv', 'sparc64'), (8, 'u64')),
-    **dict.fromkeys(('aapcs64', 'rv64', 'mips64', 'ppc64', 'la64f', 'la64d'), (10, 'u64')),
+    **dict.fromkeys(('aapcs64', 'rv64', 'mips64', 'ppc64', 'ppc64-mac', 'la64f', 'la64d'), (10, 'u64')),
     'aapcs64-go': (17, 'u64'),
 }
 
@@ -222,7 +224,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
                      if addr == 0x401044 else code for addr, code in functions.items()}
     types = LONG32_TYPES if kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
-        'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32', 'ppc32',
+        'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32', 'ppc32', 'ppc32-mac',
     ) else TYPES
     if kind in ('msp-abi', 'msp430x'):
         types = MSP_TYPES
@@ -287,7 +289,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
                 expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
-        if kind == 'aapcs64-ilp32' and addr == entry_for(kind) and result == 'u64' and args == ['u64'] * 8 + ['u32', 'u32']:
+        if kind in ('aapcs64-ilp32', 'ppc32') and addr == entry_for(kind) and result == 'u64' and args == ['u64'] * 8 + ['u32', 'u32']:
             expr = 'arg0'
             for i in range(1, 8):
                 expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
@@ -295,6 +297,14 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
             expr = f'( ( u64 ) ( ( u64 ) {expr} ^ ( ( u64 ) arg9 ) ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(8)) + ' ^ ( u64 ) arg8 ^ ( u64 ) arg9 ;'
+        if kind == 'ppc32' and addr == entry_for(kind) and result == 'u32' and args == ['u32'] * 10:
+            expr = 'arg0'
+            for i in range(1, 8):
+                expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
+            expr = f'( ( u64 ) ( ( u64 ) {expr} ^ ( ( u64 ) arg8 ) ) )'
+            expr = f'( ( u64 ) ( ( u64 ) {expr} ^ ( ( u64 ) arg9 ) ) )'
+            if body == f'return ( ( u32 ) ( {expr} > > 0 ) ) ;':
+                body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(10)) + ' ;'
         if kind == 'sparc64-nonwindow' and addr == entry_for(kind) and result == 'void' and args == ['u64*'] + ['u64'] * 7:
             expr = 'arg1'
             for i in range(2, 8):

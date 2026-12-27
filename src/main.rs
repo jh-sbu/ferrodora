@@ -34,7 +34,7 @@ const USAGE: &str = "Usage
   ferrodora imports [--delay | --bound] FILE
 
 --language selects a compatible language ID.
---abi accepts sysv-amd64, win64, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, thiscall, stdcall, aapcs64, go-abi-internal, go-abi0, go-gcwrite-batch, go-gcwrite-buffered, go-duffzero, go-duffcopy, aapcs, riscv, mips-o32, mips64, ppc32, ppc64, msp430, sparc, sparc-nonwindow or loongarch.
+--abi accepts sysv-amd64, win64, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, thiscall, stdcall, aapcs64, go-abi-internal, go-abi0, go-gcwrite-batch, go-gcwrite-buffered, go-duffzero, go-duffcopy, aapcs, riscv, mips-o32, mips64, ppc32, ppc32-mac, ppc64, ppc64-mac, msp430, sparc, sparc-nonwindow or loongarch.
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
 const MAX_READ: usize = 1024 * 1024;
@@ -1190,7 +1190,9 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("mips-o32") => CallingConvention::MipsO32,
                 Some("mips64") => CallingConvention::Mips64,
                 Some("ppc32") => CallingConvention::PowerPc32,
+                Some("ppc32-mac") => CallingConvention::PowerPc32Mac,
                 Some("ppc64") => CallingConvention::PowerPc64,
+                Some("ppc64-mac") => CallingConvention::PowerPc64Mac,
                 Some("msp430") => CallingConvention::Msp430,
                 Some("sparc") => CallingConvention::Sparc,
                 Some("sparc-nonwindow") => CallingConvention::SparcNonWindow,

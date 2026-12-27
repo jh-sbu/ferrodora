@@ -28,6 +28,8 @@ HASHES = {
     'mips64-be.elf': '4177c31920fa87b0364a0a01b0b29b8f6df247e8b28b182cf229eeb6fe10827d',
     'ppc64-be.elf': 'c9641d0989baec9ae32ced4f2d04adc4ed72f189ed173124f0fef0ea62b58df2',
     'ppc32-be.elf': 'be8dbbb9f03b4ce032b42c057b3e050a73670a737a9a8e1167cd20f6d2a90645',
+    'ppc32-mac.elf': '23f023dc10692e465866db6d90974c8722051fab008691ab3f92bc24d27b8a8f',
+    'ppc64-mac.elf': '55c55f498d4148d31dd5ba6bb9be0a5fc5b8fe876ea19aa400c1d9d659953aef',
     'aapcs64-be.elf': '93b9d62f7b35a4f709551bf74be1145086e28ae370ec96272551774ebff6494e',
     'aapcs64-ilp32.elf': 'a211694939ed1f50a446a1374f4e877a5339f0f215d8f6b4f6e6a681e1e39a78',
     'aapcs64-ilp32-be.elf': 'c69ed9af0a934add91e691c5c1abd10f6b011bab486c09fea3e8dacb510d9c39',
@@ -98,8 +100,10 @@ class Target(NamedTuple):
     members: tuple = ()
 
     def language_options(self):
-        if (self.language.startswith('RISCV:') and not self.language.endswith(':default')) or (
-            self.language == 'AARCH64:LE:64:AppleSilicon'
+        if (
+            (self.language.startswith('RISCV:') and not self.language.endswith(':default'))
+            or self.language == 'AARCH64:LE:64:AppleSilicon'
+            or (self.language.startswith('PowerPC:') and not self.language.endswith(':default'))
         ):
             return ['--language', self.language]
         return []
@@ -152,7 +156,20 @@ ANALYSIS = {
     'o32': MIPS_O32,
     'mips64': MIPS64,
     'ppc32': PPC32,
+    'ppc32-mac': Target('ppc32-mac', 'PowerPC:BE:32:default', 'macosx', '__stdcall', automatic=False),
+    'ppc32-win': PPC32._replace(compiler='windows', sample='ppc32'),
+    'ppc32-4xx': PPC32._replace(language='PowerPC:LE:32:4xx', sample='ppc32'),
+    'ppc32-quicc': PPC32._replace(language='PowerPC:LE:32:QUICC', sample='ppc32'),
+    'ppc32-mpc8270': PPC32._replace(language='PowerPC:BE:32:MPC8270', sample='ppc32-be'),
+    'ppc32-e500': PPC32._replace(language='PowerPC:LE:32:e500', sample='ppc32', members=(0x401000, 0x401060, 0x401068)),
+    'ppc32-e500-be': PPC32._replace(language='PowerPC:BE:32:e500', sample='ppc32-be', members=(0x401000, 0x401060, 0x401068)),
+    'ppc32-e500mc': PPC32._replace(language='PowerPC:LE:32:e500mc', sample='ppc32'),
+    'ppc32-e500mc-be': PPC32._replace(language='PowerPC:BE:32:e500mc', sample='ppc32-be'),
     'ppc64': PPC64,
+    'ppc64-mac': Target('ppc64-mac', 'PowerPC:BE:64:default', 'macosx', '__stdcall', automatic=False),
+    'ppc64-a2alt': PPC64._replace(language='PowerPC:LE:64:A2ALT', sample='ppc64'),
+    'ppc64-32addr': Target('ppc64', 'PowerPC:LE:64:64-32addr', 'default', '__stdcall', sample='ppc32', members=(0x401000, 0x401068)),
+    'ppc64-32addr-be': Target('ppc64', 'PowerPC:BE:64:64-32addr', 'default', '__stdcall', sample='ppc32-be', members=(0x401000, 0x401068)),
 }
 BIG_ENDIAN = ('aapcs', 'aapcs64', 'o32', 'mips64', 'ppc32', 'ppc64')
 for name in BIG_ENDIAN:
