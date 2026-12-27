@@ -26,6 +26,11 @@ HASHES = {
     'la32d.elf': '8cdb53530dc38027871a337a69e60fb2c164c136991df8e58e927c23dbac761a',
     'o32-be.elf': '708e4d7211aeed0765179e58b1e8089201a4581fc02192dd0debca66877a8a47',
     'mips64-be.elf': '4177c31920fa87b0364a0a01b0b29b8f6df247e8b28b182cf229eeb6fe10827d',
+    'mips32-eabi.elf': 'df1324a4986f8ad3aa160f94f0ded84d30aaecde7b9dbc81597f3055bfa4667e',
+    'mips32-eabi-be.elf': '4baf6e54429d23a39d455b9bb0639efcb39cb66c95df2d1c2a02d6d4571c0ff5',
+    'mips32-r6.elf': 'daa4c353d102f346d30586c57f78b549890afcacc4f2bd41fed255789b9271ec',
+    'mips32-r6-be.elf': '585d6a8049465eee34af700c5cd55c54c955326c05d1e81289ecf8475a1ecf03',
+    'mips64-32addr.elf': '5e6e61b63e1407b4af1a22dd146f7205478da398738cb749feab42dd946e53e4',
     'ppc64-be.elf': 'c9641d0989baec9ae32ced4f2d04adc4ed72f189ed173124f0fef0ea62b58df2',
     'ppc32-be.elf': 'be8dbbb9f03b4ce032b42c057b3e050a73670a737a9a8e1167cd20f6d2a90645',
     'ppc32-mac.elf': '23f023dc10692e465866db6d90974c8722051fab008691ab3f92bc24d27b8a8f',
@@ -104,6 +109,7 @@ class Target(NamedTuple):
             (self.language.startswith('RISCV:') and not self.language.endswith(':default'))
             or self.language == 'AARCH64:LE:64:AppleSilicon'
             or (self.language.startswith('PowerPC:') and not self.language.endswith(':default'))
+            or (self.language.startswith('MIPS:') and not self.language.endswith(':default'))
             or (self.language.startswith('ARM:') and self.language not in ('ARM:LE:32:v8', 'ARM:BE:32:v8'))
         ):
             return ['--language', self.language]
@@ -164,7 +170,17 @@ ANALYSIS = {
     'rv32': RISCV32,
     'rv64': RISCV64,
     'o32': MIPS_O32,
+    'mips32-eabi': Target('mips-eabi', 'MIPS:LE:32:default', 'eabi', '__stdcall', automatic=False, members=(0x401000,)),
+    'mips32-eabi-be': Target('mips-eabi', 'MIPS:BE:32:default', 'eabi', '__stdcall', automatic=False, members=(0x401000,)),
+    'mips32-entry': Target('process-entry', 'MIPS:LE:32:default', 'default', 'processEntry', automatic=False, sample='mips32-eabi', members=(0x401030,)),
+    'mips32-r6': MIPS_O32._replace(language='MIPS:LE:32:R6'),
+    'mips32-r6-be': MIPS_O32._replace(language='MIPS:BE:32:R6'),
+    'mips32-win': MIPS_O32._replace(compiler='windows', sample='o32'),
     'mips64': MIPS64,
+    'mips64-win': MIPS64._replace(compiler='windows', sample='mips64'),
+    'mips64-o64': Target('mips-o64', 'MIPS:LE:64:64-32addr', 'default', '__stdcall', sample='mips64-32addr', members=(0x401000, 0x401050)),
+    'mips64-n32': Target('mips-n32', 'MIPS:LE:64:64-32addr', 'n32', '__stdcall', automatic=False, sample='mips64-32addr', members=(0x401020, 0x401050)),
+    'mips64-o32': Target('mips-o32', 'MIPS:LE:64:64-32addr', 'o32', '__stdcall', automatic=False, sample='mips64-32addr', members=(0x401050,)),
     'ppc32': PPC32,
     'ppc32-mac': Target('ppc32-mac', 'PowerPC:BE:32:default', 'macosx', '__stdcall', automatic=False),
     'ppc32-win': PPC32._replace(compiler='windows', sample='ppc32'),

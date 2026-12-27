@@ -167,6 +167,20 @@ The [four `-thiscall` cases](../README.md#shared-thiscall-aliases) cover
 `o32`, `mips64` and both `-be` builds. They check a native-width load and a
 32-bit store through the receiver in a0 with the parent model's saved registers.
 
+Additional headless Ghidra cases close out all nine MIPS compiler specs and
+selectable conventions:
+
+- `mips32-eabi` and `mips32-eabi-be` (`--abi mips-eabi`): `mips32_eabi.cspec`
+  (8 register args `a0`–`a3`/`t0`–`t3`, stack offset 0, even FPR preservation).
+- `mips32-entry` (`--abi process-entry`): `mips32le.cspec` `processEntry`
+  (`v0` input/output, preserving `sp`).
+- `mips32-r6` and `mips32-r6-be`: `mips32_fp64.cspec` (`MIPS:{LE,BE}:32:R6`,
+  64-bit even FPR preservation).
+- `mips32-win` and `mips64-win`: Windows compiler IDs on MIPS32 and MIPS64.
+- `mips64-o64` (`--abi mips-o64`), `mips64-n32` (`--abi mips-n32`) and
+  `mips64-o32` (`--abi mips-o32`): all three `64-32addr` compiler specs
+  (`mips64_32_o64.cspec`, `mips64_32_n32.cspec`, `mips64_32_o32.cspec`).
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

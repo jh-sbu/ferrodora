@@ -34,6 +34,9 @@ pub enum CallingConvention {
     ProcessEntry,
     Riscv,
     MipsO32,
+    MipsEabi,
+    MipsO64,
+    MipsN32,
     Mips64,
     PowerPc32,
     PowerPc32Mac,
@@ -70,6 +73,9 @@ impl fmt::Display for CallingConvention {
             Self::ProcessEntry => "process-entry",
             Self::Riscv => "riscv",
             Self::MipsO32 => "mips-o32",
+            Self::MipsEabi => "mips-eabi",
+            Self::MipsO64 => "mips-o64",
+            Self::MipsN32 => "mips-n32",
             Self::Mips64 => "mips64",
             Self::PowerPc32 => "ppc32",
             Self::PowerPc32Mac => "ppc32-mac",
@@ -590,6 +596,89 @@ const MIPS32_R6_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x70, 4, "gp"),
     reg(0x74, 4, "sp"),
     reg(0x78, 4, "s8"),
+    reg(0x10a0, 8, "f20"),
+    reg(0x10b0, 8, "f22"),
+    reg(0x10c0, 8, "f24"),
+    reg(0x10d0, 8, "f26"),
+    reg(0x10e0, 8, "f28"),
+    reg(0x10f0, 8, "f30"),
+];
+
+const MIPS32_EABI_PARAMS: &[NamedRegister] = &[
+    reg(0x10, 4, "a0"),
+    reg(0x14, 4, "a1"),
+    reg(0x18, 4, "a2"),
+    reg(0x1c, 4, "a3"),
+    reg(0x20, 4, "t0"),
+    reg(0x24, 4, "t1"),
+    reg(0x28, 4, "t2"),
+    reg(0x2c, 4, "t3"),
+];
+const MIPS32_EABI_LE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x40, 4, "s0"),
+    reg(0x44, 4, "s1"),
+    reg(0x48, 4, "s2"),
+    reg(0x4c, 4, "s3"),
+    reg(0x50, 4, "s4"),
+    reg(0x54, 4, "s5"),
+    reg(0x58, 4, "s6"),
+    reg(0x5c, 4, "s7"),
+    reg(0x70, 4, "gp"),
+    reg(0x74, 4, "sp"),
+    reg(0x78, 4, "s8"),
+    reg(0x1050, 4, "f20"),
+    reg(0x1058, 4, "f22"),
+    reg(0x1060, 4, "f24"),
+    reg(0x1068, 4, "f26"),
+    reg(0x1070, 4, "f28"),
+    reg(0x1078, 4, "f30"),
+];
+const MIPS32_EABI_BE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x40, 4, "s0"),
+    reg(0x44, 4, "s1"),
+    reg(0x48, 4, "s2"),
+    reg(0x4c, 4, "s3"),
+    reg(0x50, 4, "s4"),
+    reg(0x54, 4, "s5"),
+    reg(0x58, 4, "s6"),
+    reg(0x5c, 4, "s7"),
+    reg(0x70, 4, "gp"),
+    reg(0x74, 4, "sp"),
+    reg(0x78, 4, "s8"),
+    reg(0x1054, 4, "f20"),
+    reg(0x105c, 4, "f22"),
+    reg(0x1064, 4, "f24"),
+    reg(0x106c, 4, "f26"),
+    reg(0x1074, 4, "f28"),
+    reg(0x107c, 4, "f30"),
+];
+const MIPS32_PROCESS_ENTRY_PARAMS: &[NamedRegister] = &[reg(0x08, 4, "v0")];
+const MIPS32_PROCESS_ENTRY_SAVED: &[NamedRegister] = &[reg(0x74, 4, "sp")];
+const MIPS64_O64_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x80, 8, "s0"),
+    reg(0x88, 8, "s1"),
+    reg(0x90, 8, "s2"),
+    reg(0x98, 8, "s3"),
+    reg(0xa0, 8, "s4"),
+    reg(0xa8, 8, "s5"),
+    reg(0xb0, 8, "s6"),
+    reg(0xb8, 8, "s7"),
+    reg(0xe0, 8, "gp"),
+    reg(0xe8, 8, "sp"),
+    reg(0xf0, 8, "s8"),
+];
+const MIPS64_N32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x80, 8, "s0"),
+    reg(0x88, 8, "s1"),
+    reg(0x90, 8, "s2"),
+    reg(0x98, 8, "s3"),
+    reg(0xa0, 8, "s4"),
+    reg(0xa8, 8, "s5"),
+    reg(0xb0, 8, "s6"),
+    reg(0xb8, 8, "s7"),
+    reg(0xe0, 8, "gp"),
+    reg(0xe8, 8, "sp"),
+    reg(0xf0, 8, "s8"),
     reg(0x10a0, 8, "f20"),
     reg(0x10b0, 8, "f22"),
     reg(0x10c0, 8, "f24"),
@@ -1324,6 +1413,76 @@ impl Abi {
                 _ => {}
             }
         }
+        if arch.is_mips() && !arch.is_mips64() {
+            match convention {
+                CallingConvention::MipsEabi => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x74, 4, "sp"),
+                        return_register: Some(reg(0x08, 4, "v0")),
+                        return_address_register: Some(reg(0x7c, 4, "ra")),
+                        param_registers: MIPS32_EABI_PARAMS,
+                        callee_saved: if arch.big_endian() {
+                            MIPS32_EABI_BE_CALLEE_SAVED
+                        } else {
+                            MIPS32_EABI_LE_CALLEE_SAVED
+                        },
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::ProcessEntry => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x74, 4, "sp"),
+                        return_register: Some(reg(0x08, 4, "v0")),
+                        return_address_register: Some(reg(0x7c, 4, "ra")),
+                        param_registers: MIPS32_PROCESS_ENTRY_PARAMS,
+                        callee_saved: MIPS32_PROCESS_ENTRY_SAVED,
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 4,
+                    });
+                }
+                _ => {}
+            }
+        }
+        if arch.is_mips64() && arch.pointer_size() == 4 {
+            match convention {
+                CallingConvention::MipsN32 => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0xe8, 8, "sp"),
+                        return_register: Some(reg(0x10, 8, "v0")),
+                        return_address_register: None,
+                        param_registers: MIPS64_PARAMS,
+                        callee_saved: MIPS64_N32_CALLEE_SAVED,
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 8,
+                    });
+                }
+                CallingConvention::MipsO32 => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0xe8, 8, "sp"),
+                        return_register: Some(reg(0x10, 8, "v0")),
+                        return_address_register: Some(reg(0xf8, 8, "ra")),
+                        param_registers: &MIPS64_PARAMS[..4],
+                        callee_saved: MIPS64_N32_CALLEE_SAVED,
+                        extrapop: 0,
+                        stack_param_offset: 16,
+                        stack_param_align: 4,
+                    });
+                }
+                _ => {}
+            }
+        }
         if arch == Architecture::PowerPC32 && convention == CallingConvention::PowerPc32Mac {
             return Some(Self {
                 convention,
@@ -1511,6 +1670,18 @@ impl Abi {
                 },
                 extrapop: 0,
                 stack_param_offset: 0,
+                stack_param_align: 8,
+            },
+            a if a.is_mips64() && a.pointer_size() == 4 => Self {
+                convention: CallingConvention::MipsO64,
+                alias_of: None,
+                stack_pointer: reg(0xe8, 8, "sp"),
+                return_register: Some(reg(0x10, 8, "v0")),
+                return_address_register: Some(reg(0xf8, 8, "ra")),
+                param_registers: &MIPS64_PARAMS[..4],
+                callee_saved: MIPS64_O64_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 32,
                 stack_param_align: 8,
             },
             a if a.is_mips64() => Self {

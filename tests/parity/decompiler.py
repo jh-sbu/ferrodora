@@ -27,6 +27,7 @@ EXTRA_ENTRIES = {
     'ppc32-mac': (0x401030, 0x401038),
     'mips64': (0x401034, 0x401044, 0x401050, 0x40105c, 0x401068, 0x401074),
     'o32': (0x401024, 0x401034, 0x401040, 0x40104c, 0x401058, 0x401064),
+    'mips32-r6': (0x401020,),
     'rv64': (0x401030, 0x401038, 0x401040, 0x401048, 0x401050, 0x401058),
     'rv32': (0x401030, 0x40103c, 0x401044, 0x40104c, 0x401054, 0x40105c),
     'aapcs': (0x401020, 0x401028, 0x401038, 0x401048, 0x401050, 0x401058),
@@ -179,13 +180,14 @@ def typed_body(result, args, body):
 XOR_ROOTS = {
     'msp-abi': (6, 'u16'),
     **dict.fromkeys(('cdecl', 'win32-cdecl', 'stdcall', 'fastcall'), (4, 'u32')),
-    **dict.fromkeys(('aapcs', 'o32'), (6, 'u32')),
+    **dict.fromkeys(('aapcs', 'o32', 'mips32-r6'), (6, 'u32')),
     'sparc32': (8, 'u32'),
-    **dict.fromkeys(('rv32', 'ppc32', 'ppc32-mac', 'la32f', 'la32d'), (10, 'u32')),
+    **dict.fromkeys(('rv32', 'ppc32', 'ppc32-mac', 'la32f', 'la32d', 'mips32-eabi'), (10, 'u32')),
     'win64': (6, 'u64'),
     **dict.fromkeys(('sysv', 'sparc64'), (8, 'u64')),
     **dict.fromkeys(('aapcs64', 'rv64', 'mips64', 'ppc64', 'ppc64-mac', 'la64f', 'la64d'), (10, 'u64')),
     'aapcs64-go': (17, 'u64'),
+    'mips64-32addr': (6, 'u64'),
 }
 
 
@@ -225,7 +227,8 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
                      if addr == 0x401044 else code for addr, code in functions.items()}
     types = LONG32_TYPES if kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
-        'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32', 'ppc32', 'ppc32-mac',
+        'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32', 'mips32-eabi',
+        'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',
     ) else TYPES
     if kind in ('msp-abi', 'msp430x'):
         types = MSP_TYPES
@@ -279,6 +282,8 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
         xor = XOR_ROOTS.get(kind)
         if kind == 'sparc64' and addr == 0x401044:
             xor = (2, 'u64')
+        elif kind == 'mips64-32addr' and addr == 0x401020:
+            xor = (10, 'u64')
         elif addr != entry_for(kind):
             xor = None
         if xor and result == xor[1] and args == [xor[1]] * xor[0]:

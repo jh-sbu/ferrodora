@@ -1831,3 +1831,43 @@ fn arm_softfp_windows_apcs_process_entry_and_v45_conventions() {
     let v6 = analyze_with_language(&arm, 0x401000, "ARM:LE:32:v6", None).unwrap();
     assert_eq!(v6.signature.unwrap().preserved.len(), 8);
 }
+
+#[test]
+fn mips_eabi_process_entry_r6_and_64_32addr_conventions() {
+    use ferrodora::analysis::{analyze_with_convention, analyze_with_language};
+    let eabi = Program::from_bytes(include_bytes!("parity/fixtures/mips32-eabi.elf")).unwrap();
+    let f = analyze_with_convention(&eabi, 0x401000, CallingConvention::MipsEabi).unwrap();
+    let mut facts = Vec::new();
+    f.write_storage(&mut facts).unwrap();
+    let facts = String::from_utf8(facts).unwrap();
+    assert!(facts.contains("convention=mips-eabi\nextrapop=0\n"));
+    assert!(facts.contains("param:7=register:2c:4\nparam:8=stack:0:4\nparam:9=stack:4:4\n"));
+    assert!(!facts.contains("preserved:1054="));
+
+    let entry = analyze_with_convention(&eabi, 0x401030, CallingConvention::ProcessEntry).unwrap();
+    let mut entry_facts = Vec::new();
+    entry.write_storage(&mut entry_facts).unwrap();
+    let entry_facts = String::from_utf8(entry_facts).unwrap();
+    assert!(entry_facts.contains("param:0=register:8:4\nreturn=register:8:4\n"));
+
+    let m64_32 = Program::from_bytes(include_bytes!("parity/fixtures/mips64-32addr.elf")).unwrap();
+    let o64 = analyze_with_language(&m64_32, 0x401000, "MIPS:LE:64:64-32addr", None).unwrap();
+    let mut o64_facts = Vec::new();
+    o64.write_storage(&mut o64_facts).unwrap();
+    let o64_facts = String::from_utf8(o64_facts).unwrap();
+    assert!(o64_facts.contains("convention=mips-o64\n"));
+    assert!(o64_facts.contains("param:4=stack:20:8\nparam:5=stack:28:8\n"));
+
+    let n32 = analyze_with_language(
+        &m64_32,
+        0x401020,
+        "MIPS:LE:64:64-32addr",
+        Some(CallingConvention::MipsN32),
+    )
+    .unwrap();
+    let mut n32_facts = Vec::new();
+    n32.write_storage(&mut n32_facts).unwrap();
+    let n32_facts = String::from_utf8(n32_facts).unwrap();
+    assert!(n32_facts.contains("param:8=stack:0:8\nparam:9=stack:8:8\n"));
+    assert!(!n32_facts.contains("return_address="));
+}

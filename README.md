@@ -336,7 +336,7 @@ register preservation across calls.
 | AArch64 | `aapcs64` | `stdcall`, `thiscall`, `go-abi-internal`, `go-abi0`, `go-gcwrite-batch`, `go-gcwrite-buffered`, `go-duffzero`, `go-duffcopy` |
 | ARM32 and Thumb | `aapcs` | `aapcs-softfp`, `apcs-gnu`, `aapcs-win`, `process-entry`, `thiscall` |
 | RISC-V | `riscv` | `thiscall` |
-| MIPS | `mips-o32` or `mips64` by register width | `thiscall` |
+| MIPS | `mips-o32`, `mips-o64` or `mips64` by width | `mips-eabi`, `mips-n32`, `mips-o32`, `process-entry`, `thiscall` |
 | PowerPC | `ppc32` or `ppc64` by register width | `ppc32-mac`, `ppc64-mac`, `thiscall` |
 | MSP430 and MSP430X | `msp430` | `thiscall` |
 | SPARC V9 | `sparc` | `sparc-nonwindow` (64-bit), `thiscall` |

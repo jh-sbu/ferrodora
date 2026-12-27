@@ -123,6 +123,28 @@ pub fn analyze_with_language(
         "ARM:BE:32:v4t" => ArmV4tBe,
         "ARM:LE:32:v4" => ArmV4Le,
         "ARM:BE:32:v4" => ArmV4Be,
+        "MIPS:BE:32:default" => Mips32Be,
+        "MIPS:LE:32:default" => Mips32Le,
+        "MIPS:BE:32:16e" => Mips32Be16e,
+        "MIPS:LE:32:16e" => Mips32Le16e,
+        "MIPS:BE:32:micro" => Mips32BeMicro,
+        "MIPS:LE:32:micro" => Mips32LeMicro,
+        "MIPS:BE:32:R6" => Mips32BeR6,
+        "MIPS:LE:32:R6" => Mips32LeR6,
+        "MIPS:BE:64:default" => Mips64Be,
+        "MIPS:LE:64:default" => Mips64Le,
+        "MIPS:BE:64:16e" => Mips64Be16e,
+        "MIPS:LE:64:16e" => Mips64Le16e,
+        "MIPS:BE:64:micro" => Mips64BeMicro,
+        "MIPS:LE:64:micro" => Mips64LeMicro,
+        "MIPS:BE:64:R6" => Mips64BeR6,
+        "MIPS:LE:64:R6" => Mips64LeR6,
+        "MIPS:BE:64:64-32addr" => Mips64Be32Addr,
+        "MIPS:LE:64:64-32addr" => Mips64Le32Addr,
+        "MIPS:BE:64:micro64-32addr" => Mips64BeMicro32Addr,
+        "MIPS:LE:64:micro64-32addr" => Mips64LeMicro32Addr,
+        "MIPS:BE:64:64-32R6addr" => Mips64BeR632Addr,
+        "MIPS:LE:64:64-32R6addr" => Mips64LeR632Addr,
         "PowerPC:BE:32:default" => PowerPC32,
         "PowerPC:LE:32:default" => PowerPC32Le,
         "PowerPC:BE:32:4xx" => PowerPC32Be4xx,
@@ -156,6 +178,10 @@ pub fn analyze_with_language(
             && arch.big_endian() == detected.big_endian()
             && arch.pointer_size() == detected.pointer_size())
         || (arch.is_arm() && detected.is_arm())
+        || (arch.is_mips()
+            && detected.is_mips()
+            && arch.big_endian() == detected.big_endian()
+            && arch.pointer_size() == detected.pointer_size())
         || ((arch.is_powerpc32_gpr() || arch.is_powerpc64_gpr())
             && (detected.is_powerpc32_gpr() || detected.is_powerpc64_gpr())
             && arch.big_endian() == detected.big_endian()
