@@ -101,6 +101,28 @@ pub fn analyze_with_language(
         "AARCH64:LE:64:AppleSilicon" => AArch64Apple,
         "AARCH64:LE:32:ilp32" => AArch64LeIlp32,
         "AARCH64:BE:32:ilp32" => AArch64BeIlp32,
+        "ARM:LE:32:v8" => Arm32,
+        "ARM:LE:32:v8T" => Thumb,
+        "ARM:BE:32:v8" => ArmV8Be,
+        "ARM:BE:32:v8T" => ArmV8BeThumb,
+        "ARM:LEBE:32:v8LEInstruction" => ArmV8LeBe,
+        "ARM:LE:32:v8-m" => ArmV8mLe,
+        "ARM:BE:32:v8-m" => ArmV8mBe,
+        "ARM:LE:32:v7" => ArmV7Le,
+        "ARM:BE:32:v7" => ArmV7Be,
+        "ARM:LEBE:32:v7LEInstruction" => ArmV7LeBe,
+        "ARM:LE:32:Cortex" => ArmCortexLe,
+        "ARM:BE:32:Cortex" => ArmCortexBe,
+        "ARM:LE:32:v6" => ArmV6Le,
+        "ARM:BE:32:v6" => ArmV6Be,
+        "ARM:LE:32:v5t" => ArmV5tLe,
+        "ARM:BE:32:v5t" => ArmV5tBe,
+        "ARM:LE:32:v5" => ArmV5Le,
+        "ARM:BE:32:v5" => ArmV5Be,
+        "ARM:LE:32:v4t" => ArmV4tLe,
+        "ARM:BE:32:v4t" => ArmV4tBe,
+        "ARM:LE:32:v4" => ArmV4Le,
+        "ARM:BE:32:v4" => ArmV4Be,
         "PowerPC:BE:32:default" => PowerPC32,
         "PowerPC:LE:32:default" => PowerPC32Le,
         "PowerPC:BE:32:4xx" => PowerPC32Be4xx,
@@ -133,6 +155,7 @@ pub fn analyze_with_language(
             && detected.is_aarch64()
             && arch.big_endian() == detected.big_endian()
             && arch.pointer_size() == detected.pointer_size())
+        || (arch.is_arm() && detected.is_arm())
         || ((arch.is_powerpc32_gpr() || arch.is_powerpc64_gpr())
             && (detected.is_powerpc32_gpr() || detected.is_powerpc64_gpr())
             && arch.big_endian() == detected.big_endian()

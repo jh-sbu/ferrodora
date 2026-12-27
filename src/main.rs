@@ -34,7 +34,7 @@ const USAGE: &str = "Usage
   ferrodora imports [--delay | --bound] FILE
 
 --language selects a compatible language ID.
---abi accepts sysv-amd64, win64, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, thiscall, stdcall, aapcs64, go-abi-internal, go-abi0, go-gcwrite-batch, go-gcwrite-buffered, go-duffzero, go-duffcopy, aapcs, riscv, mips-o32, mips64, ppc32, ppc32-mac, ppc64, ppc64-mac, msp430, sparc, sparc-nonwindow or loongarch.
+--abi accepts sysv-amd64, win64, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, thiscall, stdcall, aapcs64, go-abi-internal, go-abi0, go-gcwrite-batch, go-gcwrite-buffered, go-duffzero, go-duffcopy, aapcs, aapcs-softfp, apcs-gnu, aapcs-win, process-entry, riscv, mips-o32, mips64, ppc32, ppc32-mac, ppc64, ppc64-mac, msp430, sparc, sparc-nonwindow or loongarch.
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
 const MAX_READ: usize = 1024 * 1024;
@@ -1186,6 +1186,10 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("go-duffzero") => CallingConvention::GoDuffZero,
                 Some("go-duffcopy") => CallingConvention::GoDuffCopy,
                 Some("aapcs") => CallingConvention::Aapcs,
+                Some("aapcs-softfp") => CallingConvention::AapcsSoftfp,
+                Some("apcs-gnu") => CallingConvention::ApcsGnu,
+                Some("aapcs-win") => CallingConvention::AapcsWin,
+                Some("process-entry") => CallingConvention::ProcessEntry,
                 Some("riscv") => CallingConvention::Riscv,
                 Some("mips-o32") => CallingConvention::MipsO32,
                 Some("mips64") => CallingConvention::Mips64,

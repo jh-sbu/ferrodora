@@ -28,6 +28,10 @@ pub enum CallingConvention {
     GoDuffZero,
     GoDuffCopy,
     Aapcs,
+    AapcsSoftfp,
+    ApcsGnu,
+    AapcsWin,
+    ProcessEntry,
     Riscv,
     MipsO32,
     Mips64,
@@ -60,6 +64,10 @@ impl fmt::Display for CallingConvention {
             Self::GoDuffZero => "go-duffzero",
             Self::GoDuffCopy => "go-duffcopy",
             Self::Aapcs => "aapcs",
+            Self::AapcsSoftfp => "aapcs-softfp",
+            Self::ApcsGnu => "apcs-gnu",
+            Self::AapcsWin => "aapcs-win",
+            Self::ProcessEntry => "process-entry",
             Self::Riscv => "riscv",
             Self::MipsO32 => "mips-o32",
             Self::Mips64 => "mips64",
@@ -345,6 +353,25 @@ const ARM_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x370, 8, "d14"),
     reg(0x378, 8, "d15"),
 ];
+
+const ARM_WIN_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x30, 4, "r4"),
+    reg(0x34, 4, "r5"),
+    reg(0x38, 4, "r6"),
+    reg(0x3c, 4, "r7"),
+    reg(0x40, 4, "r8"),
+    reg(0x44, 4, "r9"),
+    reg(0x48, 4, "r10"),
+    reg(0x4c, 4, "r11"),
+    reg(0x54, 4, "sp"),
+    reg(0x58, 4, "lr"),
+    reg(0x5c, 4, "pc"),
+    reg(0x340, 16, "q4"),
+    reg(0x350, 16, "q5"),
+    reg(0x360, 16, "q6"),
+    reg(0x370, 16, "q7"),
+];
+const ARM_PROCESS_ENTRY_SAVED: &[NamedRegister] = &[reg(0x54, 4, "sp")];
 
 // Big-endian v7/v8/Cortex/v8-m .sla files lay out d31..d0 from 0x300 (d15 at 0x380 .. d8 at 0x3b8).
 const ARM_BE_CALLEE_SAVED: &[NamedRegister] = &[
@@ -1250,6 +1277,53 @@ impl Abi {
                 return Some(go);
             }
         }
+        if arch.is_arm() {
+            match convention {
+                CallingConvention::AapcsSoftfp | CallingConvention::ApcsGnu => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x54, 4, "sp"),
+                        return_register: Some(reg(0x20, 4, "r0")),
+                        return_address_register: None,
+                        param_registers: ARM_PARAMS,
+                        callee_saved: ARM_V45_CALLEE_SAVED,
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::AapcsWin => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x54, 4, "sp"),
+                        return_register: Some(reg(0x20, 4, "r0")),
+                        return_address_register: None,
+                        param_registers: ARM_PARAMS,
+                        callee_saved: ARM_WIN_CALLEE_SAVED,
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::ProcessEntry => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x54, 4, "sp"),
+                        return_register: Some(reg(0x20, 4, "r0")),
+                        return_address_register: None,
+                        param_registers: &ARM_PARAMS[..1],
+                        callee_saved: ARM_PROCESS_ENTRY_SAVED,
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 4,
+                    });
+                }
+                _ => {}
+            }
+        }
         if arch == Architecture::PowerPC32 && convention == CallingConvention::PowerPc32Mac {
             return Some(Self {
                 convention,
@@ -1863,7 +1937,10 @@ impl FunctionSignature {
                 continue;
             }
             if !written_callee_saved.contains(&reg.varnode)
-                || (abi.model() == CallingConvention::Aapcs && reg.name == "pc")
+                || (matches!(
+                    abi.model(),
+                    CallingConvention::Aapcs | CallingConvention::AapcsWin
+                ) && reg.name == "pc")
                 // SLEIGH uses this synthetic flag to mark a completed RESTORE.
                 || (matches!(
                     abi.model(),

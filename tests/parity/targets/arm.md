@@ -129,6 +129,20 @@ The [`aapcs-thiscall` and `aapcs-be-thiscall` cases](../README.md#shared-thiscal
 select the `__thiscall` alias on both v8 targets. The receiver is in r0.
 Both cases check a 32-bit load and store and retain AAPCS's PC preservation rule.
 
+Additional headless Ghidra cases close out all four ARM compiler specs and
+selectable calling conventions:
+
+- `aapcs-softfp` (`--abi aapcs-softfp`): `ARM.cspec` `__stdcall_softfp`
+  (preserving `r4`–`r11` and `sp` without VFP registers).
+- `aapcs-win` (`--abi aapcs-win`): `ARM_win.cspec` (`windows` compiler,
+  preserving 16-byte `q4`–`q7` alongside `r4`–`r11`, `sp`, `lr`, `pc`).
+- `aapcs-apcs` and `aapcs-apcs-gnu` (`--abi apcs-gnu`): `ARM_apcs.cspec`
+  (`__stdcall` and `__gnu_stdcall`).
+- `aapcs-entry` (`--abi process-entry`): `ARM.cspec` `processEntry` (`r0` + stack,
+  preserving only `sp`).
+- `aapcs-v7`, `aapcs-v6`, `aapcs-v6-be` and `aapcs-v4t`: `--language` selection
+  covering `ARM.cspec` and `ARM_v45.cspec` across v7, v6 and v4t.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

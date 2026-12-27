@@ -334,7 +334,7 @@ register preservation across calls.
 | x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | Either model, `thiscall` on System V |
 | x86-32 | Inferred on PE32, otherwise `x86-cdecl` | `x86-stdcall`, `x86-fastcall`, `x86-thiscall`, `x86-cdecl` |
 | AArch64 | `aapcs64` | `stdcall`, `thiscall`, `go-abi-internal`, `go-abi0`, `go-gcwrite-batch`, `go-gcwrite-buffered`, `go-duffzero`, `go-duffcopy` |
-| ARM32 and Thumb | `aapcs` | `thiscall` |
+| ARM32 and Thumb | `aapcs` | `aapcs-softfp`, `apcs-gnu`, `aapcs-win`, `process-entry`, `thiscall` |
 | RISC-V | `riscv` | `thiscall` |
 | MIPS | `mips-o32` or `mips64` by register width | `thiscall` |
 | PowerPC | `ppc32` or `ppc64` by register width | `ppc32-mac`, `ppc64-mac`, `thiscall` |

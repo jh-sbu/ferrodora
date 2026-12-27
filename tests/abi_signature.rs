@@ -1801,3 +1801,33 @@ fn powerpc_mac_e500_e500mc_and_64_32addr_conventions() {
     assert!(p32_64_facts.contains("param:0=register:18:4\nparam:1=register:20:4\n"));
     assert!(p32_64_facts.contains("preserved:904=register:904:1\n"));
 }
+
+#[test]
+fn arm_softfp_windows_apcs_process_entry_and_v45_conventions() {
+    use ferrodora::analysis::{analyze_with_convention, analyze_with_language};
+    let arm = Program::from_bytes(include_bytes!("parity/fixtures/aapcs.elf")).unwrap();
+
+    let softfp = analyze_with_convention(&arm, 0x401000, CallingConvention::AapcsSoftfp).unwrap();
+    let mut facts = Vec::new();
+    softfp.write_storage(&mut facts).unwrap();
+    let facts = String::from_utf8(facts).unwrap();
+    assert!(facts.contains("convention=aapcs-softfp\n"));
+    assert!(!facts.contains("preserved:340="));
+
+    let win = analyze_with_convention(&arm, 0x401000, CallingConvention::AapcsWin).unwrap();
+    let mut win_facts = Vec::new();
+    win.write_storage(&mut win_facts).unwrap();
+    let win_facts = String::from_utf8(win_facts).unwrap();
+    assert!(win_facts.contains("preserved:340=register:340:16\n"));
+    assert!(win_facts.contains("preserved:370=register:370:16\n"));
+
+    let entry = analyze_with_convention(&arm, 0x401048, CallingConvention::ProcessEntry).unwrap();
+    let mut entry_facts = Vec::new();
+    entry.write_storage(&mut entry_facts).unwrap();
+    let entry_facts = String::from_utf8(entry_facts).unwrap();
+    assert!(entry_facts.contains("convention=process-entry\n"));
+    assert!(!entry_facts.contains("preserved:"));
+
+    let v6 = analyze_with_language(&arm, 0x401000, "ARM:LE:32:v6", None).unwrap();
+    assert_eq!(v6.signature.unwrap().preserved.len(), 8);
+}

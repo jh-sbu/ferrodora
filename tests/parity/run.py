@@ -104,6 +104,7 @@ class Target(NamedTuple):
             (self.language.startswith('RISCV:') and not self.language.endswith(':default'))
             or self.language == 'AARCH64:LE:64:AppleSilicon'
             or (self.language.startswith('PowerPC:') and not self.language.endswith(':default'))
+            or (self.language.startswith('ARM:') and self.language not in ('ARM:LE:32:v8', 'ARM:BE:32:v8'))
         ):
             return ['--language', self.language]
         return []
@@ -151,6 +152,15 @@ ANALYSIS = {
     'aapcs64-go-duffzero': Target('go-duffzero', 'AARCH64:LE:64:v8A', 'golang', 'duffzero', automatic=False, sample='aapcs64-go', members=(0x401068,)),
     'aapcs64-go-duffcopy': Target('go-duffcopy', 'AARCH64:LE:64:v8A', 'golang', 'duffcopy', automatic=False, sample='aapcs64-go', members=(0x401074,)),
     'aapcs': AAPCS,
+    'aapcs-softfp': AAPCS._replace(abi='aapcs-softfp', prototype='__stdcall_softfp', automatic=False, sample='aapcs'),
+    'aapcs-win': AAPCS._replace(abi='aapcs-win', compiler='windows', automatic=False, sample='aapcs'),
+    'aapcs-apcs': AAPCS._replace(abi='aapcs-softfp', compiler='apcs', automatic=False, sample='aapcs'),
+    'aapcs-apcs-gnu': AAPCS._replace(abi='apcs-gnu', compiler='apcs', prototype='__gnu_stdcall', automatic=False, sample='aapcs'),
+    'aapcs-entry': AAPCS._replace(abi='process-entry', prototype='processEntry', automatic=False, sample='aapcs', members=(0x401048,)),
+    'aapcs-v7': AAPCS._replace(language='ARM:LE:32:v7', sample='aapcs'),
+    'aapcs-v6': AAPCS._replace(language='ARM:LE:32:v6', sample='aapcs'),
+    'aapcs-v6-be': AAPCS._replace(language='ARM:BE:32:v6', sample='aapcs-be'),
+    'aapcs-v4t': AAPCS._replace(language='ARM:LE:32:v4t', sample='aapcs', members=(0x401000, 0x401048, 0x401050)),
     'rv32': RISCV32,
     'rv64': RISCV64,
     'o32': MIPS_O32,

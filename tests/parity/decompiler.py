@@ -205,8 +205,9 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
     if receiver:
         strip = '__thiscall'
     elif prototype and prototype != '__cdecl' and (
-        prototype in ('__stdcall', '__nonwindowcall', 'abi0', 'gcwrite_batch',
-                      'gcwrite_buffered', 'duffzero', 'duffcopy')
+        prototype in ('__stdcall', '__stdcall_softfp', '__gnu_stdcall', 'processEntry',
+                      '__nonwindowcall', 'abi0', 'gcwrite_batch', 'gcwrite_buffered',
+                      'duffzero', 'duffcopy')
         or kind in ('fastcall', 'thiscall', 'win32-cdecl')
     ):
         strip = prototype
