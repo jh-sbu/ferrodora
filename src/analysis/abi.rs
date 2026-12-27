@@ -27,6 +27,7 @@ pub enum CallingConvention {
     PowerPc64,
     Msp430,
     Sparc,
+    SparcNonWindow,
     LoongArch,
 }
 
@@ -49,6 +50,7 @@ impl fmt::Display for CallingConvention {
             Self::PowerPc64 => "ppc64",
             Self::Msp430 => "msp430",
             Self::Sparc => "sparc",
+            Self::SparcNonWindow => "sparc-nonwindow",
             Self::LoongArch => "loongarch",
         })
     }
@@ -831,6 +833,14 @@ const fn sparc_saved(w: u32) -> [NamedRegister; 26] {
 }
 const SPARC32_PARAMS: [NamedRegister; 6] = sparc_params(4);
 const SPARC64_PARAMS: [NamedRegister; 6] = sparc_params(8);
+const SPARC64_NONWINDOW_PARAMS: [NamedRegister; 6] = [
+    gpr(0, 1, 8, "g1"),
+    gpr(0, 2, 8, "g2"),
+    gpr(0, 3, 8, "g3"),
+    gpr(0, 4, 8, "g4"),
+    gpr(0, 5, 8, "g5"),
+    gpr(0, 6, 8, "g6"),
+];
 const SPARC32_SAVED: [NamedRegister; 26] = sparc_saved(4);
 const SPARC64_SAVED: [NamedRegister; 26] = sparc_saved(8);
 const fn sparc(width: u32) -> Abi {
@@ -854,6 +864,20 @@ const fn sparc(width: u32) -> Abi {
         // SPARC V9 adds a 2047-byte bias to the 176-byte frame.
         stack_param_offset: if width == 4 { 0x5c } else { 0x8af },
         stack_param_align: width as i64,
+    }
+}
+const fn sparc_nonwindow() -> Abi {
+    Abi {
+        convention: CallingConvention::SparcNonWindow,
+        alias_of: None,
+        stack_pointer: gpr(0, 14, 8, "sp"),
+        return_register: gpr(0, 0, 8, "g0"),
+        return_address_register: None,
+        param_registers: &SPARC64_NONWINDOW_PARAMS,
+        callee_saved: &SPARC64_SAVED,
+        extrapop: 0,
+        stack_param_offset: 0x8af,
+        stack_param_align: 8,
     }
 }
 
@@ -1010,6 +1034,9 @@ impl Abi {
             abi.alias_of = Some(abi.convention);
             abi.convention = convention;
             return Some(abi);
+        }
+        if arch == Architecture::Sparc64 && convention == CallingConvention::SparcNonWindow {
+            return Some(sparc_nonwindow());
         }
         Self::for_target(arch, convention == CallingConvention::Win64)
             .filter(|abi| abi.convention == convention)
@@ -1257,8 +1284,10 @@ impl Abi {
         }
         let end = v.offset.saturating_add(u64::from(v.size));
         // Backing slots for the previous SPARC window survive nested calls.
-        if self.model() == CallingConvention::Sparc
-            && v.offset >= 0x500
+        if matches!(
+            self.model(),
+            CallingConvention::Sparc | CallingConvention::SparcNonWindow
+        ) && v.offset >= 0x500
             && end <= 0x500 + 16 * u64::from(self.stack_pointer.varnode.size)
         {
             return true;
@@ -1470,7 +1499,10 @@ impl FunctionSignature {
             if !written_callee_saved.contains(&reg.varnode)
                 || (abi.model() == CallingConvention::Aapcs && reg.name == "pc")
                 // SLEIGH uses this synthetic flag to mark a completed RESTORE.
-                || (abi.model() == CallingConvention::Sparc && reg.name == "didrestore")
+                || (matches!(
+                    abi.model(),
+                    CallingConvention::Sparc | CallingConvention::SparcNonWindow
+                ) && reg.name == "didrestore")
             {
                 preserved.push(reg);
                 continue;

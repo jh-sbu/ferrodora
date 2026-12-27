@@ -461,6 +461,21 @@ class DecompilerParity(unittest.TestCase):
         with self.assertRaises(ValueError):
             c_facts('sparc64', {addr: reference[addr].replace('40104c', '401048')})
 
+    def test_sparc64_nonwindow_checks_store_and_operands(self):
+        ghidra = {
+            ENTRY: 'void __nonwindowcall store_mix(ulonglong *p, ulonglong a, ulonglong b, ulonglong c, ulonglong d, ulonglong e, ulonglong f, ulonglong g) { *p = a ^ b ^ c ^ d ^ e ^ f ^ g; return; }',
+            0x401028: 'void __nonwindowcall store_word(uint *p, uint v) { *p = v; return; }',
+        }
+        expr = 'a'
+        for name in 'bcdefg':
+            expr = f'((uint64_t)((uint64_t){expr} ^ {name}))'
+        ferro = {
+            ENTRY: f'void sub_401000(uint64_t *p, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g) {{ store64(p, {expr}); return; }}',
+            0x401028: 'void sub_401028(uint32_t *p, uint32_t v) { store32(p, v); return; }',
+        }
+        self.check_changes('sparc64-nonwindow', ghidra, ferro, [('store64', 'store32'), ('^ g', '| g')], ENTRY)
+        self.check_changes('sparc64-nonwindow', ghidra, ferro, [('store32', 'store16'), ('p, v', 'v, p')], 0x401028)
+
     def test_automatic_selection_must_match_explicit(self):
         for abi, fixture in [('sysv-amd64', 'typed.elf'), ('win64', 'win64.pe'), ('x86-stdcall', 'stdcall.pe'),
                              ('x86-cdecl', 'cdecl.elf'), ('aapcs64', 'aapcs64.elf'),

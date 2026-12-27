@@ -17,6 +17,7 @@ EXTRA_ENTRIES = {
     'msp430x': (0x4006, 0x400e),
     'sparc32': (0x401028, 0x401030, 0x401038),
     'sparc64': (0x401028, 0x401030, 0x401038, 0x401044),
+    'sparc64-nonwindow': (0x401028,),
     **dict.fromkeys(('la32f', 'la32d', 'la64f', 'la64d'),
                     (0x401030, 0x401038, 0x401040, 0x401048, 0x401050, 0x401058)),
     **dict.fromkeys(('stdcall', 'fastcall', 'thiscall', 'win32-cdecl'), (0x401020, 0x401030, 0x401040)),
@@ -187,9 +188,15 @@ def msp_body(body, width):
 
 def c_facts(kind, functions, *, receiver=False):
     """Normalize one export independently. Function names map to entry addresses."""
-    if receiver or kind in ('fastcall', 'thiscall', 'win32-cdecl'):
+    if receiver or kind in ('fastcall', 'thiscall', 'win32-cdecl', 'sparc64-nonwindow'):
         # The prototype name is checked independently in the ABI facts.
-        keyword = '__thiscall' if receiver else '__' + kind.removeprefix('win32-')
+        keyword = (
+            '__thiscall'
+            if receiver
+            else '__nonwindowcall'
+            if kind == 'sparc64-nonwindow'
+            else '__' + kind.removeprefix('win32-')
+        )
         functions = {addr: re.sub(rf'^(\s*\w+\s+(?:\*\s*)?){keyword}\s+', r'\1', code)
                      for addr, code in functions.items()}
     if kind == 'sparc64':
@@ -199,7 +206,7 @@ def c_facts(kind, functions, *, receiver=False):
                                   r'/\* WARNING: Removing unreachable block \(ram,0x0040104c\) \*/ ', '', code)
                      if addr == 0x401044 else code for addr, code in functions.items()}
     types = LONG32_TYPES if kind in (
-        'sparc32', 'sparc64', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
+        'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'rv32', 'o32', 'ppc32',
     ) else TYPES
     if kind in ('msp-abi', 'msp430x'):
@@ -263,7 +270,13 @@ def c_facts(kind, functions, *, receiver=False):
                 expr = f'( ( {width} ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'return {expr} ;':
                 body = 'return ' + ' ^ '.join(f'arg{i}' for i in range(arity)) + ' ;'
-        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind == 'thiscall')):
+        if kind == 'sparc64-nonwindow' and addr == entry_for(kind) and result == 'void' and args == ['u64*'] + ['u64'] * 7:
+            expr = 'arg1'
+            for i in range(2, 8):
+                expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
+            if body == f'store64 ( arg0 , {expr} ) ; return ;':
+                body = '* arg0 = ' + ' ^ '.join(f'arg{i}' for i in range(1, 8)) + ' ; return ;'
+        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow'))):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

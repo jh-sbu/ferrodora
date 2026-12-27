@@ -799,7 +799,12 @@ impl Builder {
             conditional |= matches!(op.opcode, Opcode::Branch | Opcode::Cbranch);
         }
         if ins.flow == Flow::Return {
-            if let Some(v) = return_register(arch) {
+            if let Some(v) = self
+                .abi
+                .as_ref()
+                .map(|a| a.return_register.varnode)
+                .or_else(|| return_register(arch))
+            {
                 let id = self.register(start, v);
                 self.graph.returns.insert(pc, id);
             }

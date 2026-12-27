@@ -1719,3 +1719,21 @@ fn loongarch_flags_select_saved_fp_width_independently_of_word_width() {
         assert!(pred.ends_with(&format!("return=register:{:x}:1\n", 0x100 + 4 * word)));
     }
 }
+
+#[test]
+fn sparc64_nonwindowcall_uses_global_inputs_and_void_return() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention};
+    let bytes = include_bytes!("parity/fixtures/sparc64-nonwindow.elf");
+    let program = Program::from_bytes(bytes).unwrap();
+    let f = analyze_with_convention(&program, 0x401000, CallingConvention::SparcNonWindow).unwrap();
+    let mut facts = Vec::new();
+    f.write_storage(&mut facts).unwrap();
+    let facts = String::from_utf8(facts).unwrap();
+    assert!(facts.starts_with("convention=sparc-nonwindow\nextrapop=0\nsp=register:70:8\n"));
+    assert!(facts.contains("param:0=register:8:8\nparam:1=register:10:8\n"));
+    assert!(facts.contains("param:5=register:30:8\nparam:6=stack:8af:8\nparam:7=stack:8b7:8\n"));
+    assert!(facts.ends_with("return=void\n"));
+    assert!(
+        Abi::for_convention(Architecture::Sparc32, CallingConvention::SparcNonWindow).is_none()
+    );
+}

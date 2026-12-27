@@ -99,11 +99,18 @@ check a native-width read and a 32-bit write through o0 in return delay slots.
 Rust tests check that the alias preserves the register window and the
 `didrestore` flag under the same rules as the parent model.
 
+The `sparc64-nonwindow` case (`--abi sparc-nonwindow`) covers `sparc:BE:64:default` /
+`default` / `__nonwindowcall` on `sparc64-nonwindow.elf`, checking all six global
+argument registers (`g1`–`g6`), two biased stack arguments (`0x8af`, `0x8b7`),
+all 25 preserved registers, void return storage and a 32-bit narrow global input.
+All five selectable names across both SPARC language/compiler pairs now have
+headless Ghidra comparisons.
+
 A SPARC32 SAVE / XOR / RET / RESTORE example is retained in
 [`tests/abi_signature.rs`](../../abi_signature.rs). Ghidra recovered a
 joined o1:o0 result for it while Ferrodora recovered o0. The Rust test
 checks register rotation and frame balance. Joined returns, nested
-windows, floating-point slots and `__nonwindowcall` remain open.
+windows and floating-point slots remain in the broader feature plan.
 
 See the [headless comparisons](../README.md#msp430-sparc-and-loongarch-storage) for fixtures and counts.
 

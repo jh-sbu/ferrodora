@@ -339,7 +339,7 @@ register preservation across calls.
 | MIPS | `mips-o32` or `mips64` by register width | `thiscall` |
 | PowerPC | `ppc32` or `ppc64` by register width | `thiscall` |
 | MSP430 and MSP430X | `msp430` | `thiscall` |
-| SPARC V9 | `sparc` | `thiscall` |
+| SPARC V9 | `sparc` | `sparc-nonwindow` (64-bit), `thiscall` |
 | LoongArch | `loongarch` | `thiscall` |
 
 On PE32, automatic analysis scores live ECX, EDX and stack inputs against

@@ -18,6 +18,7 @@ HASHES = {
     'msp430x.elf': '14440bc612f4cb117eb0035cf7b4b19316e80056d3c39adb12c7c5d7bf48f144',
     'msp-abi.elf': '62fe3489253a916a9d2fb99b982872404c5e1ac90d06e222f9e125568cd0bf3b',
     'sparc64.elf': 'f6dba0bd5d093270ee0c901c92ce3eecdf63555ec023831f53e2448bfaa2b0a9',
+    'sparc64-nonwindow.elf': '1596c7da3c3ce9e3d59169f903a5a630c1e56a4c4a06e96db8a3f6170c5af77d',
     'sparc32.elf': '24e9cd21b4edd1ccbd4dbaeb3a1734312e89e9a0f65530bbc7067a1812fbc7f3',
     'la64f.elf': '9a4da4a426f4a006f59ef33771dbbca673fe66a1f0bb7579c84dead696518518',
     'la64d.elf': '005f9743995af4da84b61e4bf4ffb8691ddd459c3988bc9e6349b096d36522da',
@@ -117,6 +118,7 @@ ANALYSIS = {
     'msp430x': Target('msp430', 'TI_MSP430X:LE:32:default', 'default', '__stdcall'),
     'sparc32': Target('sparc', 'sparc:BE:32:default', 'default', '__stdcall'),
     'sparc64': Target('sparc', 'sparc:BE:64:default', 'default', '__stdcall'),
+    'sparc64-nonwindow': Target('sparc-nonwindow', 'sparc:BE:64:default', 'default', '__nonwindowcall', automatic=False),
     **{f'la{bits}{fp}': Target('loongarch', f'Loongarch:LE:{bits}:{model}{fp}', 'default', '__stdcall')
        for bits, model in [(32, 'ilp32'), (64, 'lp64')] for fp in 'fd'},
     **{case + suffix: Target('x86-' + cc, 'x86:LE:32:default', compiler, '__' + cc,
