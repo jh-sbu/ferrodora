@@ -17,25 +17,35 @@ pub enum CallingConvention {
     Win64Thiscall,
     Cdecl,
     X86Cdecl,
+    X86Win32Cdecl,
+    X86CdeclF,
     X86Stdcall,
     X86Fastcall,
     X86Thiscall,
+    X86Win32Auto,
     X86Regparm1,
     X86Regparm2,
     X86Regparm3,
     X86GccThiscall,
     X86BorlandFastcall,
+    X86BorlandStdcall,
+    X86BorlandCdecl,
+    X86BorlandThiscall,
+    X86DelphiThiscall,
+    X86BorlandAuto,
     X86_16StdcallNear,
     X86_16CdeclNear,
     X86_16StdcallFar,
     X86_16CdeclFar,
     X86_16Regcall,
+    X86_16Thiscall,
     /// Ghidra’s __thiscall alias of a register-based default model.
     Thiscall,
     /// Explicit __stdcall alias on models where __stdcall aliases the default.
     Stdcall,
     Aapcs64,
     GoAbiInternal,
+    GoThiscall,
     GoAbi0,
     GoGcWriteBatch,
     GoGcWriteBuffered,
@@ -72,23 +82,33 @@ impl fmt::Display for CallingConvention {
             Self::Win64Thiscall => "win64-thiscall",
             Self::Cdecl => "cdecl",
             Self::X86Cdecl => "x86-cdecl",
+            Self::X86Win32Cdecl => "x86-win32-cdecl",
+            Self::X86CdeclF => "x86-cdeclf",
             Self::X86Stdcall => "x86-stdcall",
             Self::X86Fastcall => "x86-fastcall",
             Self::X86Thiscall => "x86-thiscall",
+            Self::X86Win32Auto => "x86-win32-auto",
             Self::X86Regparm1 => "x86-regparm1",
             Self::X86Regparm2 => "x86-regparm2",
             Self::X86Regparm3 => "x86-regparm3",
             Self::X86GccThiscall => "x86-gcc-thiscall",
             Self::X86BorlandFastcall => "x86-borland-fastcall",
+            Self::X86BorlandStdcall => "x86-borland-stdcall",
+            Self::X86BorlandCdecl => "x86-borland-cdecl",
+            Self::X86BorlandThiscall => "x86-borland-thiscall",
+            Self::X86DelphiThiscall => "x86-delphi-thiscall",
+            Self::X86BorlandAuto => "x86-borland-auto",
             Self::X86_16StdcallNear => "x86-16-stdcall-near",
             Self::X86_16CdeclNear => "x86-16-cdecl-near",
             Self::X86_16StdcallFar => "x86-16-stdcall-far",
             Self::X86_16CdeclFar => "x86-16-cdecl-far",
             Self::X86_16Regcall => "x86-16-regcall",
+            Self::X86_16Thiscall => "x86-16-thiscall",
             Self::Thiscall => "thiscall",
             Self::Stdcall => "stdcall",
             Self::Aapcs64 => "aapcs64",
             Self::GoAbiInternal => "go-abi-internal",
+            Self::GoThiscall => "go-thiscall",
             Self::GoAbi0 => "go-abi0",
             Self::GoGcWriteBatch => "go-gcwrite-batch",
             Self::GoGcWriteBuffered => "go-gcwrite-buffered",
@@ -213,6 +233,69 @@ const X86_32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x18, 4, "ESI"),
     reg(0x1c, 4, "EDI"),
 ];
+const X86_32_BORLAND_DF_SAVED: &[NamedRegister] = &[
+    reg(0x0c, 4, "EBX"),
+    reg(0x10, 4, "ESP"),
+    reg(0x14, 4, "EBP"),
+    reg(0x18, 4, "ESI"),
+    reg(0x1c, 4, "EDI"),
+    reg(0x20a, 1, "DF"),
+];
+const X86_32_SYSCALL_PARAMS: &[NamedRegister] = &[
+    reg(0x0c, 4, "EBX"),
+    reg(0x04, 4, "ECX"),
+    reg(0x08, 4, "EDX"),
+    reg(0x18, 4, "ESI"),
+    reg(0x1c, 4, "EDI"),
+    reg(0x14, 4, "EBP"),
+];
+const X86_32_SYSCALL_SAVED: &[NamedRegister] = &[
+    reg(0x04, 4, "ECX"),
+    reg(0x08, 4, "EDX"),
+    reg(0x0c, 4, "EBX"),
+    reg(0x10, 4, "ESP"),
+    reg(0x14, 4, "EBP"),
+    reg(0x18, 4, "ESI"),
+    reg(0x1c, 4, "EDI"),
+    reg(0x20a, 1, "DF"),
+];
+const X86_32_PROCESS_ENTRY_PARAMS: &[NamedRegister] = &[reg(0x08, 4, "EDX")];
+const X86_32_PROCESS_ENTRY_SAVED: &[NamedRegister] = &[reg(0x10, 4, "ESP")];
+const X86_32_GO_MIN_SAVED: &[NamedRegister] = &[reg(0x10, 4, "ESP"), reg(0x14, 4, "EBP")];
+const X86_32_GO_ALL_SAVED: &[NamedRegister] = &[
+    reg(0x00, 4, "EAX"),
+    reg(0x04, 4, "ECX"),
+    reg(0x08, 4, "EDX"),
+    reg(0x0c, 4, "EBX"),
+    reg(0x10, 4, "ESP"),
+    reg(0x14, 4, "EBP"),
+    reg(0x18, 4, "ESI"),
+];
+const X86_32_GO_GCWRITE_BATCH_PARAMS: &[NamedRegister] = &[reg(0x1c, 4, "EDI")];
+const X86_32_GO_GCWRITE_BUFFERED_PARAMS: &[NamedRegister] =
+    &[reg(0x00, 4, "EAX"), reg(0x1c, 4, "EDI")];
+const X86_32_GO_DUFFZERO_PARAMS: &[NamedRegister] = &[reg(0x1c, 4, "EDI"), reg(0x00, 4, "EAX")];
+const X86_32_GO_DUFFCOPY_PARAMS: &[NamedRegister] = &[reg(0x1c, 4, "EDI"), reg(0x18, 4, "ESI")];
+const X86_64_COMPAT32_SYSCALL_PARAMS: &[NamedRegister] = &[
+    reg(0x18, 4, "EBX"),
+    reg(0x08, 4, "ECX"),
+    reg(0x10, 4, "EDX"),
+    reg(0x30, 4, "ESI"),
+    reg(0x38, 4, "EDI"),
+    reg(0x28, 4, "EBP"),
+];
+const X86_64_COMPAT32_SYSCALL_SAVED: &[NamedRegister] = &[
+    reg(0x08, 4, "ECX"),
+    reg(0x10, 4, "EDX"),
+    reg(0x18, 4, "EBX"),
+    reg(0x20, 4, "ESP"),
+    reg(0x28, 4, "EBP"),
+    reg(0x30, 4, "ESI"),
+    reg(0x38, 4, "EDI"),
+    reg(0x20a, 1, "DF"),
+];
+const X86_64_COMPAT32_PROCESS_ENTRY_PARAMS: &[NamedRegister] = &[reg(0x10, 4, "EDX")];
+const X86_64_COMPAT32_PROCESS_ENTRY_SAVED: &[NamedRegister] = &[reg(0x20, 4, "ESP")];
 
 const WIN32_PARAMS: &[NamedRegister] = &[reg(4, 4, "ECX"), reg(8, 4, "EDX")];
 const WIN32_CALLEE_SAVED: &[NamedRegister] = &[
@@ -305,6 +388,51 @@ const X86_64_GO_SAVED: &[NamedRegister] = &[
     reg(0x10, 8, "RDX"),
     reg(0x20, 8, "RSP"),
     reg(0x28, 8, "RBP"),
+    reg(0xb0, 8, "R14"),
+];
+const X86_64_GO_GCWRITE_BATCH_PARAMS: &[NamedRegister] = &[reg(0x98, 8, "R11")];
+const X86_64_GO_GCWRITE_BUFFERED_PARAMS: &[NamedRegister] =
+    &[reg(0x00, 8, "RAX"), reg(0x38, 8, "RDI")];
+const X86_64_GO_DUFFZERO_PARAMS: &[NamedRegister] = &[reg(0x38, 8, "RDI")];
+const X86_64_GO_DUFFCOPY_PARAMS: &[NamedRegister] = &[reg(0x38, 8, "RDI"), reg(0x30, 8, "RSI")];
+const X86_64_GO_GCWRITE_BATCH_SAVED: &[NamedRegister] = &[
+    reg(0x00, 8, "RAX"),
+    reg(0x08, 8, "RCX"),
+    reg(0x10, 8, "RDX"),
+    reg(0x18, 8, "RBX"),
+    reg(0x20, 8, "RSP"),
+    reg(0x28, 8, "RBP"),
+    reg(0x30, 8, "RSI"),
+    reg(0x80, 8, "R8"),
+    reg(0x88, 8, "R9"),
+    reg(0x90, 8, "R10"),
+    reg(0xb0, 8, "R14"),
+];
+const X86_64_GO_ALL_SAVED: &[NamedRegister] = &[
+    reg(0x00, 8, "RAX"),
+    reg(0x08, 8, "RCX"),
+    reg(0x10, 8, "RDX"),
+    reg(0x18, 8, "RBX"),
+    reg(0x20, 8, "RSP"),
+    reg(0x28, 8, "RBP"),
+    reg(0x30, 8, "RSI"),
+    reg(0x80, 8, "R8"),
+    reg(0x88, 8, "R9"),
+    reg(0x90, 8, "R10"),
+    reg(0x98, 8, "R11"),
+    reg(0xb0, 8, "R14"),
+];
+const X86_64_GO_DUFFCOPY_SAVED: &[NamedRegister] = &[
+    reg(0x00, 8, "RAX"),
+    reg(0x08, 8, "RCX"),
+    reg(0x10, 8, "RDX"),
+    reg(0x18, 8, "RBX"),
+    reg(0x20, 8, "RSP"),
+    reg(0x28, 8, "RBP"),
+    reg(0x80, 8, "R8"),
+    reg(0x88, 8, "R9"),
+    reg(0x90, 8, "R10"),
+    reg(0x98, 8, "R11"),
     reg(0xb0, 8, "R14"),
 ];
 const X86_16_REGCALL_PARAMS: &[NamedRegister] = &[
@@ -1394,7 +1522,11 @@ impl CallingConvention {
     pub(super) fn has_receiver(self) -> bool {
         matches!(
             self,
-            Self::X86Thiscall | Self::Thiscall | Self::Win64Thiscall
+            Self::X86Thiscall
+                | Self::Thiscall
+                | Self::Win64Thiscall
+                | Self::GoThiscall
+                | Self::X86DelphiThiscall
         )
     }
 
@@ -1404,7 +1536,10 @@ impl CallingConvention {
             Self::X86Stdcall
                 | Self::X86Fastcall
                 | Self::X86Thiscall
+                | Self::X86Win32Auto
                 | Self::X86BorlandFastcall
+                | Self::X86BorlandStdcall
+                | Self::X86BorlandAuto
                 | Self::X86_16StdcallNear
                 | Self::X86_16StdcallFar
         )
@@ -1466,20 +1601,167 @@ impl Abi {
     ) -> Option<Self> {
         if matches!(arch, Architecture::X86_32 | Architecture::X86_64Compat32) {
             let compat = arch == Architecture::X86_64Compat32;
+            let sp = if compat {
+                reg(0x20, 4, "ESP")
+            } else {
+                reg(0x10, 4, "ESP")
+            };
+            match convention {
+                CallingConvention::Syscall => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: sp,
+                        return_register: Some(reg(0, 4, "EAX")),
+                        return_address_register: None,
+                        param_registers: if compat {
+                            X86_64_COMPAT32_SYSCALL_PARAMS
+                        } else {
+                            X86_32_SYSCALL_PARAMS
+                        },
+                        callee_saved: if compat {
+                            X86_64_COMPAT32_SYSCALL_SAVED
+                        } else {
+                            X86_32_SYSCALL_SAVED
+                        },
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::ProcessEntry => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: sp,
+                        return_register: Some(reg(0, 4, "EAX")),
+                        return_address_register: Some(if compat {
+                            reg(0x28, 4, "EBP")
+                        } else {
+                            reg(0x14, 4, "EBP")
+                        }),
+                        param_registers: if compat {
+                            X86_64_COMPAT32_PROCESS_ENTRY_PARAMS
+                        } else {
+                            X86_32_PROCESS_ENTRY_PARAMS
+                        },
+                        callee_saved: if compat {
+                            X86_64_COMPAT32_PROCESS_ENTRY_SAVED
+                        } else {
+                            X86_32_PROCESS_ENTRY_SAVED
+                        },
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::GoAbi0 if !compat => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: sp,
+                        return_register: None,
+                        return_address_register: None,
+                        param_registers: &[],
+                        callee_saved: X86_32_GO_MIN_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::GoGcWriteBatch if !compat => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: sp,
+                        return_register: Some(reg(0x1c, 4, "EDI")),
+                        return_address_register: None,
+                        param_registers: X86_32_GO_GCWRITE_BATCH_PARAMS,
+                        callee_saved: X86_32_GO_ALL_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::GoGcWriteBuffered if !compat => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: sp,
+                        return_register: None,
+                        return_address_register: None,
+                        param_registers: X86_32_GO_GCWRITE_BUFFERED_PARAMS,
+                        callee_saved: X86_32_GO_ALL_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::GoDuffZero if !compat => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: sp,
+                        return_register: Some(reg(0x1c, 4, "EDI")),
+                        return_address_register: None,
+                        param_registers: X86_32_GO_DUFFZERO_PARAMS,
+                        callee_saved: X86_32_GO_MIN_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::GoDuffCopy if !compat => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: sp,
+                        return_register: None,
+                        return_address_register: None,
+                        param_registers: X86_32_GO_DUFFCOPY_PARAMS,
+                        callee_saved: X86_32_GO_MIN_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                _ => {}
+            }
             let windows = match convention {
                 CallingConvention::X86Cdecl => matches!(format, Format::Pe(_)),
-                CallingConvention::X86Stdcall
+                CallingConvention::X86Win32Cdecl
+                | CallingConvention::X86Stdcall
                 | CallingConvention::X86Fastcall
-                | CallingConvention::X86Thiscall => true,
-                CallingConvention::X86Regparm1
+                | CallingConvention::X86Thiscall
+                | CallingConvention::X86Win32Auto => true,
+                CallingConvention::X86CdeclF
+                | CallingConvention::X86Regparm1
                 | CallingConvention::X86Regparm2
                 | CallingConvention::X86Regparm3
                 | CallingConvention::X86GccThiscall
-                | CallingConvention::X86BorlandFastcall => false,
+                | CallingConvention::X86BorlandFastcall
+                | CallingConvention::X86BorlandStdcall
+                | CallingConvention::X86BorlandCdecl
+                | CallingConvention::X86BorlandThiscall
+                | CallingConvention::X86DelphiThiscall
+                | CallingConvention::X86BorlandAuto => false,
                 _ => return None,
             };
             let mut abi = Self::for_target(arch, windows)?;
             abi.convention = convention;
+            if convention == CallingConvention::X86CdeclF {
+                abi.return_register = None;
+            }
+            if convention == CallingConvention::X86DelphiThiscall {
+                abi.alias_of = Some(CallingConvention::X86BorlandFastcall);
+            }
+            if matches!(
+                convention,
+                CallingConvention::X86BorlandStdcall | CallingConvention::X86BorlandCdecl
+            ) && !compat
+            {
+                abi.callee_saved = X86_32_BORLAND_DF_SAVED;
+            }
             if compat && windows {
                 abi.callee_saved = X86_64_COMPAT32_WIN_CALLEE_SAVED;
             }
@@ -1494,11 +1776,14 @@ impl Abi {
                 X86_32_REGPARM_PARAMS
             };
             abi.param_registers = match convention {
-                CallingConvention::X86Fastcall => win_params,
+                CallingConvention::X86Fastcall | CallingConvention::X86Win32Auto => win_params,
                 CallingConvention::X86Thiscall => &win_params[..1],
                 CallingConvention::X86Regparm1 => &regparm[..1],
                 CallingConvention::X86Regparm2 => &regparm[..2],
-                CallingConvention::X86Regparm3 | CallingConvention::X86BorlandFastcall => regparm,
+                CallingConvention::X86Regparm3
+                | CallingConvention::X86BorlandFastcall
+                | CallingConvention::X86DelphiThiscall
+                | CallingConvention::X86BorlandAuto => regparm,
                 _ => &[],
             };
             return Some(abi);
@@ -1522,6 +1807,18 @@ impl Abi {
                         stack_param_align: 2,
                     })
                 }
+                CallingConvention::X86_16Thiscall => Some(Self {
+                    convention,
+                    alias_of: Some(CallingConvention::X86_16StdcallNear),
+                    stack_pointer: reg(0x10, 2, "SP"),
+                    return_register: Some(reg(0, 2, "AX")),
+                    return_address_register: None,
+                    param_registers: &[],
+                    callee_saved: X86_16_CALLEE_SAVED,
+                    extrapop: 2,
+                    stack_param_offset: 2,
+                    stack_param_align: 2,
+                }),
                 CallingConvention::X86_16StdcallFar | CallingConvention::X86_16CdeclFar => {
                     Some(Self {
                         convention,
@@ -1620,6 +1917,20 @@ impl Abi {
                         stack_param_align: 1,
                     });
                 }
+                CallingConvention::GoThiscall => {
+                    return Some(Self {
+                        convention,
+                        alias_of: Some(CallingConvention::GoAbiInternal),
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: Some(reg(0, 8, "RAX")),
+                        return_address_register: None,
+                        param_registers: X86_64_GO_ABI_INTERNAL_PARAMS,
+                        callee_saved: X86_64_GO_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 8,
+                        stack_param_align: 1,
+                    });
+                }
                 CallingConvention::GoAbi0 => {
                     return Some(Self {
                         convention,
@@ -1629,6 +1940,62 @@ impl Abi {
                         return_address_register: None,
                         param_registers: &[],
                         callee_saved: X86_64_GO_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 8,
+                        stack_param_align: 8,
+                    });
+                }
+                CallingConvention::GoGcWriteBatch => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: Some(reg(0x98, 8, "R11")),
+                        return_address_register: None,
+                        param_registers: X86_64_GO_GCWRITE_BATCH_PARAMS,
+                        callee_saved: X86_64_GO_GCWRITE_BATCH_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 8,
+                        stack_param_align: 8,
+                    });
+                }
+                CallingConvention::GoGcWriteBuffered => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: None,
+                        return_address_register: None,
+                        param_registers: X86_64_GO_GCWRITE_BUFFERED_PARAMS,
+                        callee_saved: X86_64_GO_ALL_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 8,
+                        stack_param_align: 8,
+                    });
+                }
+                CallingConvention::GoDuffZero => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: Some(reg(0x38, 8, "RDI")),
+                        return_address_register: None,
+                        param_registers: X86_64_GO_DUFFZERO_PARAMS,
+                        callee_saved: X86_64_GO_ALL_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 8,
+                        stack_param_align: 8,
+                    });
+                }
+                CallingConvention::GoDuffCopy => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: Some(reg(0x38, 8, "RDI")),
+                        return_address_register: None,
+                        param_registers: X86_64_GO_DUFFCOPY_PARAMS,
+                        callee_saved: X86_64_GO_DUFFCOPY_SAVED,
                         extrapop: 8,
                         stack_param_offset: 8,
                         stack_param_align: 8,
@@ -2273,11 +2640,20 @@ fn low_bytes(mut reg: Varnode, size: u32, big: bool) -> Varnode {
     reg
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Resolver {
+    Win32,
+    GccRegparm,
+    Borland,
+}
+
 // ScoreProtoModel in Ghidra's fspec.cc charges for missing argument slots
-// and inputs outside a model. Only the number of leading register slots
-// varies across x86win.cspec's three candidates. Keep its order on ties.
-fn resolve_win32(regs: &[Option<u32>], stack: &BTreeMap<i64, u32>) -> (CallingConvention, usize) {
-    use CallingConvention::*;
+// and inputs outside a model. Keep Ghidra's candidate order on ties.
+fn resolve_candidates(
+    candidates: &[(CallingConvention, usize)],
+    regs: &[Option<u32>],
+    stack: &BTreeMap<i64, u32>,
+) -> (CallingConvention, usize) {
     // Cumulative gap cost. Large stack offsets must not cause linear scans.
     fn gap_cost(end: u64) -> u64 {
         match end {
@@ -2288,9 +2664,9 @@ fn resolve_win32(regs: &[Option<u32>], stack: &BTreeMap<i64, u32>) -> (CallingCo
             _ => 38 + 3 * (end - 4),
         }
     }
-    [(X86Stdcall, 0), (X86Fastcall, 2), (X86Thiscall, 1)]
-        .into_iter()
-        .min_by_key(|&(_, count)| {
+    *candidates
+        .iter()
+        .min_by_key(|&&(_, count)| {
             let mut score = 0;
             let mut next = 0;
             for (index, size) in regs.iter().enumerate() {
@@ -2318,10 +2694,40 @@ fn resolve_win32(regs: &[Option<u32>], stack: &BTreeMap<i64, u32>) -> (CallingCo
         .unwrap()
 }
 
+fn resolve_convention(
+    resolver: Resolver,
+    regs: &[Option<u32>],
+    stack: &BTreeMap<i64, u32>,
+) -> (CallingConvention, usize) {
+    use CallingConvention::*;
+    match resolver {
+        Resolver::Win32 => resolve_candidates(
+            &[(X86Stdcall, 0), (X86Fastcall, 2), (X86Thiscall, 1)],
+            regs,
+            stack,
+        ),
+        Resolver::GccRegparm => resolve_candidates(
+            &[
+                (X86Cdecl, 0),
+                (X86Regparm3, 3),
+                (X86Regparm2, 2),
+                (X86Regparm1, 1),
+            ],
+            regs,
+            stack,
+        ),
+        Resolver::Borland => resolve_candidates(
+            &[(X86BorlandStdcall, 0), (X86BorlandFastcall, 3)],
+            regs,
+            stack,
+        ),
+    }
+}
+
 impl FunctionSignature {
     pub(super) fn recover(
         abi: &Abi,
-        win32_trials: Option<&[bool]>,
+        resolver: Option<(Resolver, &[bool])>,
         big: bool,
         pointer_size: u32,
         ssa: &Ssa,
@@ -2343,9 +2749,10 @@ impl FunctionSignature {
                     .collect()
             })
             .unwrap_or_default();
+        let trials = resolver.map(|(_, live)| live);
         for (id, v) in ssa.values.iter().enumerate() {
             if v.definition != Definition::Input
-                || win32_trials.is_some_and(|live| !live[id])
+                || trials.is_some_and(|live| !live[id])
                 || !has_effective_use(ssa, id, &results)
             {
                 continue;
@@ -2381,12 +2788,17 @@ impl FunctionSignature {
             }
         }
 
-        let convention = if win32_trials.is_some() {
-            let (selected, count) = resolve_win32(&reg_sizes, &stack_params);
+        let convention = if let Some((kind, _)) = resolver {
+            let (selected, count) = resolve_convention(kind, &reg_sizes, &stack_params);
             reg_sizes.truncate(count);
             selected
         } else {
             abi.convention
+        };
+        let callee_saved = if convention == CallingConvention::X86BorlandStdcall {
+            X86_32_BORLAND_DF_SAVED
+        } else {
+            abi.callee_saved
         };
         if convention.has_receiver() {
             // Reserve an unused receiver. A narrower observed input is a
@@ -2427,7 +2839,7 @@ impl FunctionSignature {
         let mut preserved = Vec::new();
         let mut saved_registers = Vec::new();
         let mut saved_offsets: BTreeSet<(i64, u32)> = BTreeSet::new();
-        for &reg in abi.callee_saved {
+        for &reg in callee_saved {
             if reg.varnode == abi.stack_pointer.varnode {
                 continue;
             }
@@ -2441,6 +2853,11 @@ impl FunctionSignature {
                     abi.model(),
                     CallingConvention::Sparc | CallingConvention::SparcNonWindow
                 ) && reg.name == "didrestore")
+                // RETF restores the caller's CS from the far return frame.
+                || (matches!(
+                    abi.model(),
+                    CallingConvention::X86_16StdcallFar | CallingConvention::X86_16CdeclFar
+                ) && reg.name == "CS")
             {
                 preserved.push(reg);
                 continue;
@@ -2560,7 +2977,18 @@ impl Function {
         if let Some(ra) = abi.return_address_register {
             writeln!(out, "return_address={}", operand(arch, ra.varnode))?;
         }
-        if abi.model() != CallingConvention::X86BorlandFastcall {
+        if !matches!(
+            abi.model(),
+            CallingConvention::X86BorlandFastcall
+                | CallingConvention::X86BorlandStdcall
+                | CallingConvention::X86BorlandCdecl
+                | CallingConvention::X86BorlandThiscall
+                | CallingConvention::X86_16StdcallNear
+                | CallingConvention::X86_16CdeclNear
+                | CallingConvention::X86_16StdcallFar
+                | CallingConvention::X86_16CdeclFar
+                | CallingConvention::X86_16Regcall
+        ) {
             for slot in &self.frame.slots {
                 if slot.kind == StackSlotKind::ReturnAddress {
                     writeln!(out, "return_address=stack:{:x}:{}", slot.offset, slot.size)?;

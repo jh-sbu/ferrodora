@@ -82,7 +82,12 @@ public class FlowFacts extends GhidraScript {
 
     public void run() throws Exception {
         try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
-            var function = getFunctionAt(toAddr(getScriptArgs().length > 3 ? Long.decode(getScriptArgs()[3]) : 0x401000L));
+            var entryAddr = toAddr(getScriptArgs().length > 3 ? Long.decode(getScriptArgs()[3]) : 0x401000L);
+            if (getFunctionAt(entryAddr) == null) {
+                disassemble(entryAddr);
+                createFunction(entryAddr, null);
+            }
+            var function = getFunctionAt(entryAddr);
             var body = function.getBody();
             out.printf("entry=%x%n", function.getEntryPoint().getOffset());
             for (var range : body)
@@ -155,6 +160,7 @@ public class FlowFacts extends GhidraScript {
             try {
                 // The PE loader annotates exported entries with their RVAs and ordinals.
                 var options = new DecompileOptions();
+                options.grabFromProgram(currentProgram);
                 options.setPRECommentIncluded(false);
                 decompiler.setOptions(options);
                 decompiler.toggleJumpLoads(true);

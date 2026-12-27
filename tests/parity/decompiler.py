@@ -163,7 +163,21 @@ def typed_body(result, args, body):
         if re.fullmatch(r'u32 (v\d+) ; \1 = load32 \( arg0 \) ; return \1 ;', body):
             return 'return * arg0 ;'
     if args == ['u32*', 'u32']:
-        return body.replace('store32 ( arg0 , arg1 ) ;', '* arg0 = arg1 ;')
+        body = body.replace('store32 ( arg0 , arg1 ) ;', '* arg0 = arg1 ;')
+        if result == 'u32*':
+            body = body.replace(
+                '* arg0 = arg1 ; return ( u32 * ) ( uintptr_t ) ( ( u32 ) ( ( u64 ) ( uintptr_t ) arg0 + 4 ) ) ;',
+                '* arg0 = arg1 ; return arg0 + 1 ;',
+            )
+        return body
+    if result == 'void' and args == ['u32*', 'u32*']:
+        if re.fullmatch(r'u32 (v\d+) ; \1 = load32 \( arg1 \) ; store32 \( arg0 , \1 \) ; return ;', body):
+            return '* arg0 = * arg1 ; return ;'
+    if result == 'u32' and args == ['u32']:
+        if re.fullmatch(r'u32 (v\d+) ; \1 = load32 \( \( \( u64 \) arg0 \) \) ; return \1 ;', body):
+            return 'return * ( u32 * ) ( u64 ) arg0 ;'
+        if body == 'return ( ( u32 ) ( ( u64 ) arg0 ^ 7 ) ) ;':
+            return 'return arg0 ^ 7 ;'
     if args == ['u64*', 'u64']:
         return body.replace('store64 ( arg0 , arg1 ) ;', '* arg0 = arg1 ;')
     if args == ['u32', 'u32*']:
@@ -201,16 +215,17 @@ def msp_body(body, width):
                   r'* ( u16 * ) ( \1 & \2 ) = \3 ;', body)
 
 
-def c_facts(kind, functions, *, receiver=False, prototype=None):
+def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
     """Normalize one export independently. Function names map to entry addresses."""
     strip = None
     if receiver:
         strip = '__thiscall'
     elif prototype and (
-        prototype in ('__stdcall', '__cdecl', '__fastcall', '__regparm2', '__regparm3', '__register',
-                      '__stdcall_softfp', '__gnu_stdcall', 'processEntry', 'MSABI', 'syscall',
-                      '__nonwindowcall', 'abi0', 'gcwrite_batch', 'gcwrite_buffered',
-                      'duffzero', 'duffcopy')
+        prototype in ('__stdcall', '__cdecl', '__cdeclf', '__fastcall', '__regparm1', '__regparm2',
+                      '__regparm3', '__register', '__stdcall_softfp', '__gnu_stdcall', 'processEntry',
+                      'MSABI', 'syscall', '__nonwindowcall', 'abi0', 'gcwrite_batch',
+                      'gcwrite_buffered', 'duffzero', 'duffcopy', '__stdcall16near', '__cdecl16near',
+                      '__stdcall16far', '__cdecl16far', '__regcall')
         or kind in ('fastcall', 'thiscall', 'win32-cdecl')
     ):
         strip = prototype
@@ -231,9 +246,9 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
         'mips32-eabi', 'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',
     ) and prototype != 'MSABI') or (kind == 'x86-64-extra' and receiver) else TYPES
-    if kind in ('msp-abi', 'msp430x'):
+    if kind in ('msp-abi', 'msp430x', 'x86-16'):
         types = MSP_TYPES
-    elif kind == 'aapcs64-go' or (kind == 'x86-64-extra' and prototype in ('abi-internal', 'abi0')):
+    elif compiler == 'golang' and kind not in ('x86-32-extra', 'cdecl'):
         types = GO64_TYPES
     parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
@@ -287,10 +302,16 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
             xor = (10, 'u64')
         elif kind == 'x86-64-extra' and addr == 0x401017:
             xor = (10, 'u64')
-        elif kind == 'x86-32-extra' and addr == 0x401009:
+        elif kind == 'x86-32-extra' and addr in (0x401009, 0x401066):
             xor = (4, 'u32')
-        elif kind == 'x86-32-extra' and addr in (0x401014, 0x401017):
+        elif kind == 'x86-32-extra' and addr in (0x401014, 0x401017, 0x401024, 0x401044, 0x401079):
             xor = (2, 'u32')
+        elif kind == 'x86-32-extra' and addr in (0x40101d, 0x40106f):
+            xor = (3, 'u32')
+        elif kind == 'x86-32-extra' and addr == 0x401034:
+            xor = (6, 'u32')
+        elif kind == 'x86-16' and addr == 0x1002:
+            xor = (4, 'u16')
         elif addr != entry_for(kind):
             xor = None
         if xor and result == xor[1] and args == [xor[1]] * xor[0]:

@@ -34,7 +34,7 @@ const USAGE: &str = "Usage
   ferrodora imports [--delay | --bound] FILE
 
 --language selects a compatible language ID.
---abi accepts sysv-amd64, msabi, syscall, win64, win64-thiscall, cdecl, x86-cdecl, x86-stdcall, x86-fastcall, x86-thiscall, x86-regparm1, x86-regparm2, x86-regparm3, x86-gcc-thiscall, x86-borland-fastcall, x86-16-stdcall-near, x86-16-cdecl-near, x86-16-stdcall-far, x86-16-cdecl-far, x86-16-regcall, thiscall, stdcall, aapcs64, go-abi-internal, go-abi0, go-gcwrite-batch, go-gcwrite-buffered, go-duffzero, go-duffcopy, aapcs, aapcs-softfp, apcs-gnu, aapcs-win, process-entry, riscv, mips-o32, mips-eabi, mips-o64, mips-n32, mips64, ppc32, ppc32-mac, ppc64, ppc64-mac, msp430, sparc, sparc-nonwindow or loongarch.
+--abi accepts sysv-amd64, msabi, syscall, win64, win64-thiscall, cdecl, x86-cdecl, x86-win32-cdecl, x86-cdeclf, x86-stdcall, x86-fastcall, x86-thiscall, x86-win32-auto, x86-regparm1, x86-regparm2, x86-regparm3, x86-gcc-thiscall, x86-borland-fastcall, x86-borland-stdcall, x86-borland-cdecl, x86-borland-thiscall, x86-delphi-thiscall, x86-borland-auto, x86-16-stdcall-near, x86-16-cdecl-near, x86-16-stdcall-far, x86-16-cdecl-far, x86-16-regcall, x86-16-thiscall, thiscall, stdcall, aapcs64, go-abi-internal, go-thiscall, go-abi0, go-gcwrite-batch, go-gcwrite-buffered, go-duffzero, go-duffcopy, aapcs, aapcs-softfp, apcs-gnu, aapcs-win, process-entry, riscv, mips-o32, mips-eabi, mips-o64, mips-n32, mips64, ppc32, ppc32-mac, ppc64, ppc64-mac, msp430, sparc, sparc-nonwindow or loongarch.
 Numbers accept decimal and 0x-prefixed hexadecimal. Slice indexes start at zero.
 Read outputs up to 1 MiB as hexadecimal. Use SPACE:BYTE_ADDRESS for another space.";
 const MAX_READ: usize = 1024 * 1024;
@@ -477,7 +477,9 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let (input, args) = match args {
-        [flag, value, rest @ ..] if matches!(command, "info" | "read" | "lift") => {
+        [flag, value, rest @ ..]
+            if matches!(command, "info" | "read" | "lift" | "analyze" | "decompile") =>
+        {
             match flag.to_str() {
                 Some("--raw-x86-64-compat32") if command == "lift" => (
                     Input::Raw(number(value)?, Architecture::X86_64Compat32),
@@ -486,14 +488,20 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("--raw-x86-32") if command == "lift" => {
                     (Input::Raw(number(value)?, Architecture::X86_32), rest)
                 }
-                Some("--raw-x86-32-smm") if command == "lift" => {
+                Some("--raw-x86-32-smm") if matches!(command, "lift" | "analyze" | "decompile") => {
                     (Input::Raw(number(value)?, Architecture::X86_32Smm), rest)
                 }
-                Some("--raw-x86-16-protected") if command == "lift" => (
-                    Input::Raw(number(value)?, Architecture::X86_16Protected),
-                    rest,
-                ),
-                Some("--raw-x86-16-real") if command == "lift" => {
+                Some("--raw-x86-16-protected")
+                    if matches!(command, "lift" | "analyze" | "decompile") =>
+                {
+                    (
+                        Input::Raw(number(value)?, Architecture::X86_16Protected),
+                        rest,
+                    )
+                }
+                Some("--raw-x86-16-real")
+                    if matches!(command, "lift" | "analyze" | "decompile") =>
+                {
                     (Input::Raw(number(value)?, Architecture::X86_16Real), rest)
                 }
                 Some("--raw-aarch64") if command == "lift" => {
@@ -1177,23 +1185,33 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("win64-thiscall") => CallingConvention::Win64Thiscall,
                 Some("cdecl") => CallingConvention::Cdecl,
                 Some("x86-cdecl") => CallingConvention::X86Cdecl,
+                Some("x86-win32-cdecl") => CallingConvention::X86Win32Cdecl,
+                Some("x86-cdeclf") => CallingConvention::X86CdeclF,
                 Some("x86-stdcall") => CallingConvention::X86Stdcall,
                 Some("x86-fastcall") => CallingConvention::X86Fastcall,
                 Some("x86-thiscall") => CallingConvention::X86Thiscall,
+                Some("x86-win32-auto") => CallingConvention::X86Win32Auto,
                 Some("x86-regparm1") => CallingConvention::X86Regparm1,
                 Some("x86-regparm2") => CallingConvention::X86Regparm2,
                 Some("x86-regparm3") => CallingConvention::X86Regparm3,
                 Some("x86-gcc-thiscall") => CallingConvention::X86GccThiscall,
                 Some("x86-borland-fastcall") => CallingConvention::X86BorlandFastcall,
+                Some("x86-borland-stdcall") => CallingConvention::X86BorlandStdcall,
+                Some("x86-borland-cdecl") => CallingConvention::X86BorlandCdecl,
+                Some("x86-borland-thiscall") => CallingConvention::X86BorlandThiscall,
+                Some("x86-delphi-thiscall") => CallingConvention::X86DelphiThiscall,
+                Some("x86-borland-auto") => CallingConvention::X86BorlandAuto,
                 Some("x86-16-stdcall-near") => CallingConvention::X86_16StdcallNear,
                 Some("x86-16-cdecl-near") => CallingConvention::X86_16CdeclNear,
                 Some("x86-16-stdcall-far") => CallingConvention::X86_16StdcallFar,
                 Some("x86-16-cdecl-far") => CallingConvention::X86_16CdeclFar,
                 Some("x86-16-regcall") => CallingConvention::X86_16Regcall,
+                Some("x86-16-thiscall") => CallingConvention::X86_16Thiscall,
                 Some("thiscall") => CallingConvention::Thiscall,
                 Some("stdcall") => CallingConvention::Stdcall,
                 Some("aapcs64") => CallingConvention::Aapcs64,
                 Some("go-abi-internal") => CallingConvention::GoAbiInternal,
+                Some("go-thiscall") => CallingConvention::GoThiscall,
                 Some("go-abi0") => CallingConvention::GoAbi0,
                 Some("go-gcwrite-batch") => CallingConvention::GoGcWriteBatch,
                 Some("go-gcwrite-buffered") => CallingConvention::GoGcWriteBuffered,
@@ -1440,6 +1458,12 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
         }
         Input::Auto => Program::from_bytes(&bytes)?,
     };
+    let language = language.or(match input {
+        Input::Raw(_, Architecture::X86_16Real) => Some("x86:LE:16:Real Mode"),
+        Input::Raw(_, Architecture::X86_16Protected) => Some("x86:LE:16:Protected Mode"),
+        Input::Raw(_, Architecture::X86_32Smm) => Some("x86:LE:32:System Management Mode"),
+        _ => None,
+    });
     let analyze = |entry| match (language, convention) {
         (Some(id), cc) => analysis::analyze_with_language(&program, entry, id, cc),
         (None, Some(abi)) => analysis::analyze_with_convention(&program, entry, abi),

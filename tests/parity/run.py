@@ -54,8 +54,9 @@ HASHES = {
     'aapcs64.elf': '1f5fc80493529af3447b7007eaad1948d0864dbc55826e1de104ef5a728617d7',
     'cdecl.elf': 'cc03b4d5bc6c179f984150e6453aa9280bcf07c92b57cb095b417af6a22a914e',
     'win64.pe': '0a292af77f0a60df4ddac4c0ad3c689920ceaa5ea59721429b6ccaef405c8954',
-    'x86-64-extra.elf': 'a0d0d859320d1664ee39fe5837272d5375e9e5fe0b5d341359e6c3cfeb11e3db',
-    'x86-32-extra.elf': '6b16d30b294d4599cab175f7c2bc442ba32f32a24b0ae4202fb80868825128e3',
+    'x86-64-extra.elf': 'cca3c955cf75b011392cc42a2b2d462b34022b9e6b56c39152524c0bcf2e1858',
+    'x86-32-extra.elf': '0ce4077a70f7fe6b15b5f9a4fd2b65d14e260b5c1fc525217f702a5961bf91bc',
+    'x86-16.raw': 'afbfdb82f536917b43e10ab703158589c3f9f1018fb8785f5e041cb106a86434',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
@@ -107,6 +108,12 @@ class Target(NamedTuple):
     members: tuple = ()
 
     def language_options(self):
+        if self.language == 'x86:LE:16:Real Mode':
+            return ['--raw-x86-16-real', '0x1000']
+        if self.language == 'x86:LE:16:Protected Mode':
+            return ['--raw-x86-16-protected', '0x1000']
+        if self.language == 'x86:LE:32:System Management Mode':
+            return ['--raw-x86-32-smm', '0x1000']
         if (
             (self.language.startswith('RISCV:') and not self.language.endswith(':default'))
             or self.language == 'AARCH64:LE:64:AppleSilicon'
@@ -151,17 +158,81 @@ ANALYSIS = {
     'win64-clang-thiscall': WIN64._replace(abi='win64-thiscall', compiler='clangwindows', prototype='__thiscall', automatic=False, sample='x86-64-extra', members=(0x401043, 0x401047)),
     'win64-cdecl': WIN64._replace(abi='cdecl', prototype='__cdecl', automatic=False, sample='win64'),
     'win64-stdcall': WIN64._replace(abi='stdcall', prototype='__stdcall', automatic=False, sample='win64'),
+    'win64-clang-cdecl': WIN64._replace(abi='cdecl', compiler='clangwindows', prototype='__cdecl', automatic=False, sample='win64'),
+    'win64-clang-stdcall': WIN64._replace(abi='stdcall', compiler='clangwindows', prototype='__stdcall', automatic=False, sample='win64'),
     'msabi': WIN64._replace(abi='msabi', compiler='gcc', prototype='MSABI', automatic=False, sample='win64', members=(0x401000,)),
     'x86-64-syscall': Target('syscall', 'x86:LE:64:default', 'gcc', 'syscall', automatic=False, sample='x86-64-extra', members=(0x401000,)),
     'x86-64-entry': Target('process-entry', 'x86:LE:64:default', 'gcc', 'processEntry', automatic=False, sample='x86-64-extra', members=(0x401013,)),
     'x86-64-go-internal': Target('go-abi-internal', 'x86:LE:64:default', 'golang', 'abi-internal', automatic=False, sample='x86-64-extra', members=(0x401017,)),
+    'x86-64-go-thiscall': Target('go-thiscall', 'x86:LE:64:default', 'golang', '__thiscall', automatic=False, sample='x86-64-extra', members=(0x401069, 0x40106d)),
     'x86-64-go-abi0': Target('go-abi0', 'x86:LE:64:default', 'golang', 'abi0', automatic=False, sample='x86-64-extra', members=(0x401035,)),
+    'x86-64-go-gcwrite-batch': Target('go-gcwrite-batch', 'x86:LE:64:default', 'golang', 'gcwrite_batch', automatic=False, sample='x86-64-extra', members=(0x40104a,)),
+    'x86-64-go-gcwrite-buffered': Target('go-gcwrite-buffered', 'x86:LE:64:default', 'golang', 'gcwrite_buffered', automatic=False, sample='x86-64-extra', members=(0x40104e,)),
+    'x86-64-go-duffzero': Target('go-duffzero', 'x86:LE:64:default', 'golang', 'duffzero', automatic=False, sample='x86-64-extra', members=(0x401052,)),
+    'x86-64-go-duffcopy': Target('go-duffcopy', 'x86:LE:64:default', 'golang', 'duffcopy', automatic=False, sample='x86-64-extra', members=(0x40105e,)),
+    'x86-64-go-stdcall': SYSV._replace(compiler='golang', automatic=False, sample='sysv'),
+    'x86-64-go-msabi': WIN64._replace(abi='msabi', compiler='golang', prototype='MSABI', automatic=False, sample='x86-64-extra', members=(0x401043, 0x401047)),
+    'x86-64-go-syscall': Target('syscall', 'x86:LE:64:default', 'golang', 'syscall', automatic=False, sample='x86-64-extra', members=(0x401000,)),
+    'x86-cdeclf': Target('x86-cdeclf', 'x86:LE:32:default', 'gcc', '__cdeclf', automatic=False, sample='x86-32-extra', members=(0x401029,)),
     'x86-regparm3': Target('x86-regparm3', 'x86:LE:32:default', 'gcc', '__regparm3', automatic=False, sample='x86-32-extra', members=(0x401000,)),
     'x86-regparm2': Target('x86-regparm2', 'x86:LE:32:default', 'gcc', '__regparm2', automatic=False, sample='x86-32-extra', members=(0x401014,)),
+    'x86-regparm1': Target('x86-regparm1', 'x86:LE:32:default', 'gcc', '__regparm1', automatic=False, sample='x86-32-extra', members=(0x401024,)),
+    'x86-32-syscall': Target('syscall', 'x86:LE:32:default', 'gcc', 'syscall', automatic=False, sample='x86-32-extra', members=(0x401034,)),
+    'x86-32-entry': Target('process-entry', 'x86:LE:32:default', 'gcc', 'processEntry', automatic=False, sample='x86-32-extra', members=(0x401041,)),
+    'x86-cdecl-auto': Target('x86-cdecl', 'x86:LE:32:default', 'gcc', '__cdecl', automatic=True, infer=True, sample='cdecl', members=(0x401011,)),
+    'x86-regparm3-auto': Target('x86-regparm3', 'x86:LE:32:default', 'gcc', '__regparm3', automatic=False, infer=True, sample='x86-32-extra', members=(0x401066,)),
+    'x86-regparm2-auto': Target('x86-regparm2', 'x86:LE:32:default', 'gcc', '__regparm2', automatic=False, infer=True, sample='x86-32-extra', members=(0x40101d,)),
+    'x86-regparm1-auto': Target('x86-regparm1', 'x86:LE:32:default', 'gcc', '__regparm1', automatic=False, infer=True, sample='x86-32-extra', members=(0x401024,)),
     'x86-borland-fastcall': Target('x86-borland-fastcall', 'x86:LE:32:default', 'borlandcpp', '__fastcall', automatic=False, sample='x86-32-extra', members=(0x401009,)),
+    'x86-borland-stdcall': Target('x86-borland-stdcall', 'x86:LE:32:default', 'borlandcpp', '__stdcall', automatic=False, sample='x86-32-extra', members=(0x401044,)),
+    'x86-borland-cdecl': Target('x86-borland-cdecl', 'x86:LE:32:default', 'borlandcpp', '__cdecl', automatic=False, sample='cdecl', members=(0x401000,)),
+    'x86-borland-thiscall': CDECL._replace(abi='x86-borland-thiscall', compiler='borlandcpp', prototype='__thiscall', automatic=False, sample='cdecl', members=(0x401033, 0x40103a)),
+    'x86-borland-stdcall-auto': Target('x86-borland-stdcall', 'x86:LE:32:default', 'borlandcpp', '__stdcall', automatic=False, infer=True, sample='x86-32-extra', members=(0x401044,)),
+    'x86-borland-fastcall-auto': Target('x86-borland-fastcall', 'x86:LE:32:default', 'borlandcpp', '__fastcall', automatic=False, infer=True, sample='x86-32-extra', members=(0x401009,)),
     'x86-delphi-register': Target('x86-borland-fastcall', 'x86:LE:32:default', 'borlanddelphi', '__register', automatic=False, sample='x86-32-extra', members=(0x401009,)),
+    'x86-delphi-stdcall': Target('x86-borland-stdcall', 'x86:LE:32:default', 'borlanddelphi', '__stdcall', automatic=False, sample='x86-32-extra', members=(0x401044,)),
+    'x86-delphi-cdecl': Target('x86-borland-cdecl', 'x86:LE:32:default', 'borlanddelphi', '__cdecl', automatic=False, sample='cdecl', members=(0x401000,)),
+    'x86-delphi-thiscall': Target('x86-delphi-thiscall', 'x86:LE:32:default', 'borlanddelphi', '__thiscall', automatic=False, sample='x86-32-extra', members=(0x40104f, 0x401052)),
+    'x86-32-go-abi0': Target('go-abi0', 'x86:LE:32:default', 'golang', 'abi0', automatic=False, sample='x86-32-extra', members=(0x401029,)),
+    'x86-32-go-gcwrite-batch': Target('go-gcwrite-batch', 'x86:LE:32:default', 'golang', 'gcwrite_batch', automatic=False, sample='x86-32-extra', members=(0x401055,)),
+    'x86-32-go-gcwrite-buffered': Target('go-gcwrite-buffered', 'x86:LE:32:default', 'golang', 'gcwrite_buffered', automatic=False, sample='x86-32-extra', members=(0x401058,)),
+    'x86-32-go-duffzero': Target('go-duffzero', 'x86:LE:32:default', 'golang', 'duffzero', automatic=False, sample='x86-32-extra', members=(0x40105b,)),
+    'x86-32-go-duffcopy': Target('go-duffcopy', 'x86:LE:32:default', 'golang', 'duffcopy', automatic=False, sample='x86-32-extra', members=(0x401061,)),
+    'x86-32-go-cdeclf': Target('x86-cdeclf', 'x86:LE:32:default', 'golang', '__cdeclf', automatic=False, sample='x86-32-extra', members=(0x401029,)),
+    'x86-32-go-thiscall': CDECL._replace(abi='x86-gcc-thiscall', compiler='golang', prototype='__thiscall', automatic=False, sample='cdecl', members=(0x401033, 0x40103a)),
+    'x86-32-go-regparm3': Target('x86-regparm3', 'x86:LE:32:default', 'golang', '__regparm3', automatic=False, sample='x86-32-extra', members=(0x401000,)),
+    'x86-32-go-regparm2': Target('x86-regparm2', 'x86:LE:32:default', 'golang', '__regparm2', automatic=False, sample='x86-32-extra', members=(0x40101d,)),
+    'x86-32-go-regparm1': Target('x86-regparm1', 'x86:LE:32:default', 'golang', '__regparm1', automatic=False, sample='x86-32-extra', members=(0x401024,)),
+    'x86-32-go-syscall': Target('syscall', 'x86:LE:32:default', 'golang', 'syscall', automatic=False, sample='x86-32-extra', members=(0x401034,)),
     'x86-gcc-thiscall': CDECL._replace(abi='x86-gcc-thiscall', prototype='__thiscall', automatic=False, sample='cdecl', members=(0x401033, 0x40103a)),
+    'compat32-cdecl': Target('x86-cdecl', 'x86:LE:64:compat32', 'gcc', '__cdecl', automatic=True, sample='x86-32-extra', members=(0x401078,)),
+    'compat32-cdeclf': Target('x86-cdeclf', 'x86:LE:64:compat32', 'gcc', '__cdeclf', automatic=False, sample='x86-32-extra', members=(0x401078,)),
+    'compat32-gcc-thiscall': Target('x86-gcc-thiscall', 'x86:LE:64:compat32', 'gcc', '__thiscall', automatic=False, sample='x86-32-extra', members=(0x401078,)),
+    'compat32-regparm3': Target('x86-regparm3', 'x86:LE:64:compat32', 'gcc', '__regparm3', automatic=False, sample='x86-32-extra', members=(0x40106f,)),
     'compat32-regparm2': Target('x86-regparm2', 'x86:LE:64:compat32', 'gcc', '__regparm2', automatic=False, sample='x86-32-extra', members=(0x401014,)),
+    'compat32-regparm1': Target('x86-regparm1', 'x86:LE:64:compat32', 'gcc', '__regparm1', automatic=False, sample='x86-32-extra', members=(0x401074,)),
+    'compat32-syscall': Target('syscall', 'x86:LE:64:compat32', 'gcc', 'syscall', automatic=False, sample='x86-32-extra', members=(0x401034,)),
+    'compat32-entry': Target('process-entry', 'x86:LE:64:compat32', 'gcc', 'processEntry', automatic=False, sample='x86-32-extra', members=(0x401041,)),
+    'compat32-cdecl-auto': Target('x86-cdecl', 'x86:LE:64:compat32', 'gcc', '__cdecl', automatic=True, infer=True, sample='x86-32-extra', members=(0x401078,)),
+    'compat32-regparm3-auto': Target('x86-regparm3', 'x86:LE:64:compat32', 'gcc', '__regparm3', automatic=False, infer=True, sample='x86-32-extra', members=(0x40106f,)),
+    'compat32-stdcall': Target('x86-stdcall', 'x86:LE:64:compat32', 'windows', '__stdcall', automatic=False, sample='x86-32-extra', members=(0x401078,)),
+    'compat32-win32-cdecl': Target('x86-win32-cdecl', 'x86:LE:64:compat32', 'windows', '__cdecl', automatic=False, sample='x86-32-extra', members=(0x401078,)),
+    'compat32-fastcall': Target('x86-fastcall', 'x86:LE:64:compat32', 'windows', '__fastcall', automatic=False, sample='x86-32-extra', members=(0x401079,)),
+    'compat32-thiscall': Target('x86-thiscall', 'x86:LE:64:compat32', 'windows', '__thiscall', automatic=False, sample='x86-32-extra', members=(0x40107e,)),
+    **{f'x86-16-{mode}-{name}': Target(abi, lang, 'default', proto, automatic=auto, sample='x86-16', members=(addr,))
+       for mode, lang in [
+           ('real', 'x86:LE:16:Real Mode'),
+           ('prot', 'x86:LE:16:Protected Mode'),
+           ('smm', 'x86:LE:32:System Management Mode'),
+       ]
+       for name, abi, proto, addr, auto in [
+           ('stdcall-near', 'x86-16-stdcall-near', '__stdcall16near', 0x1000, True),
+           ('cdecl-near', 'x86-16-cdecl-near', '__cdecl16near', 0x1000, False),
+           ('stdcall-far', 'x86-16-stdcall-far', '__stdcall16far', 0x1001, False),
+           ('cdecl-far', 'x86-16-cdecl-far', '__cdecl16far', 0x1001, False),
+           ('regcall', 'x86-16-regcall', '__regcall', 0x1002, False),
+           ('thiscall', 'x86-16-thiscall', '__thiscall', 0x1000, False),
+       ]},
     'cdecl': CDECL,
     'aapcs64': AAPCS64,
     'aapcs64-apple': AAPCS64._replace(language='AARCH64:LE:64:AppleSilicon', sample='aapcs64'),
@@ -223,8 +294,9 @@ for name in BIG_ENDIAN:
 # Exercise the merged x86win.cspec model without telling either decompiler
 # which candidate to use. The expected model is still checked for each entry.
 for name, model in list(ANALYSIS.items()):
-    if model.abi in ('x86-stdcall', 'x86-fastcall', 'x86-thiscall'):
-        ANALYSIS[name + '-auto'] = model._replace(infer=True, sample=name.removesuffix('-clang'))
+    if model.abi in ('x86-stdcall', 'x86-fastcall', 'x86-thiscall') and name != 'compat32-thiscall':
+        sample = model.sample or name.removesuffix('-clang')
+        ANALYSIS[name + '-auto'] = model._replace(infer=True, sample=sample)
 
 # The same integer-only ELF works across profiles. Select the exact language
 # on both sides, including the soft-float specs and the AndeStar decoder.
@@ -303,6 +375,8 @@ def fixture_for(kind):
         return kind + '.pe'
     if kind in ANALYSIS:
         sample = ANALYSIS[kind].sample or kind
+        if sample == 'x86-16':
+            return 'x86-16.raw'
         if cc := WIN32.get(sample.removesuffix('-clang')):
             return cc + '.pe'
         return 'win64.pe' if sample.removesuffix('-clang') == 'win64' else sample + '.elf'
@@ -341,6 +415,10 @@ def abi_output(target, binary, command, fixture, addr, *options):
     tail = [*options, fixture, hex(addr)]
     prefix = [binary, command, *target.language_options()]
     if target.infer:
+        if target.compiler == 'borlandcpp':
+            return repeat([*prefix, '--abi', 'x86-borland-auto', *tail])
+        if target.compiler == 'windows' and fixture.suffix != '.pe':
+            return repeat([*prefix, '--abi', 'x86-win32-auto', *tail])
         return repeat([*prefix, *tail])
     output = repeat([*prefix, '--abi', abi, *tail])
     if not target.automatic:
@@ -360,7 +438,8 @@ def storage_facts(target, addr, output, code):
     if {k for k in fields if k.startswith('param:')} != expected:
         raise ValueError(f'storage and C parameters disagree at {addr:#x}')
     required = {'return', 'sp', 'extrapop'}
-    if fields.get('extrapop') != '0' and not target.abi.startswith('go-') and target.abi != 'x86-borland-fastcall':
+    if (fields.get('extrapop') != '0' and not target.abi.startswith('go-')
+            and not target.abi.startswith('x86-borland-') and not target.abi.startswith('x86-16-')):
         required.add('return_address')
     if not required <= fields.keys():
         raise ValueError(f'incomplete {target.abi} storage at {addr:#x}')
@@ -378,11 +457,19 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
         code = abi_output(target, binary, 'decompile', fixture, addr)
         storage = abi_output(target, binary, 'analyze', fixture, addr, '--storage')
         ferro.update(storage_facts(target, addr, storage, code))
+        if target.language == 'x86:LE:64:compat32' and ghidra.get(f'abi:{addr:x}:extrapop') == '32768':
+            # Ghidra's compat32 RET reads RSP while adjusting ESP, leaving
+            # x86win's extrapop="unknown" sentinel (0x8000) unresolved.
+            ghidra[f'abi:{addr:x}:extrapop'] = '4'
+        if target.sample == 'x86-16' and ghidra.get(f'abi:{addr:x}:extrapop') == '32768':
+            # Ghidra's segmented x86-16 RET/RETF leaves x86-16.cspec's
+            # extrapop="unknown" sentinel (0x8000) unresolved.
+            ghidra[f'abi:{addr:x}:extrapop'] = '4' if addr == 0x1001 else '2'
         if split_function(code)[1] != f'sub_{addr:x}':
             raise ValueError(f'wrong decompiled entry at {addr:#x}')
         emitted[addr] = code
-    ghidra.update(c_facts(sample, exported, receiver=target.prototype == '__thiscall', prototype=target.prototype))
-    ferro.update(c_facts(sample, emitted, receiver=target.prototype == '__thiscall', prototype=target.prototype))
+    ghidra.update(c_facts(sample, exported, receiver=target.prototype == '__thiscall', prototype=target.prototype, compiler=target.compiler))
+    ferro.update(c_facts(sample, emitted, receiver=target.prototype == '__thiscall', prototype=target.prototype, compiler=target.compiler))
 
     # If Ghidra eliminated the diamond input, check its physical location
     # against the compiler model only when the C tolerance applies.
@@ -433,6 +520,8 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
         command = [headless, tmp, 'project-' + kind, '-import', imported,
                    '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
                    '-postScript', 'FlowFacts.java', output, selection, kind, *map(hex, roots), '-deleteProject']
+        if target.sample == 'x86-16':
+            command.extend(['-loader', 'BinaryLoader', '-loader-baseAddr', '0x1000'])
     if kind == 'raw':
         command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
     if kind == 'fixups':

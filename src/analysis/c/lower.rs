@@ -163,6 +163,20 @@ fn return_pop(ins: &Instruction, op: &PcodeOp) -> bool {
                     && matches!(p.inputs.as_slice(), [base, n] if *base == sp && n.space == CONSTANT && n.offset == u64::from(sp.size))
             });
     }
+    if matches!(
+        arch,
+        Architecture::X86_16Real | Architecture::X86_16Protected | Architecture::X86_32Smm
+    ) {
+        return op.opcode == Opcode::Load
+            && ins.ops.iter().any(|seg| {
+                seg.opcode == Opcode::Callother
+                    && seg.inputs.iter().skip(1).any(|v| Some(*v) == op.output)
+                    && ins.ops.iter().any(|transfer| {
+                        transfer.opcode == Opcode::Return
+                            && transfer.inputs.first() == seg.output.as_ref()
+                    })
+            });
+    }
     arch.is_x86()
         && ins.ops.iter().any(|transfer| {
             transfer.opcode == Opcode::Return && transfer.inputs.first() == op.output.as_ref()

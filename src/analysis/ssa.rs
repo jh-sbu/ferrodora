@@ -115,17 +115,37 @@ impl Ssa {
         let arch = function.instructions[&function.entry]
             .context
             .architecture();
-        // The PE32 resolver considers ECX and EDX before it knows which
-        // candidate won. All three share preservation and cleanup rules.
-        let infer_win32 = override_abi.is_none()
-            && arch == Architecture::X86_32
-            && matches!(program.format, Format::Pe(_));
-        let abi = override_abi.or_else(|| {
-            if infer_win32 {
-                Abi::for_convention(arch, super::CallingConvention::X86Fastcall)
+        // Resolvers consider all candidate register inputs before scoring
+        // which model won.
+        let resolver = if override_abi
+            .as_ref()
+            .is_some_and(|a| a.convention == super::CallingConvention::X86BorlandAuto)
+        {
+            Some(super::abi::Resolver::Borland)
+        } else if override_abi
+            .as_ref()
+            .is_some_and(|a| a.convention == super::CallingConvention::X86Win32Auto)
+        {
+            Some(super::abi::Resolver::Win32)
+        } else if override_abi.is_none()
+            && matches!(arch, Architecture::X86_32 | Architecture::X86_64Compat32)
+        {
+            if matches!(program.format, Format::Pe(_)) {
+                Some(super::abi::Resolver::Win32)
             } else {
-                Abi::for_program(arch, &program.format)
+                Some(super::abi::Resolver::GccRegparm)
             }
+        } else {
+            None
+        };
+        let abi = override_abi.or_else(|| match resolver {
+            Some(super::abi::Resolver::Win32) => {
+                Abi::for_convention(arch, super::CallingConvention::X86Fastcall)
+            }
+            Some(super::abi::Resolver::GccRegparm) => {
+                Abi::for_convention(arch, super::CallingConvention::X86Regparm3)
+            }
+            _ => Abi::for_program(arch, &program.format),
         });
         let sp = stack_pointer(arch);
         let mut written_callee_saved = HashSet::new();
@@ -174,7 +194,7 @@ impl Ssa {
                 builder.instruction(start, pc, ins, program);
             }
         }
-        builder.finish(function, program, infer_win32)
+        builder.finish(function, program, resolver)
     }
 
     pub(super) fn constant_return(&self) -> Option<u64> {
@@ -833,7 +853,7 @@ impl Builder {
         mut self,
         function: &Function,
         program: &Program<'_>,
-        infer_win32: bool,
+        resolver: Option<super::abi::Resolver>,
     ) -> (Ssa, StackFrame, Option<FunctionSignature>) {
         while let Some((block, v, id)) = self.phis.pop() {
             let mut inputs = Vec::new();
@@ -915,10 +935,11 @@ impl Builder {
             escaped,
         );
         let signature = self.abi.as_ref().map(|abi| {
-            let win32_trials = infer_win32.then(|| self.graph.live_values(function));
+            let live = resolver.map(|_| self.graph.live_values(function));
+            let resolved = resolver.zip(live.as_deref());
             FunctionSignature::recover(
                 abi,
-                win32_trials.as_deref(),
+                resolved,
                 self.big,
                 function.instructions[&function.entry]
                     .context
@@ -963,7 +984,14 @@ pub(super) fn mode_change(arch: Architecture, op: &crate::pcode::PcodeOp) -> boo
     op.opcode == Opcode::Callother
         && op.inputs.first().is_some_and(|v| {
             v.space == CONSTANT
-                && ((arch.is_arm() && v.offset == 0x3e) || (arch.is_mips() && v.offset == 0))
+                && ((arch.is_arm() && v.offset == 0x3e)
+                    || (arch.is_mips() && v.offset == 0)
+                    || (matches!(
+                        arch,
+                        Architecture::X86_16Real
+                            | Architecture::X86_16Protected
+                            | Architecture::X86_32Smm
+                    ) && v.offset == 0))
         })
 }
 

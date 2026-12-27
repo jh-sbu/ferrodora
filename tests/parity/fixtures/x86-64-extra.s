@@ -1,5 +1,5 @@
 .text
-.global syscall_mix, entry_read, go_internal, go_abi0, win64_this_read, win64_this_write
+.global syscall_mix, entry_read, go_internal, go_abi0, win64_this_read, win64_this_write, go_gcwrite_batch, go_gcwrite_buffered, go_duffzero, go_duffcopy, go_this_read, go_this_write
 .type syscall_mix,@function
 syscall_mix:
     mov %rdi, %rax
@@ -50,3 +50,42 @@ win64_this_write:
     mov %edx, (%rcx)
     ret
 .size win64_this_write, .-win64_this_write
+
+.type go_gcwrite_batch,@function
+go_gcwrite_batch:
+    mov (%r11), %r11
+    ret
+.size go_gcwrite_batch, .-go_gcwrite_batch
+
+.type go_gcwrite_buffered,@function
+go_gcwrite_buffered:
+    mov %rdi, (%rax)
+    ret
+.size go_gcwrite_buffered, .-go_gcwrite_buffered
+
+.type go_duffzero,@function
+go_duffzero:
+    movq $0, (%rdi)
+    add $8, %rdi
+    ret
+.size go_duffzero, .-go_duffzero
+
+.type go_duffcopy,@function
+go_duffcopy:
+    mov (%rsi), %rsi
+    mov %rsi, (%rdi)
+    add $8, %rdi
+    ret
+.size go_duffcopy, .-go_duffcopy
+
+.type go_this_read,@function
+go_this_read:
+    mov (%rax), %rax
+    ret
+.size go_this_read, .-go_this_read
+
+.type go_this_write,@function
+go_this_write:
+    mov %ebx, (%rax)
+    ret
+.size go_this_write, .-go_this_write

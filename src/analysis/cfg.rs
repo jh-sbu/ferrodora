@@ -177,7 +177,8 @@ pub fn analyze_with_language(
         _ => return Err(format!("unsupported language {language}").into()),
     };
     let detected = architecture(program, entry)?;
-    let compatible = arch.is_riscv32() && detected.is_riscv32()
+    let compatible = matches!(program.format, crate::program::Format::Raw)
+        || arch.is_riscv32() && detected.is_riscv32()
         || arch.is_riscv64() && detected.is_riscv64()
         || (arch.is_aarch64()
             && detected.is_aarch64()
