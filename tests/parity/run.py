@@ -54,6 +54,8 @@ HASHES = {
     'aapcs64.elf': '1f5fc80493529af3447b7007eaad1948d0864dbc55826e1de104ef5a728617d7',
     'cdecl.elf': 'cc03b4d5bc6c179f984150e6453aa9280bcf07c92b57cb095b417af6a22a914e',
     'win64.pe': '0a292af77f0a60df4ddac4c0ad3c689920ceaa5ea59721429b6ccaef405c8954',
+    'x86-64-extra.elf': 'a0d0d859320d1664ee39fe5837272d5375e9e5fe0b5d341359e6c3cfeb11e3db',
+    'x86-32-extra.elf': '6b16d30b294d4599cab175f7c2bc442ba32f32a24b0ae4202fb80868825128e3',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
@@ -111,6 +113,7 @@ class Target(NamedTuple):
             or (self.language.startswith('PowerPC:') and not self.language.endswith(':default'))
             or (self.language.startswith('MIPS:') and not self.language.endswith(':default'))
             or (self.language.startswith('ARM:') and self.language not in ('ARM:LE:32:v8', 'ARM:BE:32:v8'))
+            or self.language == 'x86:LE:64:compat32'
         ):
             return ['--language', self.language]
         return []
@@ -144,6 +147,21 @@ ANALYSIS = {
                      'diamond', 'loop', 'calls'), SYSV),
     'win64': WIN64,
     'win64-clang': WIN64._replace(compiler='clangwindows'),
+    'win64-thiscall': WIN64._replace(abi='win64-thiscall', prototype='__thiscall', automatic=False, sample='x86-64-extra', members=(0x401043, 0x401047)),
+    'win64-clang-thiscall': WIN64._replace(abi='win64-thiscall', compiler='clangwindows', prototype='__thiscall', automatic=False, sample='x86-64-extra', members=(0x401043, 0x401047)),
+    'win64-cdecl': WIN64._replace(abi='cdecl', prototype='__cdecl', automatic=False, sample='win64'),
+    'win64-stdcall': WIN64._replace(abi='stdcall', prototype='__stdcall', automatic=False, sample='win64'),
+    'msabi': WIN64._replace(abi='msabi', compiler='gcc', prototype='MSABI', automatic=False, sample='win64', members=(0x401000,)),
+    'x86-64-syscall': Target('syscall', 'x86:LE:64:default', 'gcc', 'syscall', automatic=False, sample='x86-64-extra', members=(0x401000,)),
+    'x86-64-entry': Target('process-entry', 'x86:LE:64:default', 'gcc', 'processEntry', automatic=False, sample='x86-64-extra', members=(0x401013,)),
+    'x86-64-go-internal': Target('go-abi-internal', 'x86:LE:64:default', 'golang', 'abi-internal', automatic=False, sample='x86-64-extra', members=(0x401017,)),
+    'x86-64-go-abi0': Target('go-abi0', 'x86:LE:64:default', 'golang', 'abi0', automatic=False, sample='x86-64-extra', members=(0x401035,)),
+    'x86-regparm3': Target('x86-regparm3', 'x86:LE:32:default', 'gcc', '__regparm3', automatic=False, sample='x86-32-extra', members=(0x401000,)),
+    'x86-regparm2': Target('x86-regparm2', 'x86:LE:32:default', 'gcc', '__regparm2', automatic=False, sample='x86-32-extra', members=(0x401014,)),
+    'x86-borland-fastcall': Target('x86-borland-fastcall', 'x86:LE:32:default', 'borlandcpp', '__fastcall', automatic=False, sample='x86-32-extra', members=(0x401009,)),
+    'x86-delphi-register': Target('x86-borland-fastcall', 'x86:LE:32:default', 'borlanddelphi', '__register', automatic=False, sample='x86-32-extra', members=(0x401009,)),
+    'x86-gcc-thiscall': CDECL._replace(abi='x86-gcc-thiscall', prototype='__thiscall', automatic=False, sample='cdecl', members=(0x401033, 0x40103a)),
+    'compat32-regparm2': Target('x86-regparm2', 'x86:LE:64:compat32', 'gcc', '__regparm2', automatic=False, sample='x86-32-extra', members=(0x401014,)),
     'cdecl': CDECL,
     'aapcs64': AAPCS64,
     'aapcs64-apple': AAPCS64._replace(language='AARCH64:LE:64:AppleSilicon', sample='aapcs64'),
@@ -287,7 +305,7 @@ def fixture_for(kind):
         sample = ANALYSIS[kind].sample or kind
         if cc := WIN32.get(sample.removesuffix('-clang')):
             return cc + '.pe'
-        return 'win64.pe' if ANALYSIS[kind].abi == 'win64' else sample + '.elf'
+        return 'win64.pe' if sample.removesuffix('-clang') == 'win64' else sample + '.elf'
     if kind in CALL_GRAPHS:
         return CALL_GRAPHS[kind]
     if kind.startswith('fat'):
@@ -342,7 +360,7 @@ def storage_facts(target, addr, output, code):
     if {k for k in fields if k.startswith('param:')} != expected:
         raise ValueError(f'storage and C parameters disagree at {addr:#x}')
     required = {'return', 'sp', 'extrapop'}
-    if fields.get('extrapop') != '0' and not target.abi.startswith('go-'):
+    if fields.get('extrapop') != '0' and not target.abi.startswith('go-') and target.abi != 'x86-borland-fastcall':
         required.add('return_address')
     if not required <= fields.keys():
         raise ValueError(f'incomplete {target.abi} storage at {addr:#x}')

@@ -96,6 +96,12 @@ pub fn analyze_with_language(
         "RISCV:LE:64:RV64IC" => RiscV64IC,
         "RISCV:LE:64:RV64G" => RiscV64G,
         "RISCV:LE:64:RV64GC" => RiscV64GC,
+        "x86:LE:64:default" => X86_64,
+        "x86:LE:64:compat32" => X86_64Compat32,
+        "x86:LE:32:default" => X86_32,
+        "x86:LE:32:System Management Mode" => X86_32Smm,
+        "x86:LE:16:Protected Mode" => X86_16Protected,
+        "x86:LE:16:Real Mode" => X86_16Real,
         "AARCH64:LE:64:v8A" => AArch64,
         "AARCH64:BE:64:v8A" => AArch64Be,
         "AARCH64:LE:64:AppleSilicon" => AArch64Apple,
@@ -177,6 +183,15 @@ pub fn analyze_with_language(
             && detected.is_aarch64()
             && arch.big_endian() == detected.big_endian()
             && arch.pointer_size() == detected.pointer_size())
+        || matches!(
+            (arch, detected),
+            (X86_64Compat32 | X86_32, X86_32 | X86_64Compat32)
+                | (X86_64, X86_64)
+                | (
+                    X86_16Real | X86_16Protected | X86_32Smm,
+                    X86_16Real | X86_16Protected | X86_32Smm | X86_32 | X86_64
+                )
+        )
         || (arch.is_arm() && detected.is_arm())
         || (arch.is_mips()
             && detected.is_mips()

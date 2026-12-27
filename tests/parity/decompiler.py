@@ -179,11 +179,11 @@ def typed_body(result, args, body):
 
 XOR_ROOTS = {
     'msp-abi': (6, 'u16'),
-    **dict.fromkeys(('cdecl', 'win32-cdecl', 'stdcall', 'fastcall'), (4, 'u32')),
+    **dict.fromkeys(('cdecl', 'win32-cdecl', 'stdcall', 'fastcall', 'x86-32-extra'), (4, 'u32')),
     **dict.fromkeys(('aapcs', 'o32', 'mips32-r6'), (6, 'u32')),
     'sparc32': (8, 'u32'),
     **dict.fromkeys(('rv32', 'ppc32', 'ppc32-mac', 'la32f', 'la32d', 'mips32-eabi'), (10, 'u32')),
-    'win64': (6, 'u64'),
+    **dict.fromkeys(('win64', 'x86-64-extra'), (6, 'u64')),
     **dict.fromkeys(('sysv', 'sparc64'), (8, 'u64')),
     **dict.fromkeys(('aapcs64', 'rv64', 'mips64', 'ppc64', 'ppc64-mac', 'la64f', 'la64d'), (10, 'u64')),
     'aapcs64-go': (17, 'u64'),
@@ -206,8 +206,9 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
     strip = None
     if receiver:
         strip = '__thiscall'
-    elif prototype and prototype != '__cdecl' and (
-        prototype in ('__stdcall', '__stdcall_softfp', '__gnu_stdcall', 'processEntry',
+    elif prototype and (
+        prototype in ('__stdcall', '__cdecl', '__fastcall', '__regparm2', '__regparm3', '__register',
+                      '__stdcall_softfp', '__gnu_stdcall', 'processEntry', 'MSABI', 'syscall',
                       '__nonwindowcall', 'abi0', 'gcwrite_batch', 'gcwrite_buffered',
                       'duffzero', 'duffcopy')
         or kind in ('fastcall', 'thiscall', 'win32-cdecl')
@@ -225,14 +226,14 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
         functions = {addr: re.sub(r'^/\* WARNING: Removing unreachable block \(ram,0x00401044\) \*/ '
                                   r'/\* WARNING: Removing unreachable block \(ram,0x0040104c\) \*/ ', '', code)
                      if addr == 0x401044 else code for addr, code in functions.items()}
-    types = LONG32_TYPES if kind in (
+    types = LONG32_TYPES if (kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
-        'win64', 'cdecl', 'win32-cdecl', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32', 'mips32-eabi',
-        'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',
-    ) else TYPES
+        'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
+        'mips32-eabi', 'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',
+    ) and prototype != 'MSABI') or (kind == 'x86-64-extra' and receiver) else TYPES
     if kind in ('msp-abi', 'msp430x'):
         types = MSP_TYPES
-    elif kind == 'aapcs64-go':
+    elif kind == 'aapcs64-go' or (kind == 'x86-64-extra' and prototype in ('abi-internal', 'abi0')):
         types = GO64_TYPES
     parsed = {addr: split_function(code, types) for addr, code in functions.items()}
     symbols = {name: f'sub_{addr:x}' for addr, (_, name, _, _) in parsed.items()}
@@ -284,6 +285,12 @@ def c_facts(kind, functions, *, receiver=False, prototype=None):
             xor = (2, 'u64')
         elif kind == 'mips64-32addr' and addr == 0x401020:
             xor = (10, 'u64')
+        elif kind == 'x86-64-extra' and addr == 0x401017:
+            xor = (10, 'u64')
+        elif kind == 'x86-32-extra' and addr == 0x401009:
+            xor = (4, 'u32')
+        elif kind == 'x86-32-extra' and addr in (0x401014, 0x401017):
+            xor = (2, 'u32')
         elif addr != entry_for(kind):
             xor = None
         if xor and result == xor[1] and args == [xor[1]] * xor[0]:

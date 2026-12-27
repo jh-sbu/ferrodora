@@ -1871,3 +1871,57 @@ fn mips_eabi_process_entry_r6_and_64_32addr_conventions() {
     assert!(n32_facts.contains("param:8=stack:0:8\nparam:9=stack:8:8\n"));
     assert!(!n32_facts.contains("return_address="));
 }
+
+#[test]
+fn x86_win64_sysv_borland_compat32_and_16bit_conventions() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_convention, analyze_with_language};
+    let x64 = Program::from_bytes(include_bytes!("parity/fixtures/x86-64-extra.elf")).unwrap();
+    let w64_this =
+        analyze_with_convention(&x64, 0x401043, CallingConvention::Win64Thiscall).unwrap();
+    let mut facts = Vec::new();
+    w64_this.write_storage(&mut facts).unwrap();
+    let facts = String::from_utf8(facts).unwrap();
+    assert!(facts.contains("convention=win64-thiscall\nextrapop=8\n"));
+    assert!(facts.contains("param:0=register:8:8\nreturn=register:0:8\n"));
+
+    let win64_cdecl = Abi::for_convention(Architecture::X86_64, CallingConvention::Cdecl).unwrap();
+    assert_eq!(win64_cdecl.alias_of, Some(CallingConvention::Win64));
+    let win64_std = Abi::for_convention(Architecture::X86_64, CallingConvention::Stdcall).unwrap();
+    assert_eq!(win64_std.alias_of, Some(CallingConvention::Win64));
+
+    let x32 = Program::from_bytes(include_bytes!("parity/fixtures/x86-32-extra.elf")).unwrap();
+    let borland =
+        analyze_with_convention(&x32, 0x401009, CallingConvention::X86BorlandFastcall).unwrap();
+    let mut b_facts = Vec::new();
+    borland.write_storage(&mut b_facts).unwrap();
+    let b_facts = String::from_utf8(b_facts).unwrap();
+    assert!(b_facts.contains("convention=x86-borland-fastcall\nextrapop=8\n"));
+    assert!(!b_facts.contains("return_address="));
+
+    let compat_win = analyze_with_language(
+        &x32,
+        0x401014,
+        "x86:LE:64:compat32",
+        Some(CallingConvention::X86Fastcall),
+    )
+    .unwrap();
+    let mut cw_facts = Vec::new();
+    compat_win.write_storage(&mut cw_facts).unwrap();
+    let cw_facts = String::from_utf8(cw_facts).unwrap();
+    assert!(cw_facts.contains("preserved:110=register:110:8\n"));
+    assert!(cw_facts.contains("preserved:20a=register:20a:1\n"));
+
+    // Verify 16-bit x86 real/protected/SMM models.
+    for arch in [
+        Architecture::X86_16Real,
+        Architecture::X86_16Protected,
+        Architecture::X86_32Smm,
+    ] {
+        let near = Abi::for_convention(arch, CallingConvention::X86_16StdcallNear).unwrap();
+        assert_eq!((near.extrapop, near.stack_param_offset), (2, 2));
+        let far = Abi::for_convention(arch, CallingConvention::X86_16CdeclFar).unwrap();
+        assert_eq!((far.extrapop, far.stack_param_offset), (4, 4));
+        let regcall = Abi::for_convention(arch, CallingConvention::X86_16Regcall).unwrap();
+        assert_eq!(regcall.param_registers.len(), 4);
+    }
+}

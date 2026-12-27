@@ -331,8 +331,9 @@ register preservation across calls.
 
 | Processor | Default ABI | Other selections |
 | --- | --- | --- |
-| x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | Either model, `thiscall` on System V |
-| x86-32 | Inferred on PE32, otherwise `x86-cdecl` | `x86-stdcall`, `x86-fastcall`, `x86-thiscall`, `x86-cdecl` |
+| x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | `win64-thiscall`, `cdecl`, `stdcall`, `msabi`, `syscall`, `process-entry`, `go-abi-internal`, `go-abi0`, `thiscall` |
+| x86-32 | Inferred on PE32, otherwise `x86-cdecl` | `x86-stdcall`, `x86-fastcall`, `x86-thiscall`, `x86-cdecl`, `x86-regparm1`–`3`, `x86-gcc-thiscall`, `x86-borland-fastcall` |
+| x86-16 | `x86-16-stdcall-near` | `x86-16-cdecl-near`, `x86-16-stdcall-far`, `x86-16-cdecl-far`, `x86-16-regcall` |
 | AArch64 | `aapcs64` | `stdcall`, `thiscall`, `go-abi-internal`, `go-abi0`, `go-gcwrite-batch`, `go-gcwrite-buffered`, `go-duffzero`, `go-duffcopy` |
 | ARM32 and Thumb | `aapcs` | `aapcs-softfp`, `apcs-gnu`, `aapcs-win`, `process-entry`, `thiscall` |
 | RISC-V | `riscv` | `thiscall` |

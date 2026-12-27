@@ -92,7 +92,14 @@ fn evaluate(
         Definition::Input if dst.space == RAM => {
             return read_constant(program, dst.offset, dst.size).map_or(Unknown, Known);
         }
-        Definition::Input if Some(dst) == stack_pointer => return Stack(0),
+        Definition::Input
+            if stack_pointer.is_some_and(|sp| {
+                dst == sp
+                    || (dst.space == sp.space && dst.offset == sp.offset && dst.size > sp.size)
+            }) =>
+        {
+            return Stack(0);
+        }
         // A direct transfer names a RAM address. Its varnode size can
         // describe a single byte at that address even on a wider machine.
         Definition::Literal if dst.space == RAM => return Known(dst.offset),
@@ -158,9 +165,8 @@ fn evaluate(
         }
         let second = v.inputs.get(1).map(|&id| facts[id]);
         return match (opcode, facts[first], second) {
-            (Copy | Cast | IntZext | IntSext, Stack(off), None) if dst.size == src.size => {
-                Stack(off)
-            }
+            (Copy | Cast | IntSext, Stack(off), None) if dst.size == src.size => Stack(off),
+            (IntZext, Stack(off), None) if dst.size >= src.size => Stack(off),
             (IntAdd, Stack(off), Some(Known(k))) | (IntAdd, Known(k), Some(Stack(off))) => {
                 stack(off.wrapping_add(signed(k)))
             }

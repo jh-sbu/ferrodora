@@ -11,11 +11,25 @@ use std::io::{self, Write};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CallingConvention {
     SysVAmd64,
+    MsAbi,
+    Syscall,
     Win64,
+    Win64Thiscall,
+    Cdecl,
     X86Cdecl,
     X86Stdcall,
     X86Fastcall,
     X86Thiscall,
+    X86Regparm1,
+    X86Regparm2,
+    X86Regparm3,
+    X86GccThiscall,
+    X86BorlandFastcall,
+    X86_16StdcallNear,
+    X86_16CdeclNear,
+    X86_16StdcallFar,
+    X86_16CdeclFar,
+    X86_16Regcall,
     /// Ghidra’s __thiscall alias of a register-based default model.
     Thiscall,
     /// Explicit __stdcall alias on models where __stdcall aliases the default.
@@ -52,11 +66,25 @@ impl fmt::Display for CallingConvention {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::SysVAmd64 => "sysv-amd64",
+            Self::MsAbi => "msabi",
+            Self::Syscall => "syscall",
             Self::Win64 => "win64",
+            Self::Win64Thiscall => "win64-thiscall",
+            Self::Cdecl => "cdecl",
             Self::X86Cdecl => "x86-cdecl",
             Self::X86Stdcall => "x86-stdcall",
             Self::X86Fastcall => "x86-fastcall",
             Self::X86Thiscall => "x86-thiscall",
+            Self::X86Regparm1 => "x86-regparm1",
+            Self::X86Regparm2 => "x86-regparm2",
+            Self::X86Regparm3 => "x86-regparm3",
+            Self::X86GccThiscall => "x86-gcc-thiscall",
+            Self::X86BorlandFastcall => "x86-borland-fastcall",
+            Self::X86_16StdcallNear => "x86-16-stdcall-near",
+            Self::X86_16CdeclNear => "x86-16-cdecl-near",
+            Self::X86_16StdcallFar => "x86-16-stdcall-far",
+            Self::X86_16CdeclFar => "x86-16-cdecl-far",
+            Self::X86_16Regcall => "x86-16-regcall",
             Self::Thiscall => "thiscall",
             Self::Stdcall => "stdcall",
             Self::Aapcs64 => "aapcs64",
@@ -203,6 +231,111 @@ const X86_64_COMPAT32_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x28, 4, "EBP"),
     reg(0x30, 4, "ESI"),
     reg(0x38, 4, "EDI"),
+];
+const X86_64_COMPAT32_WIN_PARAMS: &[NamedRegister] = &[reg(0x08, 4, "ECX"), reg(0x10, 4, "EDX")];
+const X86_64_COMPAT32_WIN_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x18, 4, "EBX"),
+    reg(0x20, 4, "ESP"),
+    reg(0x28, 4, "EBP"),
+    reg(0x30, 4, "ESI"),
+    reg(0x38, 4, "EDI"),
+    reg(0x20a, 1, "DF"),
+    reg(0x110, 8, "FS_OFFSET"),
+];
+const X86_64_COMPAT32_REGPARM_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 4, "EAX"),
+    reg(0x10, 4, "EDX"),
+    reg(0x08, 4, "ECX"),
+];
+const X86_32_REGPARM_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 4, "EAX"),
+    reg(0x08, 4, "EDX"),
+    reg(0x04, 4, "ECX"),
+];
+const X86_64_MSABI_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x18, 8, "RBX"),
+    reg(0x20, 8, "RSP"),
+    reg(0x28, 8, "RBP"),
+    reg(0x30, 8, "RSI"),
+    reg(0x38, 8, "RDI"),
+    reg(0xa0, 8, "R12"),
+    reg(0xa8, 8, "R13"),
+    reg(0xb0, 8, "R14"),
+    reg(0xb8, 8, "R15"),
+    reg(0x20a, 1, "DF"),
+];
+const X86_64_SYSCALL_PARAMS: &[NamedRegister] = &[
+    reg(0x38, 8, "RDI"),
+    reg(0x30, 8, "RSI"),
+    reg(0x10, 8, "RDX"),
+    reg(0x90, 8, "R10"),
+    reg(0x80, 8, "R8"),
+    reg(0x88, 8, "R9"),
+];
+const X86_64_SYSCALL_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x10, 8, "RDX"),
+    reg(0x18, 8, "RBX"),
+    reg(0x20, 8, "RSP"),
+    reg(0x28, 8, "RBP"),
+    reg(0x30, 8, "RSI"),
+    reg(0x38, 8, "RDI"),
+    reg(0x80, 8, "R8"),
+    reg(0x88, 8, "R9"),
+    reg(0x90, 8, "R10"),
+    reg(0xa0, 8, "R12"),
+    reg(0xa8, 8, "R13"),
+    reg(0xb0, 8, "R14"),
+    reg(0xb8, 8, "R15"),
+    reg(0x20a, 1, "DF"),
+];
+const X86_64_PROCESS_ENTRY_PARAMS: &[NamedRegister] = &[reg(0x10, 8, "RDX")];
+const X86_64_PROCESS_ENTRY_SAVED: &[NamedRegister] = &[reg(0x20, 8, "RSP")];
+const X86_64_GO_ABI_INTERNAL_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 8, "RAX"),
+    reg(0x18, 8, "RBX"),
+    reg(0x08, 8, "RCX"),
+    reg(0x38, 8, "RDI"),
+    reg(0x30, 8, "RSI"),
+    reg(0x80, 8, "R8"),
+    reg(0x88, 8, "R9"),
+    reg(0x90, 8, "R10"),
+    reg(0x98, 8, "R11"),
+];
+const X86_64_GO_SAVED: &[NamedRegister] = &[
+    reg(0x10, 8, "RDX"),
+    reg(0x20, 8, "RSP"),
+    reg(0x28, 8, "RBP"),
+    reg(0xb0, 8, "R14"),
+];
+const X86_16_REGCALL_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 2, "AX"),
+    reg(0x0c, 2, "BX"),
+    reg(0x04, 2, "CX"),
+    reg(0x08, 2, "DX"),
+];
+const X86_16_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x10, 2, "SP"),
+    reg(0x14, 2, "BP"),
+    reg(0x18, 2, "SI"),
+    reg(0x1c, 2, "DI"),
+    reg(0x100, 2, "ES"),
+    reg(0x102, 2, "CS"),
+    reg(0x104, 2, "SS"),
+    reg(0x106, 2, "DS"),
+    reg(0x20a, 1, "DF"),
+];
+const X86_16_REGCALL_SAVED: &[NamedRegister] = &[
+    reg(0x04, 2, "CX"),
+    reg(0x08, 2, "DX"),
+    reg(0x10, 2, "SP"),
+    reg(0x14, 2, "BP"),
+    reg(0x18, 2, "SI"),
+    reg(0x1c, 2, "DI"),
+    reg(0x100, 2, "ES"),
+    reg(0x102, 2, "CS"),
+    reg(0x104, 2, "SS"),
+    reg(0x106, 2, "DS"),
+    reg(0x20a, 1, "DF"),
 ];
 
 const AARCH64_PARAMS: &[NamedRegister] = &[
@@ -1259,13 +1392,21 @@ const fn loongarch(width: u32, saved: &'static [NamedRegister]) -> Abi {
 
 impl CallingConvention {
     pub(super) fn has_receiver(self) -> bool {
-        matches!(self, Self::X86Thiscall | Self::Thiscall)
+        matches!(
+            self,
+            Self::X86Thiscall | Self::Thiscall | Self::Win64Thiscall
+        )
     }
 
     pub(super) fn callee_cleanup(self) -> bool {
         matches!(
             self,
-            Self::X86Stdcall | Self::X86Fastcall | Self::X86Thiscall
+            Self::X86Stdcall
+                | Self::X86Fastcall
+                | Self::X86Thiscall
+                | Self::X86BorlandFastcall
+                | Self::X86_16StdcallNear
+                | Self::X86_16StdcallFar
         )
     }
 }
@@ -1323,24 +1464,178 @@ impl Abi {
         format: &Format<'_>,
         convention: CallingConvention,
     ) -> Option<Self> {
-        if arch == Architecture::X86_32 {
-            // Both cdecl models use caller cleanup, but x86win.cspec also
-            // preserves DF and FS_OFFSET across calls.
+        if matches!(arch, Architecture::X86_32 | Architecture::X86_64Compat32) {
+            let compat = arch == Architecture::X86_64Compat32;
             let windows = match convention {
                 CallingConvention::X86Cdecl => matches!(format, Format::Pe(_)),
                 CallingConvention::X86Stdcall
                 | CallingConvention::X86Fastcall
                 | CallingConvention::X86Thiscall => true,
+                CallingConvention::X86Regparm1
+                | CallingConvention::X86Regparm2
+                | CallingConvention::X86Regparm3
+                | CallingConvention::X86GccThiscall
+                | CallingConvention::X86BorlandFastcall => false,
                 _ => return None,
             };
             let mut abi = Self::for_target(arch, windows)?;
             abi.convention = convention;
+            if compat && windows {
+                abi.callee_saved = X86_64_COMPAT32_WIN_CALLEE_SAVED;
+            }
+            let win_params = if compat {
+                X86_64_COMPAT32_WIN_PARAMS
+            } else {
+                WIN32_PARAMS
+            };
+            let regparm = if compat {
+                X86_64_COMPAT32_REGPARM_PARAMS
+            } else {
+                X86_32_REGPARM_PARAMS
+            };
             abi.param_registers = match convention {
-                CallingConvention::X86Fastcall => WIN32_PARAMS,
-                CallingConvention::X86Thiscall => &WIN32_PARAMS[..1],
+                CallingConvention::X86Fastcall => win_params,
+                CallingConvention::X86Thiscall => &win_params[..1],
+                CallingConvention::X86Regparm1 => &regparm[..1],
+                CallingConvention::X86Regparm2 => &regparm[..2],
+                CallingConvention::X86Regparm3 | CallingConvention::X86BorlandFastcall => regparm,
                 _ => &[],
             };
             return Some(abi);
+        }
+        if matches!(
+            arch,
+            Architecture::X86_16Real | Architecture::X86_16Protected | Architecture::X86_32Smm
+        ) {
+            return match convention {
+                CallingConvention::X86_16StdcallNear | CallingConvention::X86_16CdeclNear => {
+                    Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x10, 2, "SP"),
+                        return_register: Some(reg(0, 2, "AX")),
+                        return_address_register: None,
+                        param_registers: &[],
+                        callee_saved: X86_16_CALLEE_SAVED,
+                        extrapop: 2,
+                        stack_param_offset: 2,
+                        stack_param_align: 2,
+                    })
+                }
+                CallingConvention::X86_16StdcallFar | CallingConvention::X86_16CdeclFar => {
+                    Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x10, 2, "SP"),
+                        return_register: Some(reg(0, 2, "AX")),
+                        return_address_register: None,
+                        param_registers: &[],
+                        callee_saved: X86_16_CALLEE_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 2,
+                    })
+                }
+                CallingConvention::X86_16Regcall => Some(Self {
+                    convention,
+                    alias_of: None,
+                    stack_pointer: reg(0x10, 2, "SP"),
+                    return_register: Some(reg(0, 2, "AX")),
+                    return_address_register: None,
+                    param_registers: X86_16_REGCALL_PARAMS,
+                    callee_saved: X86_16_REGCALL_SAVED,
+                    extrapop: 2,
+                    stack_param_offset: 2,
+                    stack_param_align: 2,
+                }),
+                _ => None,
+            };
+        }
+        if arch == Architecture::X86_64 {
+            match convention {
+                CallingConvention::Win64Thiscall => {
+                    let mut abi = Self::for_target(arch, true)?;
+                    abi.convention = convention;
+                    return Some(abi);
+                }
+                CallingConvention::Cdecl | CallingConvention::Stdcall => {
+                    let mut abi = Self::for_target(arch, true)?;
+                    abi.alias_of = Some(CallingConvention::Win64);
+                    abi.convention = convention;
+                    return Some(abi);
+                }
+                CallingConvention::MsAbi => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: Some(reg(0, 8, "RAX")),
+                        return_address_register: None,
+                        param_registers: WIN64_PARAMS,
+                        callee_saved: X86_64_MSABI_CALLEE_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 40,
+                        stack_param_align: 8,
+                    });
+                }
+                CallingConvention::Syscall => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: Some(reg(0, 8, "RAX")),
+                        return_address_register: None,
+                        param_registers: X86_64_SYSCALL_PARAMS,
+                        callee_saved: X86_64_SYSCALL_CALLEE_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 8,
+                        stack_param_align: 8,
+                    });
+                }
+                CallingConvention::ProcessEntry => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: Some(reg(0, 8, "RAX")),
+                        return_address_register: Some(reg(0x28, 8, "RBP")),
+                        param_registers: X86_64_PROCESS_ENTRY_PARAMS,
+                        callee_saved: X86_64_PROCESS_ENTRY_SAVED,
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 8,
+                    });
+                }
+                CallingConvention::GoAbiInternal => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: Some(reg(0, 8, "RAX")),
+                        return_address_register: None,
+                        param_registers: X86_64_GO_ABI_INTERNAL_PARAMS,
+                        callee_saved: X86_64_GO_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 8,
+                        stack_param_align: 1,
+                    });
+                }
+                CallingConvention::GoAbi0 => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x20, 8, "RSP"),
+                        return_register: None,
+                        return_address_register: None,
+                        param_registers: &[],
+                        callee_saved: X86_64_GO_SAVED,
+                        extrapop: 8,
+                        stack_param_offset: 8,
+                        stack_param_align: 8,
+                    });
+                }
+                _ => {}
+            }
         }
         if convention == CallingConvention::Thiscall {
             let mut abi = Self::for_program(arch, format)?;
@@ -1553,17 +1848,39 @@ impl Abi {
                 stack_param_align: 8,
             },
             Architecture::X86_64Compat32 => Self {
-                convention: CallingConvention::X86Cdecl,
+                convention: if windows {
+                    CallingConvention::X86Stdcall
+                } else {
+                    CallingConvention::X86Cdecl
+                },
                 alias_of: None,
                 stack_pointer: reg(0x20, 4, "ESP"),
                 return_register: Some(reg(0, 4, "EAX")),
                 return_address_register: None,
                 param_registers: &[],
-                callee_saved: X86_64_COMPAT32_CALLEE_SAVED,
+                callee_saved: if windows {
+                    X86_64_COMPAT32_WIN_CALLEE_SAVED
+                } else {
+                    X86_64_COMPAT32_CALLEE_SAVED
+                },
                 extrapop: 4,
                 stack_param_offset: 4,
                 stack_param_align: 4,
             },
+            Architecture::X86_16Real | Architecture::X86_16Protected | Architecture::X86_32Smm => {
+                Self {
+                    convention: CallingConvention::X86_16StdcallNear,
+                    alias_of: None,
+                    stack_pointer: reg(0x10, 2, "SP"),
+                    return_register: Some(reg(0, 2, "AX")),
+                    return_address_register: None,
+                    param_registers: &[],
+                    callee_saved: X86_16_CALLEE_SAVED,
+                    extrapop: 2,
+                    stack_param_offset: 2,
+                    stack_param_align: 2,
+                }
+            }
             Architecture::X86_32 => Self {
                 convention: if windows {
                     CallingConvention::X86Stdcall
@@ -2048,7 +2365,14 @@ impl FunctionSignature {
                 }
             } else if storage.space == STACK {
                 let offset = storage.offset as i64;
-                if offset >= abi.stack_param_offset {
+                let is_return_addr = frame
+                    .slots
+                    .iter()
+                    .any(|s| s.kind == StackSlotKind::ReturnAddress && s.offset == offset)
+                    || (offset == 0
+                        && abi.model() == CallingConvention::ProcessEntry
+                        && abi.return_address_register.is_some());
+                if offset >= abi.stack_param_offset && !is_return_addr {
                     stack_params
                         .entry(offset)
                         .and_modify(|s| *s = (*s).max(storage.size))
@@ -2236,9 +2560,11 @@ impl Function {
         if let Some(ra) = abi.return_address_register {
             writeln!(out, "return_address={}", operand(arch, ra.varnode))?;
         }
-        for slot in &self.frame.slots {
-            if slot.kind == StackSlotKind::ReturnAddress {
-                writeln!(out, "return_address=stack:{:x}:{}", slot.offset, slot.size)?;
+        if abi.model() != CallingConvention::X86BorlandFastcall {
+            for slot in &self.frame.slots {
+                if slot.kind == StackSlotKind::ReturnAddress {
+                    writeln!(out, "return_address=stack:{:x}:{}", slot.offset, slot.size)?;
+                }
             }
         }
         for reg in &sig.preserved {
