@@ -331,9 +331,9 @@ register preservation across calls.
 
 | Processor | Default ABI | Other selections |
 | --- | --- | --- |
-| x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | `win64-thiscall`, `cdecl`, `stdcall`, `msabi`, `syscall`, `process-entry`, `go-abi-internal`, `go-abi0`, `thiscall` |
-| x86-32 | Inferred on PE32, otherwise `x86-cdecl` | `x86-stdcall`, `x86-fastcall`, `x86-thiscall`, `x86-cdecl`, `x86-regparm1`–`3`, `x86-gcc-thiscall`, `x86-borland-fastcall` |
-| x86-16 | `x86-16-stdcall-near` | `x86-16-cdecl-near`, `x86-16-stdcall-far`, `x86-16-cdecl-far`, `x86-16-regcall` |
+| x86-64 | `win64` on PE32+, otherwise `sysv-amd64` | `win64-thiscall`, `cdecl`, `stdcall`, `msabi`, `syscall`, `process-entry`, `go-abi-internal`, `go-thiscall`, `go-abi0`, `go-gcwrite-batch`, `go-gcwrite-buffered`, `go-duffzero`, `go-duffcopy`, `thiscall` |
+| x86-32 | Inferred on PE32, otherwise `x86-cdecl` | `x86-win32-cdecl`, `x86-cdeclf`, `x86-stdcall`, `x86-fastcall`, `x86-thiscall`, `x86-win32-auto`, `x86-regparm1`–`3`, `x86-gcc-thiscall`, `x86-borland-fastcall`, `x86-borland-stdcall`, `x86-borland-cdecl`, `x86-borland-thiscall`, `x86-delphi-thiscall`, `x86-borland-auto`, `syscall`, `process-entry`, Go conventions |
+| x86-16 | `x86-16-stdcall-near` | `x86-16-cdecl-near`, `x86-16-stdcall-far`, `x86-16-cdecl-far`, `x86-16-regcall`, `x86-16-thiscall` |
 | AArch64 | `aapcs64` | `stdcall`, `thiscall`, `go-abi-internal`, `go-abi0`, `go-gcwrite-batch`, `go-gcwrite-buffered`, `go-duffzero`, `go-duffcopy` |
 | ARM32 and Thumb | `aapcs` | `aapcs-softfp`, `apcs-gnu`, `aapcs-win`, `process-entry`, `thiscall` |
 | RISC-V | `riscv` | `thiscall` |
@@ -342,6 +342,12 @@ register preservation across calls.
 | MSP430 and MSP430X | `msp430` | `thiscall` |
 | SPARC V9 | `sparc` | `sparc-nonwindow` (64-bit), `thiscall` |
 | LoongArch | `loongarch` | `thiscall` |
+| eBPF | `ebpf` | `thiscall` |
+| SuperH (SH-1/2/2A) | `superh` | `thiscall` |
+| SuperH4 | `superh4` | `thiscall` |
+| V850 | `v850` | `thiscall` |
+| 68000 / ColdFire | `m68k` | `m68k-thiscall`, `m68k-register`, `m68k-register-thiscall`, `m68k-standard` |
+| TriCore | `tricore` | `thiscall` |
 
 On PE32, automatic analysis scores live ECX, EDX and stack inputs against
 `x86-stdcall`, `x86-fastcall` and `x86-thiscall` in that order. The first
@@ -358,8 +364,7 @@ Use `--abi thiscall` for Ghidra's [shared `__thiscall` aliases](tests/parity/REA
 The receiver occupies the first argument register, which must match the
 target pointer width. In Rust, `Abi::convention` reports the selection and
 `Abi::alias_of` identifies the parent model that governs stack layout,
-hidden arguments and register preservation. Windows x86-32 uses
-`x86-thiscall`. Win64's distinct `__thiscall` prototype remains open.
+hidden arguments and register preservation. Windows x86-32 uses `x86-thiscall`, and Win64 uses `win64-thiscall`.
 
 To select a RISC-V profile, pass `--language ID` before `--abi` or use
 `analysis::analyze_with_language`.
@@ -706,16 +711,21 @@ control flow and constant returns, including a branch with a shared return,
 a countdown loop, integer arithmetic and two direct calls to one helper.
 Two more programs compare absolute and relative jump tables, including
 duplicate destinations. The runner compares [normalized C signatures,
-bodies and ABI storage](tests/parity/README.md#decompiled-c) for 188 binary
-functions across all 17 calling conventions in `src/analysis/abi.rs`.
+bodies and ABI storage](tests/parity/README.md#decompiled-c) across all calling
+conventions and resolvers implemented in `src/analysis/abi.rs`, covering all
+compiler specs for x86 (16/32/64-bit), AArch64, ARM, RISC-V, MIPS, PowerPC,
+MSP430, SPARC, LoongArch, eBPF, SuperH, SuperH4, V850, 68000/ColdFire and
+TriCore.
 The suite covers sign extension, predicates, loads, stores, pointer returns and multi-argument
 stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-**All 13,066 facts matched across 123 cases** against the local Ghidra 12.3 DEV
-build from December 13, 2026. The distribution records the exact source
-commit above. See the [parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
+The corpus currently contains **313 comparison cases** against the local
+Ghidra 12.3 DEV build from December 13, 2026 (including loader, lifting,
+control-flow, call-graph and decompiler checks). The distribution records the
+exact source commit above. See the
+[parity instructions](tests/parity/README.md#run-against-ghidra-123-dev)
 to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 
 ## Port plan
@@ -731,23 +741,21 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 ### Comprehensive decompiler parity
 
 **This milestone remains open.** The [current decompiler checks](tests/parity/README.md#decompiled-c)
-compare normalized C signatures, bodies, calling convention and ABI storage
-for 16 System V AMD64 functions, seven Win64 functions, seven GCC x86-32
-`x86-cdecl` functions, four each for Windows x86-32 cdecl, stdcall, fastcall and
-thiscall, seven AArch64 `aapcs64` functions, seven ARM32
-`aapcs` functions, 14 RISC-V `riscv` functions (seven RV32 and seven RV64),
-14 MIPS functions (seven `mips-o32` and seven `mips64`) and 14 PowerPC
-functions (seven `ppc32` and seven `ppc64`). ARM32, AArch64, MIPS and
-PowerPC repeat all 42 functions in big-endian builds. The runner also
-compares seven MSP430 and MSP430X functions, nine SPARC functions and
-28 LoongArch functions across four builds. Each Windows function
-runs under both Ghidra Windows compiler IDs. Separate comparisons exercise
-automatic PE32 selection, all 12 RISC-V profiles and 33 shared
-`__thiscall` aliases across nine processor modules. The initial checks cover integer,
-Boolean and pointer values. The compiler matrix and broader feature suite
-remain open. The 13,066 facts across 123 cases include loader, lifting,
-control-flow and call-graph checks. Track decompiler coverage separately by
-function and target. The target inventories record all 15
+compare normalized C signatures, bodies, calling conventions, resolvers and ABI
+storage across all compiler specs and selectable conventions for 15 processor
+modules: x86 (16-bit, 32-bit, compat32, and 64-bit across GCC, Windows,
+Borland, Delphi and Go), AArch64 (LE/BE, AppleSilicon, Windows, ILP32 and Go),
+ARM (v4–v8, softfp, Windows, APCS and `processEntry`), RISC-V (all 12 profiles),
+MIPS (32/64-bit LE/BE, EABI, R6, Windows, `64-32addr` and `processEntry`),
+PowerPC (32/64-bit LE/BE, Mac, e500, e500mc, `64-32addr`, Windows and ISA
+profiles), TI MSP430/MSP430X, SPARC V9 (32/64-bit including `__nonwindowcall`),
+LoongArch (all four 32/64-bit F/D profiles), eBPF (LE/BE), SuperH (SH-1/2/2A),
+SuperH4 (BE/LE/Windows), V850 (`default`/`v850e3v5`), 68000/ColdFire
+(`68000.cspec` and `68000_register.cspec`) and TriCore (all four variants),
+including shared `__thiscall` aliases. The initial checks cover integer,
+Boolean and pointer values. The remaining 23 decompilable processor modules,
+the compiler matrix and the broader feature suite remain open. Track
+decompiler coverage separately by function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11
 [AARCH64](tests/parity/targets/aarch64.md), 49
 [ARM](tests/parity/targets/arm.md), 12

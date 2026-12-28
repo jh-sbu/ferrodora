@@ -70,6 +70,16 @@ pub enum CallingConvention {
     Sparc,
     SparcNonWindow,
     LoongArch,
+    Ebpf,
+    SuperH,
+    SuperH4,
+    V850,
+    M68k,
+    M68kThiscall,
+    M68kRegister,
+    M68kRegisterThiscall,
+    M68kStandard,
+    Tricore,
 }
 
 impl fmt::Display for CallingConvention {
@@ -133,6 +143,16 @@ impl fmt::Display for CallingConvention {
             Self::Sparc => "sparc",
             Self::SparcNonWindow => "sparc-nonwindow",
             Self::LoongArch => "loongarch",
+            Self::Ebpf => "ebpf",
+            Self::SuperH => "superh",
+            Self::SuperH4 => "superh4",
+            Self::V850 => "v850",
+            Self::M68k => "m68k",
+            Self::M68kThiscall => "m68k-thiscall",
+            Self::M68kRegister => "m68k-register",
+            Self::M68kRegisterThiscall => "m68k-register-thiscall",
+            Self::M68kStandard => "m68k-standard",
+            Self::Tricore => "tricore",
         })
     }
 }
@@ -173,6 +193,143 @@ pub struct Abi {
     /// Alignment / slot stride for stack parameters.
     pub stack_param_align: i64,
 }
+
+const EBPF_PARAMS: &[NamedRegister] = &[
+    reg(0x08, 8, "R1"),
+    reg(0x10, 8, "R2"),
+    reg(0x18, 8, "R3"),
+    reg(0x20, 8, "R4"),
+    reg(0x28, 8, "R5"),
+];
+const EBPF_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x30, 8, "R6"),
+    reg(0x38, 8, "R7"),
+    reg(0x40, 8, "R8"),
+    reg(0x48, 8, "R9"),
+    reg(0x50, 8, "R10"),
+];
+
+const SUPERH_PARAMS: &[NamedRegister] = &[
+    reg(0x10, 4, "r4"),
+    reg(0x14, 4, "r5"),
+    reg(0x18, 4, "r6"),
+    reg(0x1c, 4, "r7"),
+];
+const SUPERH_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x20, 4, "r8"),
+    reg(0x24, 4, "r9"),
+    reg(0x28, 4, "r10"),
+    reg(0x2c, 4, "r11"),
+    reg(0x30, 4, "r12"),
+    reg(0x34, 4, "r13"),
+    reg(0x38, 4, "r14"),
+    reg(0x3c, 4, "r15"),
+    reg(0x104, 4, "gbr"),
+];
+const SUPERH4_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x20, 4, "r8"),
+    reg(0x24, 4, "r9"),
+    reg(0x28, 4, "r10"),
+    reg(0x2c, 4, "r11"),
+    reg(0x30, 4, "r12"),
+    reg(0x34, 4, "r13"),
+    reg(0x38, 4, "r14"),
+    reg(0x3c, 4, "r15"),
+];
+
+const V850_PARAMS: &[NamedRegister] = &[
+    reg(0x18, 4, "r6"),
+    reg(0x1c, 4, "r7"),
+    reg(0x20, 4, "r8"),
+    reg(0x24, 4, "r9"),
+];
+const V850_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x0c, 4, "sp"),
+    reg(0x10, 4, "gp"),
+    reg(0x14, 4, "tp"),
+    reg(0x50, 4, "r20"),
+    reg(0x54, 4, "r21"),
+    reg(0x58, 4, "r22"),
+    reg(0x5c, 4, "r23"),
+    reg(0x60, 4, "r24"),
+    reg(0x64, 4, "r25"),
+    reg(0x68, 4, "r26"),
+    reg(0x6c, 4, "r27"),
+    reg(0x70, 4, "r28"),
+    reg(0x74, 4, "r29"),
+    reg(0x78, 4, "ep"),
+    reg(0x7c, 4, "lp"),
+];
+
+const M68K_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 4, "D2"),
+    reg(0x0c, 4, "D3"),
+    reg(0x10, 4, "D4"),
+    reg(0x14, 4, "D5"),
+    reg(0x18, 4, "D6"),
+    reg(0x1c, 4, "D7"),
+    reg(0x28, 4, "A2"),
+    reg(0x2c, 4, "A3"),
+    reg(0x30, 4, "A4"),
+    reg(0x34, 4, "A5"),
+    reg(0x38, 4, "A6"),
+    reg(0x3c, 4, "SP"),
+    reg(0x714, 10, "FP2"),
+    reg(0x71e, 10, "FP3"),
+    reg(0x728, 10, "FP4"),
+    reg(0x732, 10, "FP5"),
+    reg(0x73c, 10, "FP6"),
+    reg(0x746, 10, "FP7"),
+];
+const M68K_REG_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x08, 4, "D2"),
+    reg(0x0c, 4, "D3"),
+    reg(0x10, 4, "D4"),
+    reg(0x14, 4, "D5"),
+    reg(0x18, 4, "D6"),
+    reg(0x1c, 4, "D7"),
+    reg(0x28, 4, "A2"),
+    reg(0x2c, 4, "A3"),
+    reg(0x30, 4, "A4"),
+    reg(0x34, 4, "A5"),
+    reg(0x38, 4, "A6"),
+    reg(0x3c, 4, "SP"),
+];
+const M68K_REG_PTR_PARAMS: &[NamedRegister] = &[reg(0x20, 4, "A0"), reg(0x24, 4, "A1")];
+const M68K_REG_INT_PARAMS: &[NamedRegister] = &[reg(0x00, 4, "D0"), reg(0x04, 4, "D1")];
+
+const TRICORE_PTR_PARAMS: &[NamedRegister] = &[
+    reg(0xff90, 4, "a4"),
+    reg(0xff94, 4, "a5"),
+    reg(0xff98, 4, "a6"),
+    reg(0xff9c, 4, "a7"),
+];
+const TRICORE_INT_PARAMS: &[NamedRegister] = &[
+    reg(0xff10, 4, "d4"),
+    reg(0xff14, 4, "d5"),
+    reg(0xff18, 4, "d6"),
+    reg(0xff1c, 4, "d7"),
+];
+const TRICORE_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0xff20, 4, "d8"),
+    reg(0xff24, 4, "d9"),
+    reg(0xff28, 4, "d10"),
+    reg(0xff2c, 4, "d11"),
+    reg(0xff30, 4, "d12"),
+    reg(0xff34, 4, "d13"),
+    reg(0xff38, 4, "d14"),
+    reg(0xff3c, 4, "d15"),
+    reg(0xff80, 4, "a0"),
+    reg(0xff84, 4, "a1"),
+    reg(0xffa0, 4, "a8"),
+    reg(0xffa4, 4, "a9"),
+    reg(0xffa8, 4, "a10"),
+    reg(0xffac, 4, "a11"),
+    reg(0xffb0, 4, "a12"),
+    reg(0xffb4, 4, "a13"),
+    reg(0xffb8, 4, "a14"),
+    reg(0xffbc, 4, "a15"),
+];
 
 const SYSV_AMD64_PARAMS: &[NamedRegister] = &[
     reg(0x38, 8, "RDI"),
@@ -1527,6 +1684,7 @@ impl CallingConvention {
                 | Self::Win64Thiscall
                 | Self::GoThiscall
                 | Self::X86DelphiThiscall
+                | Self::M68kRegisterThiscall
         )
     }
 
@@ -2008,8 +2166,12 @@ impl Abi {
             let mut abi = Self::for_program(arch, format)?;
             // Win64 has a distinct __thiscall prototype. The shared alias
             // requires a first register wide enough for the receiver pointer.
+            let first = abi
+                .ptr_param_registers()
+                .first()
+                .or_else(|| abi.param_registers.first())?;
             if abi.convention == CallingConvention::Win64
-                || abi.param_registers.first()?.varnode.size < arch.pointer_size()
+                || first.varnode.size < arch.pointer_size()
             {
                 return None;
             }
@@ -2176,6 +2338,56 @@ impl Abi {
         if arch == Architecture::Sparc64 && convention == CallingConvention::SparcNonWindow {
             return Some(sparc_nonwindow());
         }
+        if arch.is_m68k() {
+            match convention {
+                CallingConvention::M68kThiscall => {
+                    return Some(Self {
+                        convention,
+                        alias_of: Some(CallingConvention::M68k),
+                        stack_pointer: reg(0x3c, 4, "SP"),
+                        return_register: Some(reg(0x00, 4, "D0")),
+                        return_address_register: None,
+                        param_registers: &[],
+                        callee_saved: M68K_CALLEE_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::M68kRegister | CallingConvention::M68kRegisterThiscall
+                    if arch == Architecture::Coldfire =>
+                {
+                    return Some(Self {
+                        convention,
+                        alias_of: (convention == CallingConvention::M68kRegisterThiscall)
+                            .then_some(CallingConvention::M68kRegister),
+                        stack_pointer: reg(0x3c, 4, "SP"),
+                        return_register: Some(reg(0x00, 4, "D0")),
+                        return_address_register: None,
+                        param_registers: M68K_REG_INT_PARAMS,
+                        callee_saved: M68K_REG_CALLEE_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                CallingConvention::M68kStandard if arch == Architecture::Coldfire => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x3c, 4, "SP"),
+                        return_register: Some(reg(0x00, 4, "D0")),
+                        return_address_register: None,
+                        param_registers: &[],
+                        callee_saved: M68K_REG_CALLEE_SAVED,
+                        extrapop: 4,
+                        stack_param_offset: 4,
+                        stack_param_align: 4,
+                    });
+                }
+                _ => {}
+            }
+        }
         Self::for_target(arch, convention == CallingConvention::Win64)
             .filter(|abi| abi.convention == convention)
     }
@@ -2190,6 +2402,78 @@ impl Abi {
             Architecture::LoongArch32Ilp32d => loongarch(4, &const { loong_saved(4, 8) }),
             Architecture::LoongArch64Lp64f => loongarch(8, &const { loong_saved(8, 4) }),
             Architecture::LoongArch64Lp64d => loongarch(8, &const { loong_saved(8, 8) }),
+            a if a.is_ebpf() => Self {
+                convention: CallingConvention::Ebpf,
+                alias_of: None,
+                stack_pointer: reg(0x50, 8, "R10"),
+                return_register: Some(reg(0x00, 8, "R0")),
+                return_address_register: None,
+                param_registers: EBPF_PARAMS,
+                callee_saved: EBPF_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            a if a.is_superh() => Self {
+                convention: CallingConvention::SuperH,
+                alias_of: None,
+                stack_pointer: reg(0x3c, 4, "r15"),
+                return_register: Some(reg(0x00, 4, "r0")),
+                return_address_register: None,
+                param_registers: SUPERH_PARAMS,
+                callee_saved: SUPERH_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            a if a.is_superh4() => Self {
+                convention: CallingConvention::SuperH4,
+                alias_of: None,
+                stack_pointer: reg(0x3c, 4, "r15"),
+                return_register: Some(reg(0x00, 4, "r0")),
+                return_address_register: None,
+                param_registers: SUPERH_PARAMS,
+                callee_saved: SUPERH4_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            a if a.is_v850() => Self {
+                convention: CallingConvention::V850,
+                alias_of: None,
+                stack_pointer: reg(0x0c, 4, "sp"),
+                return_register: Some(reg(0x28, 4, "r10")),
+                return_address_register: None,
+                param_registers: V850_PARAMS,
+                callee_saved: V850_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            a if a.is_m68k() => Self {
+                convention: CallingConvention::M68k,
+                alias_of: None,
+                stack_pointer: reg(0x3c, 4, "SP"),
+                return_register: Some(reg(0x00, 4, "D0")),
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: M68K_CALLEE_SAVED,
+                extrapop: 4,
+                stack_param_offset: 4,
+                stack_param_align: 4,
+            },
+            a if a.is_tricore() => Self {
+                convention: CallingConvention::Tricore,
+                alias_of: None,
+                stack_pointer: reg(0xffa8, 4, "a10"),
+                return_register: Some(reg(0xff08, 4, "d2")),
+                return_address_register: Some(reg(0xffac, 4, "a11")),
+                param_registers: TRICORE_INT_PARAMS,
+                callee_saved: TRICORE_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
             Architecture::X86_64 if windows => Self {
                 convention: CallingConvention::Win64,
                 alias_of: None,
@@ -2556,12 +2840,36 @@ impl Abi {
         })
     }
 
+    /// Dedicated pointer parameter lane for split address/data ABIs (ColdFire register, TriCore).
+    pub fn ptr_param_registers(&self) -> &'static [NamedRegister] {
+        match self.model() {
+            CallingConvention::M68kRegister => M68K_REG_PTR_PARAMS,
+            CallingConvention::Tricore => TRICORE_PTR_PARAMS,
+            _ => &[],
+        }
+    }
+
+    /// Dedicated pointer return register for split address/data ABIs.
+    pub fn ptr_return_register(&self) -> Option<NamedRegister> {
+        match self.model() {
+            CallingConvention::M68kRegister | CallingConvention::M68kStandard => {
+                Some(reg(0x20, 4, "A0"))
+            }
+            CallingConvention::Tricore => Some(reg(0xff88, 4, "a2")),
+            _ => None,
+        }
+    }
+
     /// Include hidden pointer arguments when checking whether the frame escapes.
     /// AAPCS64 passes the indirect result address in x8 outside the x0-x7 list.
     pub(super) fn call_inputs(&self) -> impl Iterator<Item = Varnode> {
         let result =
             (self.model() == CallingConvention::Aapcs64).then_some(reg(0x4040, 8, "x8").varnode);
-        self.param_registers.iter().map(|r| r.varnode).chain(result)
+        self.ptr_param_registers()
+            .iter()
+            .chain(self.param_registers.iter())
+            .map(|r| r.varnode)
+            .chain(result)
     }
 
     /// True if `v` lies wholly within a callee-saved register.
@@ -2734,13 +3042,15 @@ impl FunctionSignature {
         frame: &mut StackFrame,
         written_callee_saved: &HashSet<Varnode>,
         return_callee_saved: &HashMap<Varnode, BTreeMap<u64, ValueId>>,
+        active_return_register: Option<NamedRegister>,
     ) -> Self {
+        let ptr_params = abi.ptr_param_registers();
+        let mut ptr_reg_sizes: Vec<Option<u32>> = vec![None; ptr_params.len()];
         let mut reg_sizes: Vec<Option<u32>> = vec![None; abi.param_registers.len()];
         let mut stack_params: BTreeMap<i64, u32> = BTreeMap::new();
         // ABI results are implicit uses. Exclude untouched return registers,
         // which can also be argument registers (e.g. x0 on AArch64).
-        let results: HashSet<_> = abi
-            .return_register
+        let results: HashSet<_> = active_return_register
             .map(|ret_reg| {
                 ssa.returns
                     .values()
@@ -2761,6 +3071,16 @@ impl FunctionSignature {
                 continue;
             };
             if storage.space == REGISTER {
+                for (i, param) in ptr_params.iter().enumerate() {
+                    if reg_overlaps(storage, param.varnode) {
+                        let mut size = storage.size.min(param.varnode.size);
+                        if size > pointer_size && is_ram_pointer_input(ssa, id) {
+                            size = pointer_size;
+                        }
+                        ptr_reg_sizes[i] =
+                            Some(ptr_reg_sizes[i].map_or(size, |prev| prev.max(size)));
+                    }
+                }
                 for (i, param) in abi.param_registers.iter().enumerate() {
                     if reg_overlaps(storage, param.varnode) {
                         let mut size = storage.size.min(param.varnode.size);
@@ -2770,7 +3090,7 @@ impl FunctionSignature {
                         reg_sizes[i] = Some(reg_sizes[i].map_or(size, |prev| prev.max(size)));
                     }
                 }
-            } else if storage.space == STACK {
+            } else if storage.space == STACK && abi.stack_param_align > 0 {
                 let offset = storage.offset as i64;
                 let is_return_addr = frame
                     .slots
@@ -2803,9 +3123,18 @@ impl FunctionSignature {
         if convention.has_receiver() {
             // Reserve an unused receiver. A narrower observed input is a
             // scalar in Ghidra, not a pointer to the containing object.
-            reg_sizes[0].get_or_insert(abi.param_registers[0].varnode.size.min(pointer_size));
+            if !ptr_params.is_empty() {
+                ptr_reg_sizes[0].get_or_insert(ptr_params[0].varnode.size.min(pointer_size));
+            } else {
+                reg_sizes[0].get_or_insert(abi.param_registers[0].varnode.size.min(pointer_size));
+            }
         }
-        let reg_count = if !stack_params.is_empty() {
+        let ptr_reg_count = if let Some(last) = ptr_reg_sizes.iter().rposition(Option::is_some) {
+            last + 1
+        } else {
+            0
+        };
+        let reg_count = if !stack_params.is_empty() && ptr_params.is_empty() {
             reg_sizes.len()
         } else if let Some(last) = reg_sizes.iter().rposition(Option::is_some) {
             last + 1
@@ -2814,6 +3143,18 @@ impl FunctionSignature {
         };
 
         let mut parameters = Vec::new();
+        for (i, &size_opt) in ptr_reg_sizes.iter().take(ptr_reg_count).enumerate() {
+            let param = ptr_params[i];
+            let size = size_opt.unwrap_or(param.varnode.size);
+            parameters.push(Parameter {
+                index: parameters.len(),
+                location: ParameterLocation::Register {
+                    varnode: low_bytes(param.varnode, size, big),
+                    name: param.name.to_string(),
+                },
+                size,
+            });
+        }
         for (i, &size_opt) in reg_sizes.iter().take(reg_count).enumerate() {
             let param = abi.param_registers[i];
             let size = size_opt.unwrap_or(param.varnode.size);
@@ -2902,7 +3243,7 @@ impl FunctionSignature {
             convention,
             parameters,
             has_return_value,
-            return_register: abi.return_register.filter(|_| has_return_value),
+            return_register: active_return_register.filter(|_| has_return_value),
             preserved,
             saved_registers,
         }
@@ -2988,6 +3329,10 @@ impl Function {
                 | CallingConvention::X86_16StdcallFar
                 | CallingConvention::X86_16CdeclFar
                 | CallingConvention::X86_16Regcall
+                | CallingConvention::Ebpf
+                | CallingConvention::M68k
+                | CallingConvention::M68kRegister
+                | CallingConvention::M68kStandard
         ) {
             for slot in &self.frame.slots {
                 if slot.kind == StackSlotKind::ReturnAddress {
@@ -3113,7 +3458,7 @@ fn is_value_independent_use(ssa: &Ssa, opcode: Opcode, inputs: &[ValueId], cur: 
     false
 }
 
-fn is_unmodified_input(ssa: &Ssa, id: ValueId, target: Varnode) -> bool {
+pub(super) fn is_unmodified_input(ssa: &Ssa, id: ValueId, target: Varnode) -> bool {
     let (ok, slot) = traces_to_input(ssa, id, target);
     ok && slot.is_none()
 }

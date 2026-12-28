@@ -57,6 +57,13 @@ HASHES = {
     'x86-64-extra.elf': 'cca3c955cf75b011392cc42a2b2d462b34022b9e6b56c39152524c0bcf2e1858',
     'x86-32-extra.elf': '0ce4077a70f7fe6b15b5f9a4fd2b65d14e260b5c1fc525217f702a5961bf91bc',
     'x86-16.raw': 'afbfdb82f536917b43e10ab703158589c3f9f1018fb8785f5e041cb106a86434',
+    'ebpf-le.raw': '0d43aec51628676ae4831041f5dc45c56099e2344850af3bfa851f4c658249f6',
+    'ebpf-be.raw': '09f95e93a6f4fc7e2b657b319d138984f5b312e7b73c73e1539421528dd34257',
+    'superh.raw': 'aa6bf9108d5174a10e4e71450b4ab68744a718a7d6c05bae82dc5bac73f99167',
+    'superh4-le.raw': 'f4b6806804d03c1147d9862fa50c45a3b0bf66f8932b09105eaf2026efe3b988',
+    'v850.raw': 'ac24a1a8ac558cbeee6e546aa37fc86673159a298a7de7a51d8914640d6ade95',
+    'm68k.raw': 'e62534e262a9444cafb915f16a08052d887ab3684293fb2a7ebc2cfa6a52f2d1',
+    'tricore.raw': '7adc3a16de2d77c30522925eaa429df44d79604c8418bf3afa45f1bec028ef17',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
@@ -97,6 +104,9 @@ HASHES = {
 }
 
 
+RAW_SAMPLES = ('x86-16', 'ebpf-le', 'ebpf-be', 'superh', 'superh4-le', 'v850', 'm68k', 'tricore')
+
+
 class Target(NamedTuple):
     abi: str
     language: str
@@ -114,6 +124,8 @@ class Target(NamedTuple):
             return ['--raw-x86-16-protected', '0x1000']
         if self.language == 'x86:LE:32:System Management Mode':
             return ['--raw-x86-32-smm', '0x1000']
+        if self.sample in RAW_SAMPLES:
+            return ['--raw', '0x1000', '--language', self.language]
         if (
             (self.language.startswith('RISCV:') and not self.language.endswith(':default'))
             or self.language == 'AARCH64:LE:64:AppleSilicon'
@@ -145,6 +157,58 @@ ANALYSIS = {
     'sparc32': Target('sparc', 'sparc:BE:32:default', 'default', '__stdcall'),
     'sparc64': Target('sparc', 'sparc:BE:64:default', 'default', '__stdcall'),
     'sparc64-nonwindow': Target('sparc-nonwindow', 'sparc:BE:64:default', 'default', '__nonwindowcall', automatic=False),
+    **{f'ebpf-{end}{suf}': Target(abi, f'eBPF:{end.upper()}:64:default', 'default', proto, automatic=auto, sample=f'ebpf-{end}', members=(addr,))
+       for end in ('le', 'be')
+       for suf, abi, proto, addr, auto in [
+           ('', 'ebpf', '__fastcall', 0x1000, True),
+           ('-thiscall', 'thiscall', '__thiscall', 0x1030, False),
+       ]},
+    **{f'superh-{var.lower()}{suf}': Target(abi, f'SuperH:BE:32:{var}', 'default', proto, automatic=auto, sample='superh', members=(addr,))
+       for var in ('SH-1', 'SH-2', 'SH-2A')
+       for suf, abi, proto, addr, auto in [
+           ('', 'superh', '__stdcall', 0x1000, True),
+           ('-thiscall', 'thiscall', '__thiscall', 0x1014, False),
+       ]},
+    **{f'superh4-{tag}{suf}': Target(abi, lang, comp, proto, automatic=auto, sample=sample, members=(addr,))
+       for tag, lang, comp, sample in [
+           ('be', 'SuperH4:BE:32:default', 'default', 'superh'),
+           ('le', 'SuperH4:LE:32:default', 'default', 'superh4-le'),
+           ('le-win', 'SuperH4:LE:32:default', 'windows', 'superh4-le'),
+       ]
+       for suf, abi, proto, addr, auto in [
+           ('', 'superh4', '__stdcall', 0x1000, True),
+           ('-thiscall', 'thiscall', '__thiscall', 0x1014, False),
+       ]},
+    **{f'v850-{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, sample='v850', members=(addr,))
+       for tag, lang in [
+           ('default', 'V850:LE:32:default'),
+           ('e3v5', 'V850:LE:32:v850e3v5'),
+       ]
+       for suf, abi, proto, addr, auto in [
+           ('', 'v850', '__stdcall', 0x1000, True),
+           ('-thiscall', 'thiscall', '__thiscall', 0x1016, False),
+       ]},
+    **{f'm68k-{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, sample='m68k', members=(addr,))
+       for tag, lang in [
+           ('default', '68000:BE:32:default'),
+           ('mc68030', '68000:BE:32:MC68030'),
+           ('mc68020', '68000:BE:32:MC68020'),
+           ('coldfire', '68000:BE:32:Coldfire'),
+           ('cpu32', '68000:BE:32:CPU32'),
+       ]
+       for suf, abi, proto, addr, auto in [
+           ('', 'm68k', '__stdcall', 0x1000, True),
+           ('-thiscall', 'm68k-thiscall', '__thiscall', 0x100c, False),
+       ]},
+    'm68k-coldfire-register': Target('m68k-register', '68000:BE:32:Coldfire', 'register', 'register', automatic=False, sample='m68k', members=(0x1018, 0x1022, 0x102a)),
+    'm68k-coldfire-standard': Target('m68k-standard', '68000:BE:32:Coldfire', 'register', 'standard', automatic=False, sample='m68k', members=(0x1000,)),
+    'm68k-coldfire-register-thiscall': Target('m68k-register-thiscall', '68000:BE:32:Coldfire', 'register', '__thiscall', automatic=False, sample='m68k', members=(0x1022,)),
+    **{f'tricore-{var}{suf}': Target(abi, f'tricore:LE:32:{var}', 'default', proto, automatic=auto, sample='tricore', members=addrs)
+       for var in ('default', 'tc172x', 'tc176x', 'tc29x')
+       for suf, abi, proto, addrs, auto in [
+           ('', 'tricore', '__stdcall', (0x1000, 0x1016, 0x1020), True),
+           ('-thiscall', 'thiscall', '__thiscall', (0x1016,), False),
+       ]},
     **{f'la{bits}{fp}': Target('loongarch', f'Loongarch:LE:{bits}:{model}{fp}', 'default', '__stdcall')
        for bits, model in [(32, 'ilp32'), (64, 'lp64')] for fp in 'fd'},
     **{case + suffix: Target('x86-' + cc, 'x86:LE:32:default', compiler, '__' + cc,
@@ -375,8 +439,8 @@ def fixture_for(kind):
         return kind + '.pe'
     if kind in ANALYSIS:
         sample = ANALYSIS[kind].sample or kind
-        if sample == 'x86-16':
-            return 'x86-16.raw'
+        if sample in RAW_SAMPLES:
+            return sample + '.raw'
         if cc := WIN32.get(sample.removesuffix('-clang')):
             return cc + '.pe'
         return 'win64.pe' if sample.removesuffix('-clang') == 'win64' else sample + '.elf'
@@ -417,7 +481,7 @@ def abi_output(target, binary, command, fixture, addr, *options):
     if target.infer:
         if target.compiler == 'borlandcpp':
             return repeat([*prefix, '--abi', 'x86-borland-auto', *tail])
-        if target.compiler == 'windows' and fixture.suffix != '.pe':
+        if target.compiler == 'windows' and not str(fixture).endswith('.pe'):
             return repeat([*prefix, '--abi', 'x86-win32-auto', *tail])
         return repeat([*prefix, *tail])
     output = repeat([*prefix, '--abi', abi, *tail])
@@ -439,7 +503,8 @@ def storage_facts(target, addr, output, code):
         raise ValueError(f'storage and C parameters disagree at {addr:#x}')
     required = {'return', 'sp', 'extrapop'}
     if (fields.get('extrapop') != '0' and not target.abi.startswith('go-')
-            and not target.abi.startswith('x86-borland-') and not target.abi.startswith('x86-16-')):
+            and not target.abi.startswith('x86-borland-') and not target.abi.startswith('x86-16-')
+            and not target.abi.startswith('m68k')):
         required.add('return_address')
     if not required <= fields.keys():
         raise ValueError(f'incomplete {target.abi} storage at {addr:#x}')
@@ -520,7 +585,7 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
         command = [headless, tmp, 'project-' + kind, '-import', imported,
                    '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
                    '-postScript', 'FlowFacts.java', output, selection, kind, *map(hex, roots), '-deleteProject']
-        if target.sample == 'x86-16':
+        if target.sample in RAW_SAMPLES:
             command.extend(['-loader', 'BinaryLoader', '-loader-baseAddr', '0x1000'])
     if kind == 'raw':
         command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])

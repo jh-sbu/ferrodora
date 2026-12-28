@@ -1236,6 +1236,16 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("sparc") => CallingConvention::Sparc,
                 Some("sparc-nonwindow") => CallingConvention::SparcNonWindow,
                 Some("loongarch") => CallingConvention::LoongArch,
+                Some("ebpf") => CallingConvention::Ebpf,
+                Some("superh") => CallingConvention::SuperH,
+                Some("superh4") => CallingConvention::SuperH4,
+                Some("v850") => CallingConvention::V850,
+                Some("m68k") => CallingConvention::M68k,
+                Some("m68k-thiscall") => CallingConvention::M68kThiscall,
+                Some("m68k-register") => CallingConvention::M68kRegister,
+                Some("m68k-register-thiscall") => CallingConvention::M68kRegisterThiscall,
+                Some("m68k-standard") => CallingConvention::M68kStandard,
+                Some("tricore") => CallingConvention::Tricore,
                 _ => {
                     return Err(
                         "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl, --abi x86-stdcall, --abi x86-fastcall, --abi x86-thiscall, --abi thiscall, --abi aapcs64, --abi aapcs, --abi riscv, --abi mips-o32, --abi mips64, --abi ppc32, --abi ppc64, --abi msp430, --abi sparc, --abi sparc-nonwindow or --abi loongarch"

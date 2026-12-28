@@ -177,7 +177,7 @@ fn return_pop(ins: &Instruction, op: &PcodeOp) -> bool {
                     })
             });
     }
-    arch.is_x86()
+    (arch.is_x86() || arch.is_ebpf() || arch.is_m68k())
         && ins.ops.iter().any(|transfer| {
             transfer.opcode == Opcode::Return && transfer.inputs.first() == op.output.as_ref()
         })
@@ -187,7 +187,9 @@ fn return_push(ins: &Instruction, e: &Effect, s: &Statements) -> bool {
     let Flow::Call { fallthrough, .. } = ins.flow else {
         return false;
     };
-    (ins.context.architecture().is_x86() || ins.context.architecture().is_msp430())
+    (ins.context.architecture().is_x86()
+        || ins.context.architecture().is_msp430()
+        || ins.context.architecture().is_m68k())
         && matches!(s.values[&e.inputs[1]].kind, ExpressionKind::StackAddress(_))
         && s.values[&e.inputs[2]].kind == ExpressionKind::Constant(fallthrough)
 }

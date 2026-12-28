@@ -297,6 +297,7 @@ struct Builder {
     call_arg_queries: Vec<(ValueId, u64, Varnode)>,
     return_sp: BTreeMap<u64, ValueId>,
     return_callee_saved: HashMap<Varnode, BTreeMap<u64, ValueId>>,
+    ptr_returns: BTreeMap<u64, ValueId>,
     graph: Ssa,
 }
 
@@ -739,7 +740,10 @@ impl Builder {
                 if let Some((sp, post_sp)) = sp_after {
                     block.writes.insert(sp, post_sp);
                 }
-            } else if op.opcode == Opcode::Callother && !mode_change(arch, op) {
+            } else if op.opcode == Opcode::Callother
+                && !mode_change(arch, op)
+                && !noop_callother(arch, op)
+            {
                 let block = self.blocks.get_mut(&start).unwrap();
                 block.writes.clear();
                 block.incoming.clear();
@@ -826,6 +830,10 @@ impl Builder {
             if let Some(v) = ret_reg {
                 let id = self.register(start, v);
                 self.graph.returns.insert(pc, id);
+            }
+            if let Some(ptr_ret) = self.abi.as_ref().and_then(|abi| abi.ptr_return_register()) {
+                let id = self.register(start, ptr_ret.varnode);
+                self.ptr_returns.insert(pc, id);
             }
             if let Some(sp) = self.stack_pointer {
                 let id = self.register(start, sp);
@@ -934,6 +942,24 @@ impl Builder {
             &self.return_sp,
             escaped,
         );
+        let active_return_register =
+            self.abi.as_ref().and_then(|abi| {
+                let int_modified = abi.return_register.is_some_and(|ret_reg| {
+                    self.graph.returns.values().any(|&id| {
+                        !super::abi::is_unmodified_input(&self.graph, id, ret_reg.varnode)
+                    })
+                });
+                if !int_modified
+                    && let Some(ptr_ret) = abi.ptr_return_register()
+                    && self.ptr_returns.values().any(|&id| {
+                        !super::abi::is_unmodified_input(&self.graph, id, ptr_ret.varnode)
+                    })
+                {
+                    self.graph.returns = std::mem::take(&mut self.ptr_returns);
+                    return Some(ptr_ret);
+                }
+                abi.return_register
+            });
         let signature = self.abi.as_ref().map(|abi| {
             let live = resolver.map(|_| self.graph.live_values(function));
             let resolved = resolver.zip(live.as_deref());
@@ -949,6 +975,7 @@ impl Builder {
                 &mut frame,
                 &self.written_callee_saved,
                 &self.return_callee_saved,
+                active_return_register,
             )
         });
         (self.graph, frame, signature)
@@ -978,6 +1005,14 @@ fn last_write(writes: &HashMap<Varnode, ValueId>, v: Varnode) -> Option<ValueId>
         .iter()
         .filter_map(|(&w, &id)| overlaps(w, v).then_some(id))
         .max()
+}
+
+pub(super) fn noop_callother(arch: Architecture, op: &crate::pcode::PcodeOp) -> bool {
+    op.opcode == Opcode::Callother
+        && op.inputs.first().is_some_and(|v| {
+            // tricore.cspec stubs saveCallerState (0x1e) and restoreCallerState (0x1f) as no-ops.
+            v.space == CONSTANT && arch.is_tricore() && matches!(v.offset, 0x1e | 0x1f)
+        })
 }
 
 pub(super) fn mode_change(arch: Architecture, op: &crate::pcode::PcodeOp) -> bool {

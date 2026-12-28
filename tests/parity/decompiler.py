@@ -225,7 +225,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                       '__regparm3', '__register', '__stdcall_softfp', '__gnu_stdcall', 'processEntry',
                       'MSABI', 'syscall', '__nonwindowcall', 'abi0', 'gcwrite_batch',
                       'gcwrite_buffered', 'duffzero', 'duffcopy', '__stdcall16near', '__cdecl16near',
-                      '__stdcall16far', '__cdecl16far', '__regcall')
+                      '__stdcall16far', '__cdecl16far', '__regcall', 'register', 'standard')
         or kind in ('fastcall', 'thiscall', 'win32-cdecl')
     ):
         strip = prototype
@@ -245,6 +245,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
         'mips32-eabi', 'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',
+        'ebpf', 'ebpf-le', 'ebpf-be', 'superh', 'superh4-le', 'v850', 'm68k', 'tricore',
     ) and prototype != 'MSABI') or (kind == 'x86-64-extra' and receiver) else TYPES
     if kind in ('msp-abi', 'msp430x', 'x86-16'):
         types = MSP_TYPES
@@ -276,16 +277,18 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                         (result, args, body) == ('void', ['void*', word], f'{access} = arg1 ; return ;')):
                     args[0] = word + '*'
                     body = body.replace(access, '* arg0')
-        if kind == 'thiscall' and args[1:] == ['u32']:
-            # Ghidra casts its untyped receiver at each member access.
-            if args[0] == 'void*' and '* ( u32 * ) arg0' in body:
-                args[0] = 'u32*'
-                body = body.replace('* ( u32 * ) arg0', '* arg0')
-            if result == 'u32' and args[0] == 'u32*':
-                if re.fullmatch(r'u32 (v\d+) ; \1 = load32 \( arg0 \) ; return \( \( u32 \) \( \( u64 \) \1 \^ arg1 \) \) ;', body):
-                    body = 'return * arg0 ^ arg1 ;'
-                if re.fullmatch(r'u32 (v\d+|uVar\d+) ; \1 = (?:load32 \( arg0 \)|\* arg0) ; (?:store32 \( arg0 , arg1 \)|\* arg0 = arg1) ; return \1 ;', body):
-                    body = 'u32 old = * arg0 ; * arg0 = arg1 ; return old ;'
+        if (kind == 'thiscall' or receiver or kind in ('m68k', 'tricore')) and len(args) == 2:
+            for word, bits in (('u32', '32'), ('u64', '64')):
+                if args[1] != word or result != word:
+                    continue
+                if args[0] == 'void*' and f'* ( {word} * ) arg0' in body:
+                    args[0] = word + '*'
+                    body = body.replace(f'* ( {word} * ) arg0', '* arg0')
+                if args[0] == word + '*':
+                    if word == 'u32' and re.fullmatch(r'u32 (v\d+) ; \1 = load32 \( arg0 \) ; return \( \( u32 \) \( \( u64 \) \1 \^ arg1 \) \) ;', body):
+                        body = 'return * arg0 ^ arg1 ;'
+                    if re.fullmatch(rf'{word} (v\d+|uVar\d+) ; \1 = (?:load{bits} \( arg0 \)|\* arg0) ; (?:store{bits} \( arg0 , arg1 \)|\* arg0 = arg1) ; return \1 ;', body):
+                        body = f'{word} old = * arg0 ; * arg0 = arg1 ; return old ;'
         if kind in ('msp-abi', 'msp430x'):
             width = 'u16' if kind == 'msp-abi' else 'u32'
             if receiver and args and args[0] == 'void*':
@@ -312,6 +315,16 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
             xor = (6, 'u32')
         elif kind == 'x86-16' and addr == 0x1002:
             xor = (4, 'u16')
+        elif kind in ('ebpf', 'ebpf-le', 'ebpf-be') and addr == 0x1000:
+            xor = (5, 'u64')
+        elif kind in ('superh', 'superh4-le', 'v850') and addr == 0x1000:
+            xor = (6, 'u32')
+        elif kind == 'm68k' and addr == 0x1000:
+            xor = (2, 'u32')
+        elif kind == 'm68k' and addr == 0x1018:
+            xor = (3, 'u32')
+        elif kind == 'tricore' and addr == 0x1000:
+            xor = (5, 'u32')
         elif addr != entry_for(kind):
             xor = None
         if xor and result == xor[1] and args == [xor[1]] * xor[0]:
@@ -345,7 +358,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                 expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'store64 ( arg0 , {expr} ) ; return ;':
                 body = '* arg0 = ' + ' ^ '.join(f'arg{i}' for i in range(1, 8)) + ' ; return ;'
-        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32'))):
+        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32', 'm68k', 'tricore'))):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

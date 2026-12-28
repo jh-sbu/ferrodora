@@ -1925,3 +1925,85 @@ fn x86_win64_sysv_borland_compat32_and_16bit_conventions() {
         assert_eq!(regcall.param_registers.len(), 4);
     }
 }
+
+#[test]
+fn ebpf_superh_v850_m68k_and_tricore_conventions() {
+    use ferrodora::analysis::analyze_with_language;
+
+    let storage = |bytes: &[u8], lang: &str, cc: Option<CallingConvention>, entry: u64| {
+        let prog = Program::from_raw(bytes, 0x1000).unwrap();
+        let func = analyze_with_language(&prog, entry, lang, cc).unwrap();
+        let mut out = Vec::new();
+        func.write_storage(&mut out).unwrap();
+        (String::from_utf8(out).unwrap(), func.decompile())
+    };
+
+    // eBPF LE/BE: R1..R5 inputs, R0 return, R6..R9 preserved (R10 is SP), no stack params.
+    let (ebpf, _) = storage(
+        include_bytes!("parity/fixtures/ebpf-le.raw"),
+        "eBPF:LE:64:default",
+        None,
+        0x1000,
+    );
+    assert!(ebpf.starts_with("convention=ebpf\nextrapop=0\nsp=register:50:8\n"));
+    assert!(ebpf.contains("param:4=register:28:8\nreturn=register:0:8\n"));
+    assert!(!ebpf.contains("return_address="));
+
+    // SuperH vs SuperH4: SuperH preserves gbr (0x104); SuperH4 does not.
+    let (sh, _) = storage(
+        include_bytes!("parity/fixtures/superh.raw"),
+        "SuperH:BE:32:SH-2A",
+        None,
+        0x1000,
+    );
+    assert!(sh.contains("preserved:104=register:104:4\n"));
+    assert!(sh.contains("param:4=stack:0:4\nparam:5=stack:4:4\nreturn=register:0:4\n"));
+    let (sh4, _) = storage(
+        include_bytes!("parity/fixtures/superh4-le.raw"),
+        "SuperH4:LE:32:default",
+        None,
+        0x1000,
+    );
+    assert!(!sh4.contains("preserved:104="));
+    assert!(sh4.contains("param:4=stack:0:4\nparam:5=stack:4:4\nreturn=register:0:4\n"));
+
+    // V850: r6..r9 + stack:0, r10 return.
+    let (v850, _) = storage(
+        include_bytes!("parity/fixtures/v850.raw"),
+        "V850:LE:32:v850e3v5",
+        None,
+        0x1000,
+    );
+    assert!(v850.starts_with("convention=v850\nextrapop=0\nsp=register:c:4\n"));
+    assert!(v850.contains("param:0=register:18:4\n"));
+    assert!(v850.contains("param:5=stack:4:4\nreturn=register:28:4\n"));
+
+    // 68000 default (stack-only + FP2..FP7) vs ColdFire register (split A0/D0 + A0 ptr return).
+    let (m68k, _) = storage(
+        include_bytes!("parity/fixtures/m68k.raw"),
+        "68000:BE:32:default",
+        None,
+        0x1000,
+    );
+    assert!(m68k.contains("preserved:714=register:714:10\n"));
+    assert!(m68k.contains("param:0=stack:4:4\nparam:1=stack:8:4\nreturn=register:0:4\n"));
+    let (cf_ptr, _) = storage(
+        include_bytes!("parity/fixtures/m68k.raw"),
+        "68000:BE:32:Coldfire",
+        Some(CallingConvention::M68kRegister),
+        0x102a,
+    );
+    assert!(!cf_ptr.contains("preserved:714="));
+    assert!(cf_ptr.contains("param:0=register:20:4\nreturn=register:20:4\n"));
+
+    // TriCore: split a4..a7 / d4..d7, a2 ptr return, a11 return address, no-op restoreCallerState.
+    let (tc_ptr, tc_c) = storage(
+        include_bytes!("parity/fixtures/tricore.raw"),
+        "tricore:LE:32:tc29x",
+        None,
+        0x1020,
+    );
+    assert!(tc_ptr.contains("return_address=register:ffac:4\n"));
+    assert!(tc_ptr.contains("param:0=register:ff90:4\nreturn=register:ff88:4\n"));
+    assert!(!tc_c.contains("callother"), "{tc_c}");
+}

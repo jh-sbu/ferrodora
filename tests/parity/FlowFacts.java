@@ -147,8 +147,15 @@ public class FlowFacts extends GhidraScript {
             // Multiple addresses pin a subset of methods in a mixed fixture.
             var methods = new java.util.HashSet<Long>();
             if (getScriptArgs().length > 4)
-                for (int i = 3; i < getScriptArgs().length; i++)
-                    methods.add(Long.decode(getScriptArgs()[i]));
+                for (int i = 3; i < getScriptArgs().length; i++) {
+                    long m = Long.decode(getScriptArgs()[i]);
+                    methods.add(m);
+                    var mAddr = toAddr(m);
+                    if (getFunctionAt(mAddr) == null) {
+                        disassemble(mAddr);
+                        createFunction(mAddr, null);
+                    }
+                }
             String convention = getScriptArgs()[1];
             // Inference cases keep the results of automatic analysis intact.
             if (!convention.equals("infer")) {

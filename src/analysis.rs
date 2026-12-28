@@ -614,6 +614,29 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_ebpf(self) -> bool {
+        matches!(self, Self::EbpfBe | Self::EbpfLe)
+    }
+
+    pub(crate) fn is_superh(self) -> bool {
+        matches!(self, Self::Sh1 | Self::Sh2 | Self::Sh2a)
+    }
+
+    pub(crate) fn is_superh4(self) -> bool {
+        matches!(self, Self::SuperH4Be | Self::SuperH4Le)
+    }
+
+    pub(crate) fn is_v850(self) -> bool {
+        matches!(self, Self::V850 | Self::V850e3v5)
+    }
+
+    pub(crate) fn is_tricore(self) -> bool {
+        matches!(
+            self,
+            Self::Tricore | Self::TricoreTc172x | Self::TricoreTc176x | Self::TricoreTc29x
+        )
+    }
+
     pub(crate) fn is_dalvik(self) -> bool {
         matches!(
             self,
@@ -980,9 +1003,16 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             (20, Class::Elf32, Endian::Little) => Some(PowerPC32Le),
             (21, Class::Elf64, Endian::Big) => Some(PowerPC64),
             (21, Class::Elf64, Endian::Little) => Some(PowerPC64Le),
+            (36 | 87, Class::Elf32, Endian::Little) if (e.header.flags >> 28) == 0xf => {
+                Some(V850e3v5)
+            }
+            (36 | 87, Class::Elf32, Endian::Little) => Some(V850),
             (40, Class::Elf32, Endian::Little | Endian::Big) => {
                 return arm_elf_mode(program, e, pc);
             }
+            (42, Class::Elf32, Endian::Big) => Some(SuperH4Be),
+            (42, Class::Elf32, Endian::Little) => Some(SuperH4Le),
+            (44, Class::Elf32, Endian::Little) => Some(Tricore),
             (62, Class::Elf64, Endian::Little) => Some(X86_64),
             (83, Class::Elf32, Endian::Little) => Some(Avr8),
             (105, Class::Elf32, Endian::Little) if e.header.flags == 0x2d => Some(TiMsp430X),
@@ -995,6 +1025,8 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             (183, Class::Elf32, Endian::Big) => Some(AArch64BeIlp32),
             (243, Class::Elf32, Endian::Little) => Some(RiscV32),
             (243, Class::Elf64, Endian::Little) => Some(RiscV64),
+            (247, Class::Elf64, Endian::Big) => Some(EbpfBe),
+            (247, Class::Elf64, Endian::Little) => Some(EbpfLe),
             // Loongarch.opinion uses the low three ELF flag bits.
             (258, class, Endian::Little) => match (class, e.header.flags & 7) {
                 (Class::Elf32, 1 | 2) => Some(LoongArch32Ilp32f),

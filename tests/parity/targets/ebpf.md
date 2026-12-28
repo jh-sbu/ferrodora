@@ -78,12 +78,15 @@ global ranges, bases the negative-growth stack on 64-bit `ram` with `R10`
 Ferrodora covers instruction lifting for both eBPF languages
 (`Architecture::EbpfBe` and `Architecture::EbpfLe` in
 [packed.rs](../../../src/analysis/packed.rs), matching 8,288 inputs in
-[tests/parity/README.md](../README.md#ebpf-be-and-le)), but
-[ABI selection](../../../src/analysis/abi.rs) has no eBPF calling convention
-yet and no eBPF decompiled-C parity comparisons exist. Modeling the `ram` and
-`syscall` address spaces, 64-bit `R10` stack, `__fastcall` `R1`–`R5` inputs,
-`R0` output, `R6`–`R10` preservation, and decompiler parity across both pairs
-remain open.
+[tests/parity/README.md](../README.md#ebpf-be-and-le)), and models `eBPF.cspec`
+under `--abi ebpf` and `--abi thiscall` (`R1`–`R5` inputs, `R0` output,
+`R6`–`R10` preservation, 64-bit `R10` stack, no stack parameters).
+
+Headless Ghidra comparisons (`ebpf-le`, `ebpf-le-thiscall`, `ebpf-be`,
+`ebpf-be-thiscall` on `ebpf-le.raw` and `ebpf-be.raw`) close out all 4
+selectable conventions across both pairs. `syscall` helper calls, 16-byte
+`LDDW` immediates, `CALLX` indirect calls and atomic operations remain in the
+broader feature suite.
 
 ## Reproduce the inventory
 

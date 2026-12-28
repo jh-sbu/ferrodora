@@ -85,11 +85,17 @@ Ferrodora covers instruction lifting for all 4 TriCore languages via
 `Architecture::TricoreTc176x`, and `Architecture::TricoreTc29x` in
 [packed.rs](../../../src/analysis/packed.rs), matching 16,576 inputs across all
 4 variants in [tests/parity/README.md](../README.md#tricore-default-tc172x-tc176x-tc29x)),
-but [ABI selection](../../../src/analysis/abi.rs) has no TriCore calling
-convention yet and no TriCore decompiled-C parity comparisons exist. Modeling
-`tricore.cspec` (split address/data register lanes, `a11` return address,
-`a2`/`d2`/`e2` returns, CSA callother fixups) and decompiler parity across all
-4 TriCore languages remain open.
+and models `tricore.cspec` under `--abi tricore` and `--abi thiscall` (split
+`a4`–`a7` pointer and `d4`–`d7` data lanes plus `stack:0`, `a2`/`d2` returns,
+`a11` return address, `a10` stack, `d8`–`d15`/`a0`/`a1`/`a8`–`a15`
+preservation, and `saveCallerState`/`restoreCallerState` no-op callother
+fixups).
+
+Headless Ghidra comparisons (`tricore-{default,tc172x,tc176x,tc29x}` and their
+`-thiscall` cases on `tricore.raw`) close out all 8 selectable conventions
+across all 4 pairs. 64-bit `e4`/`e6`/`e2` register pairs, hidden return
+pointers and `>16`-byte struct pointer conversion remain in the broader feature
+suite.
 
 ## Reproduce the inventory
 

@@ -77,11 +77,14 @@ Ferrodora covers instruction lifting for all three SuperH languages via
 [packed.rs](../../../src/analysis/packed.rs), matching 12,423 inputs across all
 three variants in
 [tests/parity/README.md](../README.md#hitachirenesas-superh-sh-1-sh-2-sh-2a)),
-but [ABI selection](../../../src/analysis/abi.rs) has no SuperH calling
-convention yet and no SuperH decompiled-C parity comparisons exist. Modeling
-`superh.cspec` and `superh2a.cspec` (`r4`..`r7` and `fr4`..`fr7` inputs,
-`r0`/`r1:r0`/`fr0` returns, `pr` link register, `r15` stack) and decompiler
-parity for all three SuperH languages remain open.
+and models `superh.cspec` / `superh2a.cspec` under `--abi superh` and
+`--abi thiscall` (`r4`–`r7` register and `stack:0` inputs, `r0` output,
+`r8`–`r15` and `gbr` preservation, `r15` stack, delay-slot `rts; nop`).
+
+Headless Ghidra comparisons (`superh-sh-1`, `superh-sh-2`, `superh-sh-2a` and
+their `-thiscall` cases on `superh.raw`) close out all 6 selectable conventions
+across all 3 pairs. SH-2A floating-point slots (`fr4`–`fr7`, `fr0`) and joined
+`r1:r0` returns remain in the broader feature suite.
 
 ## Reproduce the inventory
 

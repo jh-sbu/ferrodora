@@ -84,11 +84,15 @@ Ferrodora covers instruction lifting for both `SuperH4:BE:32:default` and
 [packed.rs](../../../src/analysis/packed.rs), matching 8,282 inputs across both
 variants in
 [tests/parity/README.md](../README.md#hitachirenesas-superh4-be-and-le)),
-but [ABI selection](../../../src/analysis/abi.rs) has no SuperH4 calling
-convention yet and no SuperH4 decompiled-C parity comparisons exist. Modeling
-`SuperH4_be.cspec` and `SuperH4_le.cspec` (`strategy="register"`, float/double
-and `r4`..`r7` inputs, endian-specific 64-bit returns, `PR` link register) and
-decompiler parity for both SuperH4 languages remain open.
+and models `SuperH4_be.cspec` and `SuperH4_le.cspec` under `--abi superh4` and
+`--abi thiscall` (`r4`–`r7` register and `stack:0` inputs, `r0` output,
+`r8`–`r15` preservation, `r15` stack, delay-slot `rts; nop`).
+
+Headless Ghidra comparisons (`superh4-be`, `superh4-le`, `superh4-le-win` and
+their `-thiscall` cases on `superh.raw` and `superh4-le.raw`) close out all 6
+selectable conventions across all 3 pairs. Floating-point slots
+(`fr4`–`fr11`/`dr4`–`dr10`, `fr0`/`dr0`) and endian-specific 64-bit joined
+returns remain in the broader feature suite.
 
 ## Reproduce the inventory
 

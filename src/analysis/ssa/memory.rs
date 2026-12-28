@@ -495,7 +495,9 @@ impl<'a> MemBuilder<'a> {
                         self.clobber_all_stack(start, pc);
                     }
                 }
-                Opcode::Callother if !super::mode_change(arch, op) => {
+                Opcode::Callother
+                    if !super::mode_change(arch, op) && !super::noop_callother(arch, op) =>
+                {
                     self.clobber_globals(start, pc);
                     self.clobber_all_stack(start, pc);
                 }

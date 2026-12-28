@@ -97,7 +97,10 @@ impl Function {
             let value = &self.ssa.values[id];
             let ins = &self.instructions[&site.0];
             let op = &ins.ops[site.1];
-            if !is_effect(op) || super::ssa::mode_change(ins.context.architecture(), op) {
+            if !is_effect(op)
+                || super::ssa::mode_change(ins.context.architecture(), op)
+                || super::ssa::noop_callother(ins.context.architecture(), op)
+            {
                 continue;
             }
             // A local conditional skip (e.g. ARM predicated mov) whose live

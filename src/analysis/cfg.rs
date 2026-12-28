@@ -174,6 +174,24 @@ pub fn analyze_with_language(
         "PowerPC:LE:64:A2ALT-32addr" => PowerPC64LeA2Alt32Addr,
         "PowerPC:BE:64:VLE-32addr" => PowerPC64BeVle32Addr,
         "PowerPC:BE:64:VLEALT-32addr" => PowerPC64BeVleAlt32Addr,
+        "eBPF:BE:64:default" => EbpfBe,
+        "eBPF:LE:64:default" => EbpfLe,
+        "SuperH:BE:32:SH-1" => Sh1,
+        "SuperH:BE:32:SH-2" => Sh2,
+        "SuperH:BE:32:SH-2A" => Sh2a,
+        "SuperH4:BE:32:default" => SuperH4Be,
+        "SuperH4:LE:32:default" => SuperH4Le,
+        "V850:LE:32:default" => V850,
+        "V850:LE:32:v850e3v5" => V850e3v5,
+        "68000:BE:32:default" => M68000,
+        "68000:BE:32:MC68030" => M68030,
+        "68000:BE:32:MC68020" => M68020,
+        "68000:BE:32:Coldfire" => Coldfire,
+        "68000:BE:32:CPU32" => Cpu32,
+        "tricore:LE:32:default" => Tricore,
+        "tricore:LE:32:tc172x" => TricoreTc172x,
+        "tricore:LE:32:tc176x" => TricoreTc176x,
+        "tricore:LE:32:tc29x" => TricoreTc29x,
         _ => return Err(format!("unsupported language {language}").into()),
     };
     let detected = architecture(program, entry)?;
@@ -201,7 +219,15 @@ pub fn analyze_with_language(
         || ((arch.is_powerpc32_gpr() || arch.is_powerpc64_gpr())
             && (detected.is_powerpc32_gpr() || detected.is_powerpc64_gpr())
             && arch.big_endian() == detected.big_endian()
-            && arch.pointer_size() == detected.pointer_size());
+            && arch.pointer_size() == detected.pointer_size())
+        || (arch.is_ebpf() && detected.is_ebpf() && arch.big_endian() == detected.big_endian())
+        || (arch.is_superh() && detected.is_superh())
+        || (arch.is_superh4()
+            && detected.is_superh4()
+            && arch.big_endian() == detected.big_endian())
+        || (arch.is_v850() && detected.is_v850())
+        || (arch.is_m68k() && detected.is_m68k())
+        || (arch.is_tricore() && detected.is_tricore());
     if !compatible {
         return Err(format!("language {language} is incompatible with {detected:?}").into());
     }
