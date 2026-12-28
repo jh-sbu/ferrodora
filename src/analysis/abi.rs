@@ -80,6 +80,16 @@ pub enum CallingConvention {
     M68kRegisterThiscall,
     M68kStandard,
     Tricore,
+    Xtensa,
+    XtensaCall0,
+    Nds32,
+    PaRisc,
+    Hexagon,
+    Bpf,
+    Cr16Ptrcall2,
+    Cr16Ptrcall,
+    Cr16Stdcall,
+    Cr16Auto,
 }
 
 impl fmt::Display for CallingConvention {
@@ -153,6 +163,16 @@ impl fmt::Display for CallingConvention {
             Self::M68kRegisterThiscall => "m68k-register-thiscall",
             Self::M68kStandard => "m68k-standard",
             Self::Tricore => "tricore",
+            Self::Xtensa => "xtensa",
+            Self::XtensaCall0 => "xtensa-call0",
+            Self::Nds32 => "nds32",
+            Self::PaRisc => "pa-risc",
+            Self::Hexagon => "hexagon",
+            Self::Bpf => "bpf",
+            Self::Cr16Ptrcall2 => "cr16-ptrcall2",
+            Self::Cr16Ptrcall => "cr16-ptrcall",
+            Self::Cr16Stdcall => "cr16-stdcall",
+            Self::Cr16Auto => "cr16-auto",
         })
     }
 }
@@ -329,6 +349,157 @@ const TRICORE_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0xffb4, 4, "a13"),
     reg(0xffb8, 4, "a14"),
     reg(0xffbc, 4, "a15"),
+];
+
+const XTENSA_PARAMS: &[NamedRegister] = &[
+    reg(0x08, 4, "a2"),
+    reg(0x0c, 4, "a3"),
+    reg(0x10, 4, "a4"),
+    reg(0x14, 4, "a5"),
+    reg(0x18, 4, "a6"),
+    reg(0x1c, 4, "a7"),
+];
+const XTENSA_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x00, 4, "a0"),
+    reg(0x04, 4, "a1"),
+    reg(0x20, 4, "a8"),
+    reg(0x24, 4, "a9"),
+    reg(0x28, 4, "a10"),
+    reg(0x2c, 4, "a11"),
+    reg(0x88, 4, "t2"),
+    reg(0x8c, 4, "t3"),
+    reg(0x90, 4, "t4"),
+    reg(0x94, 4, "t5"),
+    reg(0x98, 4, "t6"),
+    reg(0x9c, 4, "t7"),
+];
+const XTENSA_CALL0_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x00, 4, "a0"),
+    reg(0x04, 4, "a1"),
+    reg(0x30, 4, "a12"),
+    reg(0x34, 4, "a13"),
+    reg(0x38, 4, "a14"),
+    reg(0x3c, 4, "a15"),
+];
+
+const NDS32_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 4, "a0"),
+    reg(0x04, 4, "a1"),
+    reg(0x08, 4, "a2"),
+    reg(0x0c, 4, "a3"),
+    reg(0x10, 4, "a4"),
+    reg(0x14, 4, "a5"),
+];
+const NDS32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x18, 4, "s0"),
+    reg(0x1c, 4, "s1"),
+    reg(0x20, 4, "s2"),
+    reg(0x24, 4, "s3"),
+    reg(0x28, 4, "s4"),
+    reg(0x2c, 4, "s5"),
+    reg(0x30, 4, "s6"),
+    reg(0x34, 4, "s7"),
+    reg(0x38, 4, "s8"),
+    reg(0x68, 4, "p0"),
+    reg(0x6c, 4, "p1"),
+    reg(0x70, 4, "fp"),
+    reg(0x74, 4, "gp"),
+    reg(0x78, 4, "lp"),
+    reg(0x7c, 4, "sp"),
+];
+
+const PARISC_PARAMS: &[NamedRegister] = &[
+    reg(0x68, 4, "r26"),
+    reg(0x64, 4, "r25"),
+    reg(0x60, 4, "r24"),
+    reg(0x5c, 4, "r23"),
+];
+const PARISC_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x00, 4, "r0"),
+    reg(0x04, 4, "r1"),
+    reg(0x08, 4, "rp"),
+    reg(0x0c, 4, "r3"),
+    reg(0x10, 4, "r4"),
+    reg(0x14, 4, "r5"),
+    reg(0x18, 4, "r6"),
+    reg(0x1c, 4, "r7"),
+    reg(0x20, 4, "r8"),
+    reg(0x24, 4, "r9"),
+    reg(0x28, 4, "r10"),
+    reg(0x2c, 4, "r11"),
+    reg(0x30, 4, "r12"),
+    reg(0x34, 4, "r13"),
+    reg(0x38, 4, "r14"),
+    reg(0x3c, 4, "r15"),
+    reg(0x40, 4, "r16"),
+    reg(0x44, 4, "r17"),
+    reg(0x48, 4, "r18"),
+    reg(0x4c, 4, "r19"),
+    reg(0x50, 4, "r20"),
+    reg(0x54, 4, "r21"),
+    reg(0x58, 4, "r22"),
+    reg(0x6c, 4, "dp"),
+    reg(0x78, 4, "sp"),
+    reg(0x7c, 4, "r31"),
+];
+
+const HEXAGON_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 4, "R0"),
+    reg(0x04, 4, "R1"),
+    reg(0x08, 4, "R2"),
+    reg(0x0c, 4, "R3"),
+    reg(0x10, 4, "R4"),
+    reg(0x14, 4, "R5"),
+];
+const HEXAGON_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x40, 4, "R16"),
+    reg(0x44, 4, "R17"),
+    reg(0x48, 4, "R18"),
+    reg(0x4c, 4, "R19"),
+    reg(0x50, 4, "R20"),
+    reg(0x54, 4, "R21"),
+    reg(0x58, 4, "R22"),
+    reg(0x5c, 4, "R23"),
+    reg(0x60, 4, "R24"),
+    reg(0x64, 4, "R25"),
+    reg(0x68, 4, "R26"),
+    reg(0x6c, 4, "R27"),
+    reg(0x74, 4, "SP"),
+    reg(0x78, 4, "FP"),
+    reg(0x200, 4, "SA0"),
+    reg(0x204, 4, "LC0"),
+    reg(0x208, 4, "SA1"),
+    reg(0x20c, 4, "LC1"),
+    reg(0x210, 4, "P3P0"),
+    reg(0x218, 4, "M0"),
+    reg(0x21c, 4, "M1"),
+    reg(0x228, 4, "UGP"),
+    reg(0x22c, 4, "GP"),
+];
+
+const BPF_PARAMS: &[NamedRegister] = &[reg(0x00, 4, "A")];
+
+const CR16_PTRCALL2_PARAMS: &[NamedRegister] = &[reg(0x04, 4, "R3R2"), reg(0x08, 4, "R5R4")];
+const CR16_PTRCALL_PARAMS: &[NamedRegister] =
+    &[reg(0x04, 4, "R3R2"), reg(0x08, 2, "R4"), reg(0x0a, 2, "R5")];
+const CR16_STDCALL_PARAMS: &[NamedRegister] = &[
+    reg(0x04, 2, "R2"),
+    reg(0x06, 2, "R3"),
+    reg(0x08, 2, "R4"),
+    reg(0x0a, 2, "R5"),
+];
+const CR16_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x0e, 2, "R7"),
+    reg(0x10, 2, "R8"),
+    reg(0x12, 2, "R9"),
+    reg(0x14, 2, "R10"),
+    reg(0x16, 2, "R11"),
+    reg(0x18, 4, "R12"),
+    reg(0x1c, 4, "R13"),
+    reg(0x20, 4, "RA"),
+    reg(0x24, 4, "SP"),
+    reg(0x50, 2, "PSR"),
+    reg(0x64, 2, "CFG"),
 ];
 
 const SYSV_AMD64_PARAMS: &[NamedRegister] = &[
@@ -2388,6 +2559,43 @@ impl Abi {
                 _ => {}
             }
         }
+        if arch.is_xtensa() && convention == CallingConvention::XtensaCall0 {
+            return Some(Self {
+                convention,
+                alias_of: None,
+                stack_pointer: reg(0x04, 4, "a1"),
+                return_register: Some(reg(0x08, 4, "a2")),
+                return_address_register: Some(reg(0x00, 4, "a0")),
+                param_registers: XTENSA_PARAMS,
+                callee_saved: XTENSA_CALL0_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            });
+        }
+        if arch == Architecture::Cr16C {
+            let params = match convention {
+                CallingConvention::Cr16Ptrcall => Some(CR16_PTRCALL_PARAMS),
+                CallingConvention::Cr16Stdcall | CallingConvention::Cr16Auto => {
+                    Some(CR16_STDCALL_PARAMS)
+                }
+                _ => None,
+            };
+            if let Some(param_registers) = params {
+                return Some(Self {
+                    convention,
+                    alias_of: None,
+                    stack_pointer: reg(0x24, 4, "SP"),
+                    return_register: Some(reg(0x00, 2, "R0")),
+                    return_address_register: Some(reg(0x20, 4, "RA")),
+                    param_registers,
+                    callee_saved: CR16_CALLEE_SAVED,
+                    extrapop: 0,
+                    stack_param_offset: 0,
+                    stack_param_align: 1,
+                });
+            }
+        }
         Self::for_target(arch, convention == CallingConvention::Win64)
             .filter(|abi| abi.convention == convention)
     }
@@ -2473,6 +2681,78 @@ impl Abi {
                 extrapop: 0,
                 stack_param_offset: 0,
                 stack_param_align: 4,
+            },
+            a if a.is_xtensa() => Self {
+                convention: CallingConvention::Xtensa,
+                alias_of: None,
+                stack_pointer: reg(0x04, 4, "a1"),
+                return_register: Some(reg(0x08, 4, "a2")),
+                return_address_register: Some(reg(0x00, 4, "a0")),
+                param_registers: XTENSA_PARAMS,
+                callee_saved: XTENSA_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            a if a.is_nds32() => Self {
+                convention: CallingConvention::Nds32,
+                alias_of: None,
+                stack_pointer: reg(0x7c, 4, "sp"),
+                return_register: Some(reg(0x00, 4, "a0")),
+                return_address_register: Some(reg(0x78, 4, "lp")),
+                param_registers: NDS32_PARAMS,
+                callee_saved: NDS32_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            Architecture::PaRisc32Be => Self {
+                convention: CallingConvention::PaRisc,
+                alias_of: None,
+                stack_pointer: reg(0x78, 4, "sp"),
+                return_register: Some(reg(0x70, 4, "r28")),
+                return_address_register: None,
+                param_registers: PARISC_PARAMS,
+                callee_saved: PARISC_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: -0x224,
+                stack_param_align: 4,
+            },
+            Architecture::Hexagon => Self {
+                convention: CallingConvention::Hexagon,
+                alias_of: None,
+                stack_pointer: reg(0x74, 4, "SP"),
+                return_register: Some(reg(0x00, 4, "R0")),
+                return_address_register: None,
+                param_registers: HEXAGON_PARAMS,
+                callee_saved: HEXAGON_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 1,
+            },
+            Architecture::Bpf => Self {
+                convention: CallingConvention::Bpf,
+                alias_of: None,
+                stack_pointer: reg(0x08, 4, "RS"),
+                return_register: Some(reg(0x0c, 4, "R")),
+                return_address_register: None,
+                param_registers: BPF_PARAMS,
+                callee_saved: &[],
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Cr16C => Self {
+                convention: CallingConvention::Cr16Ptrcall2,
+                alias_of: None,
+                stack_pointer: reg(0x24, 4, "SP"),
+                return_register: Some(reg(0x00, 2, "R0")),
+                return_address_register: Some(reg(0x20, 4, "RA")),
+                param_registers: CR16_PTRCALL2_PARAMS,
+                callee_saved: CR16_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 1,
             },
             Architecture::X86_64 if windows => Self {
                 convention: CallingConvention::Win64,
@@ -2860,6 +3140,18 @@ impl Abi {
         }
     }
 
+    /// Wide paired return register when a single `.cspec` output entry spans
+    /// two adjacent registers (e.g. CR16 `R1R0` covering 1..4 bytes).
+    pub fn wide_return_register(&self) -> Option<NamedRegister> {
+        match self.model() {
+            CallingConvention::Cr16Ptrcall2
+            | CallingConvention::Cr16Ptrcall
+            | CallingConvention::Cr16Stdcall
+            | CallingConvention::Cr16Auto => Some(reg(0x00, 4, "R1R0")),
+            _ => None,
+        }
+    }
+
     /// Include hidden pointer arguments when checking whether the frame escapes.
     /// AAPCS64 passes the indirect result address in x8 outside the x0-x7 list.
     pub(super) fn call_inputs(&self) -> impl Iterator<Item = Varnode> {
@@ -2953,6 +3245,7 @@ pub(super) enum Resolver {
     Win32,
     GccRegparm,
     Borland,
+    Cr16,
 }
 
 // ScoreProtoModel in Ghidra's fspec.cc charges for missing argument slots
@@ -3029,7 +3322,51 @@ fn resolve_convention(
             regs,
             stack,
         ),
+        Resolver::Cr16 => unreachable!("CR16 resolver uses resolve_cr16"),
     }
+}
+
+fn resolve_cr16(inputs: &[(u64, u32)]) -> (CallingConvention, &'static [NamedRegister]) {
+    fn gap_cost(end: u64) -> u64 {
+        match end {
+            0 => 0,
+            1 => 16,
+            2 => 26,
+            3 => 33,
+            _ => 38 + 3 * (end - 4),
+        }
+    }
+    let candidates: [(CallingConvention, &'static [NamedRegister]); 3] = [
+        (CallingConvention::Cr16Stdcall, CR16_STDCALL_PARAMS),
+        (CallingConvention::Cr16Ptrcall, CR16_PTRCALL_PARAMS),
+        (CallingConvention::Cr16Ptrcall2, CR16_PTRCALL2_PARAMS),
+    ];
+    *candidates
+        .iter()
+        .min_by_key(|&&(_, params)| {
+            let mut score = 0u64;
+            let mut used = vec![false; params.len()];
+            for &(offset, size) in inputs {
+                let matched = params.iter().position(|p| {
+                    let min_size = if p.varnode.size == 4 { 3 } else { 1 };
+                    offset == p.varnode.offset && size >= min_size && size <= p.varnode.size
+                });
+                if let Some(slot) = matched {
+                    used[slot] = true;
+                } else {
+                    score += 20;
+                }
+            }
+            let mut next = 0u64;
+            for (slot, &hit) in used.iter().enumerate() {
+                if hit {
+                    score += gap_cost(slot as u64) - gap_cost(next);
+                    next = slot as u64 + 1;
+                }
+            }
+            score
+        })
+        .unwrap()
 }
 
 impl FunctionSignature {
@@ -3047,6 +3384,7 @@ impl FunctionSignature {
         let ptr_params = abi.ptr_param_registers();
         let mut ptr_reg_sizes: Vec<Option<u32>> = vec![None; ptr_params.len()];
         let mut reg_sizes: Vec<Option<u32>> = vec![None; abi.param_registers.len()];
+        let mut cr16_inputs: BTreeMap<u64, u32> = BTreeMap::new();
         let mut stack_params: BTreeMap<i64, u32> = BTreeMap::new();
         // ABI results are implicit uses. Exclude untouched return registers,
         // which can also be argument registers (e.g. x0 on AArch64).
@@ -3071,6 +3409,15 @@ impl FunctionSignature {
                 continue;
             };
             if storage.space == REGISTER {
+                if resolver.is_some_and(|(kind, _)| kind == Resolver::Cr16)
+                    && storage.offset >= 0x04
+                    && storage.offset < 0x0c
+                {
+                    cr16_inputs
+                        .entry(storage.offset)
+                        .and_modify(|s| *s = (*s).max(storage.size))
+                        .or_insert(storage.size);
+                }
                 for (i, param) in ptr_params.iter().enumerate() {
                     if reg_overlaps(storage, param.varnode) {
                         let mut size = storage.size.min(param.varnode.size);
@@ -3099,7 +3446,12 @@ impl FunctionSignature {
                     || (offset == 0
                         && abi.model() == CallingConvention::ProcessEntry
                         && abi.return_address_register.is_some());
-                if offset >= abi.stack_param_offset && !is_return_addr {
+                let is_stack_param = if abi.stack_param_offset < 0 {
+                    offset >= abi.stack_param_offset && offset < 0
+                } else {
+                    offset >= abi.stack_param_offset
+                };
+                if is_stack_param && !is_return_addr {
                     stack_params
                         .entry(offset)
                         .and_modify(|s| *s = (*s).max(storage.size))
@@ -3108,7 +3460,29 @@ impl FunctionSignature {
             }
         }
 
-        let convention = if let Some((kind, _)) = resolver {
+        let mut param_registers = abi.param_registers;
+        let convention = if let Some((Resolver::Cr16, _)) = resolver {
+            let observed: Vec<(u64, u32)> = cr16_inputs.into_iter().collect();
+            let (selected, selected_params) = resolve_cr16(&observed);
+            param_registers = selected_params;
+            reg_sizes = vec![None; param_registers.len()];
+            for (offset, size) in observed {
+                for (i, param) in param_registers.iter().enumerate() {
+                    if reg_overlaps(
+                        Varnode {
+                            space: REGISTER,
+                            offset,
+                            size,
+                        },
+                        param.varnode,
+                    ) {
+                        let clamped = size.min(param.varnode.size);
+                        reg_sizes[i] = Some(reg_sizes[i].map_or(clamped, |prev| prev.max(clamped)));
+                    }
+                }
+            }
+            selected
+        } else if let Some((kind, _)) = resolver {
             let (selected, count) = resolve_convention(kind, &reg_sizes, &stack_params);
             reg_sizes.truncate(count);
             selected
@@ -3120,9 +3494,11 @@ impl FunctionSignature {
         } else {
             abi.callee_saved
         };
-        if convention.has_receiver() {
+        if convention.has_receiver() && abi.model() != CallingConvention::Bpf {
             // Reserve an unused receiver. A narrower observed input is a
             // scalar in Ghidra, not a pointer to the containing object.
+            // BPF.cspec sets pointer_size=8 while A is 4 bytes with no stack
+            // fallback, so Ghidra leaves an unused __thiscall receiver absent.
             if !ptr_params.is_empty() {
                 ptr_reg_sizes[0].get_or_insert(ptr_params[0].varnode.size.min(pointer_size));
             } else {
@@ -3156,7 +3532,7 @@ impl FunctionSignature {
             });
         }
         for (i, &size_opt) in reg_sizes.iter().take(reg_count).enumerate() {
-            let param = abi.param_registers[i];
+            let param = param_registers[i];
             let size = size_opt.unwrap_or(param.varnode.size);
             parameters.push(Parameter {
                 index: parameters.len(),
@@ -3167,7 +3543,12 @@ impl FunctionSignature {
                 size,
             });
         }
-        for (offset, size) in stack_params {
+        let ordered_stack: Vec<(i64, u32)> = if abi.stack_param_offset < 0 {
+            stack_params.into_iter().rev().collect()
+        } else {
+            stack_params.into_iter().collect()
+        };
+        for (offset, size) in ordered_stack {
             parameters.push(Parameter {
                 index: parameters.len(),
                 location: ParameterLocation::Stack { offset, size },

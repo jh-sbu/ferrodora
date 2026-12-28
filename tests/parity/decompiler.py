@@ -225,7 +225,8 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                       '__regparm3', '__register', '__stdcall_softfp', '__gnu_stdcall', 'processEntry',
                       'MSABI', 'syscall', '__nonwindowcall', 'abi0', 'gcwrite_batch',
                       'gcwrite_buffered', 'duffzero', 'duffcopy', '__stdcall16near', '__cdecl16near',
-                      '__stdcall16far', '__cdecl16far', '__regcall', 'register', 'standard')
+                      '__stdcall16far', '__cdecl16far', '__regcall', 'register', 'standard',
+                      '__call0', '__ptrcall', '__ptrcall2')
         or kind in ('fastcall', 'thiscall', 'win32-cdecl')
     ):
         strip = prototype
@@ -246,8 +247,9 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
         'mips32-eabi', 'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',
         'ebpf', 'ebpf-le', 'ebpf-be', 'superh', 'superh4-le', 'v850', 'm68k', 'tricore',
+        'xtensa', 'xtensa-le', 'xtensa-be', 'nds32', 'pa-risc', 'hexagon', 'bpf',
     ) and prototype != 'MSABI') or (kind == 'x86-64-extra' and receiver) else TYPES
-    if kind in ('msp-abi', 'msp430x', 'x86-16'):
+    if kind in ('msp-abi', 'msp430x', 'x86-16', 'cr16c'):
         types = MSP_TYPES
     elif compiler == 'golang' and kind not in ('x86-32-extra', 'cdecl'):
         types = GO64_TYPES
@@ -325,8 +327,21 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
             xor = (3, 'u32')
         elif kind == 'tricore' and addr == 0x1000:
             xor = (5, 'u32')
+        elif kind in ('xtensa', 'xtensa-le', 'xtensa-be') and addr in (0x1000, 0x1017):
+            xor = (7, 'u32')
+        elif kind in ('nds32', 'hexagon') and addr == 0x1000:
+            xor = (7, 'u32')
+        elif kind == 'pa-risc' and addr == 0x1000:
+            xor = (5, 'u32')
+        elif kind == 'cr16c' and addr == 0x1000:
+            xor = (5, 'u16')
+        elif kind == 'cr16c' and addr == 0x1016:
+            xor = (2, 'u32')
         elif addr != entry_for(kind):
             xor = None
+        if kind == 'cr16c' and addr == 0x100e and result == 'u16' and args == ['u16*', 'u16', 'u16']:
+            if re.fullmatch(r'u16 (v\d+) ; \1 = load16 \( arg0 \) ; return \( \( u16 \) \( \( u64 \) \( \( u16 \) \( \( u64 \) \1 \^ arg1 \) \) \^ arg2 \) \) ;', body):
+                body = 'return * arg0 ^ arg1 ^ arg2 ;'
         if xor and result == xor[1] and args == [xor[1]] * xor[0]:
             # Every XOR operand and intermediate already has the unsigned word
             # type. Accept only the exact cast chain in the original order.

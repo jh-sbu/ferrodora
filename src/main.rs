@@ -1246,6 +1246,16 @@ fn run(out: &mut impl Write, args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 Some("m68k-register-thiscall") => CallingConvention::M68kRegisterThiscall,
                 Some("m68k-standard") => CallingConvention::M68kStandard,
                 Some("tricore") => CallingConvention::Tricore,
+                Some("xtensa") => CallingConvention::Xtensa,
+                Some("xtensa-call0") => CallingConvention::XtensaCall0,
+                Some("nds32") => CallingConvention::Nds32,
+                Some("pa-risc") => CallingConvention::PaRisc,
+                Some("hexagon") => CallingConvention::Hexagon,
+                Some("bpf") => CallingConvention::Bpf,
+                Some("cr16-ptrcall2") => CallingConvention::Cr16Ptrcall2,
+                Some("cr16-ptrcall") => CallingConvention::Cr16Ptrcall,
+                Some("cr16-stdcall") => CallingConvention::Cr16Stdcall,
+                Some("cr16-auto") => CallingConvention::Cr16Auto,
                 _ => {
                     return Err(
                         "expected --abi sysv-amd64, --abi win64, --abi x86-cdecl, --abi x86-stdcall, --abi x86-fastcall, --abi x86-thiscall, --abi thiscall, --abi aapcs64, --abi aapcs, --abi riscv, --abi mips-o32, --abi mips64, --abi ppc32, --abi ppc64, --abi msp430, --abi sparc, --abi sparc-nonwindow or --abi loongarch"

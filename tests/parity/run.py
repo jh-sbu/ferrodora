@@ -64,6 +64,13 @@ HASHES = {
     'v850.raw': 'ac24a1a8ac558cbeee6e546aa37fc86673159a298a7de7a51d8914640d6ade95',
     'm68k.raw': 'e62534e262a9444cafb915f16a08052d887ab3684293fb2a7ebc2cfa6a52f2d1',
     'tricore.raw': '7adc3a16de2d77c30522925eaa429df44d79604c8418bf3afa45f1bec028ef17',
+    'xtensa-le.raw': '314a743a715934c213441c1a62529821a9a4a9e04fb5b3275377481bdbae659f',
+    'xtensa-be.raw': 'a9867590b7d4504f1c171e85c64cd0317e0a780a3a497299ed9efe94d284e5a9',
+    'nds32.raw': '16c0cf156d6e43e7c4fd17036d96e9c3691575591a1a77fb48de2bc71b8db6ce',
+    'pa-risc.raw': '6a075248a0bfa2b7be0a7c16c5f196ebdf4df1218acc9b4b155a7160ef991315',
+    'hexagon.raw': 'cb529631d71aece8d4cebd4c5f392372dad1ea26934b946c9c859783f987d3bb',
+    'bpf.raw': '4c1a442c651d8ad73c8a2fc2bd00125c58eab9a6d045547490b1713cc129c5d8',
+    'cr16c.raw': 'e7f8f6c41863c2e9309871dda9aace40a5c754add93926da9188f064dd9096ee',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
@@ -104,7 +111,10 @@ HASHES = {
 }
 
 
-RAW_SAMPLES = ('x86-16', 'ebpf-le', 'ebpf-be', 'superh', 'superh4-le', 'v850', 'm68k', 'tricore')
+RAW_SAMPLES = (
+    'x86-16', 'ebpf-le', 'ebpf-be', 'superh', 'superh4-le', 'v850', 'm68k', 'tricore',
+    'xtensa-le', 'xtensa-be', 'nds32', 'pa-risc', 'hexagon', 'bpf', 'cr16c',
+)
 
 
 class Target(NamedTuple):
@@ -209,6 +219,32 @@ ANALYSIS = {
            ('', 'tricore', '__stdcall', (0x1000, 0x1016, 0x1020), True),
            ('-thiscall', 'thiscall', '__thiscall', (0x1016,), False),
        ]},
+    **{f'xtensa-{end}{suf}': Target(abi, f'Xtensa:{end.upper()}:32:default', 'default', proto, automatic=auto, sample=f'xtensa-{end}', members=(addr,))
+       for end in ('le', 'be')
+       for suf, abi, proto, addr, auto in [
+           ('', 'xtensa', '__stdcall', 0x1000, True),
+           ('-call0', 'xtensa-call0', '__call0', 0x1017, False),
+           ('-thiscall', 'thiscall', '__thiscall', 0x102e, False),
+       ]},
+    **{f'nds32-{end}{suf}': Target(abi, f'NDS32:{end.upper()}:32:default', 'default', proto, automatic=auto, sample='nds32', members=(addr,))
+       for end in ('be', 'le')
+       for suf, abi, proto, addr, auto in [
+           ('', 'nds32', '__stdcall', 0x1000, True),
+           ('-thiscall', 'thiscall', '__thiscall', 0x101e, False),
+       ]},
+    'pa-risc': Target('pa-risc', 'pa-risc:BE:32:default', 'default', '__stdcall', automatic=True, sample='pa-risc', members=(0x1000,)),
+    'pa-risc-thiscall': Target('thiscall', 'pa-risc:BE:32:default', 'default', '__thiscall', automatic=False, sample='pa-risc', members=(0x1018,)),
+    'hexagon': Target('hexagon', 'Hexagon:LE:32:default', 'default', '__stdcall', automatic=True, sample='hexagon', members=(0x1000,)),
+    'hexagon-thiscall': Target('thiscall', 'Hexagon:LE:32:default', 'default', '__thiscall', automatic=False, sample='hexagon', members=(0x1020,)),
+    'bpf': Target('bpf', 'BPF:LE:32:default', 'default', '__fastcall', automatic=True, sample='bpf', members=(0x1000,)),
+    'bpf-thiscall': Target('thiscall', 'BPF:LE:32:default', 'default', '__thiscall', automatic=False, sample='bpf', members=(0x1000,)),
+    'cr16-stdcall': Target('cr16-stdcall', 'CR16C:LE:16:default', 'default', '__stdcall', automatic=False, sample='cr16c', members=(0x1000,)),
+    'cr16-ptrcall': Target('cr16-ptrcall', 'CR16C:LE:16:default', 'default', '__ptrcall', automatic=False, sample='cr16c', members=(0x100e,)),
+    'cr16-ptrcall2': Target('cr16-ptrcall2', 'CR16C:LE:16:default', 'default', '__ptrcall2', automatic=False, sample='cr16c', members=(0x1016,)),
+    'cr16-thiscall': Target('thiscall', 'CR16C:LE:16:default', 'default', '__thiscall', automatic=False, sample='cr16c', members=(0x101e,)),
+    'cr16-stdcall-auto': Target('cr16-stdcall', 'CR16C:LE:16:default', 'default', '__stdcall', automatic=False, infer=True, sample='cr16c', members=(0x1000,)),
+    'cr16-ptrcall-auto': Target('cr16-ptrcall', 'CR16C:LE:16:default', 'default', '__ptrcall', automatic=False, infer=True, sample='cr16c', members=(0x100e,)),
+    'cr16-ptrcall2-auto': Target('cr16-ptrcall2', 'CR16C:LE:16:default', 'default', '__ptrcall2', automatic=False, infer=True, sample='cr16c', members=(0x1016,)),
     **{f'la{bits}{fp}': Target('loongarch', f'Loongarch:LE:{bits}:{model}{fp}', 'default', '__stdcall')
        for bits, model in [(32, 'ilp32'), (64, 'lp64')] for fp in 'fd'},
     **{case + suffix: Target('x86-' + cc, 'x86:LE:32:default', compiler, '__' + cc,
@@ -483,6 +519,8 @@ def abi_output(target, binary, command, fixture, addr, *options):
             return repeat([*prefix, '--abi', 'x86-borland-auto', *tail])
         if target.compiler == 'windows' and not str(fixture).endswith('.pe'):
             return repeat([*prefix, '--abi', 'x86-win32-auto', *tail])
+        if target.language == 'CR16C:LE:16:default':
+            return repeat([*prefix, '--abi', 'cr16-auto', *tail])
         return repeat([*prefix, *tail])
     output = repeat([*prefix, '--abi', abi, *tail])
     if not target.automatic:
@@ -544,8 +582,9 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
 
     # Keep the existing constant-propagation check independently of the
     # complete decompiler comparison, including for loops and calls.
-    if kind in ('arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls'):
-        body = split_function(exported[ENTRY])[3]
+    if kind in ('arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls', 'bpf', 'bpf-thiscall'):
+        addr = 0x1000 if kind in ('bpf', 'bpf-thiscall') else ENTRY
+        body = split_function(exported[addr].replace('__thiscall ', ''))[3]
         final = re.search(r'\breturn 0x[0-9a-f]+;$', body)
         if not final or len(re.findall(r'\breturn\b', body)) != 1:
             raise ValueError('expected a single terminal constant return: ' + body)

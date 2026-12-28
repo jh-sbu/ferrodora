@@ -2007,3 +2007,95 @@ fn ebpf_superh_v850_m68k_and_tricore_conventions() {
     assert!(tc_ptr.contains("param:0=register:ff90:4\nreturn=register:ff88:4\n"));
     assert!(!tc_c.contains("callother"), "{tc_c}");
 }
+
+#[test]
+fn xtensa_nds32_parisc_hexagon_bpf_and_cr16_conventions() {
+    use ferrodora::analysis::analyze_with_language;
+
+    let storage = |bytes: &[u8], lang: &str, cc: Option<CallingConvention>, entry: u64| {
+        let prog = Program::from_raw(bytes, 0x1000).unwrap();
+        let func = analyze_with_language(&prog, entry, lang, cc).unwrap();
+        let mut out = Vec::new();
+        func.write_storage(&mut out).unwrap();
+        (String::from_utf8(out).unwrap(), func.decompile())
+    };
+
+    // Xtensa LE/BE: __stdcall preserves a8..a11 + t2..t7; __call0 preserves a12..a15.
+    let (xt, _) = storage(
+        include_bytes!("parity/fixtures/xtensa-le.raw"),
+        "Xtensa:LE:32:default",
+        None,
+        0x1000,
+    );
+    assert!(xt.starts_with("convention=xtensa\nextrapop=0\nsp=register:4:4\n"));
+    assert!(xt.contains("return_address=register:0:4\n"));
+    assert!(xt.contains("preserved:20=register:20:4\n"));
+    assert!(xt.contains("param:6=stack:0:4\nreturn=register:8:4\n"));
+    let (xt0, _) = storage(
+        include_bytes!("parity/fixtures/xtensa-be.raw"),
+        "Xtensa:BE:32:default",
+        Some(CallingConvention::XtensaCall0),
+        0x1017,
+    );
+    assert!(xt0.contains("preserved:30=register:30:4\n"));
+    assert!(!xt0.contains("preserved:20="));
+
+    // NDS32 BE/LE: a0..a5 + stack:0, a0 return, lp return address.
+    let (nds, _) = storage(
+        include_bytes!("parity/fixtures/nds32.raw"),
+        "NDS32:LE:32:default",
+        None,
+        0x1000,
+    );
+    assert!(nds.starts_with("convention=nds32\nextrapop=0\nsp=register:7c:4\n"));
+    assert!(nds.contains("return_address=register:78:4\n"));
+    assert!(nds.contains("param:6=stack:0:4\nreturn=register:0:4\n"));
+
+    // PA-RISC: descending r26..r23 + positive-growth negative stack offset, r28 return.
+    let (pa, _) = storage(
+        include_bytes!("parity/fixtures/pa-risc.raw"),
+        "pa-risc:BE:32:default",
+        None,
+        0x1000,
+    );
+    assert!(pa.starts_with("convention=pa-risc\nextrapop=0\nsp=register:78:4\n"));
+    assert!(pa.contains("param:0=register:68:4\n"));
+    assert!(pa.contains("param:3=register:5c:4\n"));
+    assert!(pa.contains("param:4=stack:ffffffffffffffcc:4\nreturn=register:70:4\n"));
+
+    // Hexagon: R0..R5 + stack:0, R0 return, SP=R29.
+    let (hex, _) = storage(
+        include_bytes!("parity/fixtures/hexagon.raw"),
+        "Hexagon:LE:32:default",
+        None,
+        0x1000,
+    );
+    assert!(hex.starts_with("convention=hexagon\nextrapop=0\nsp=register:74:4\n"));
+    assert!(hex.contains("param:6=stack:0:4\nreturn=register:0:4\n"));
+
+    // BPF: RS stack, R return, no preserved registers, unused __thiscall receiver absent.
+    let (bpf, bpf_c) = storage(
+        include_bytes!("parity/fixtures/bpf.raw"),
+        "BPF:LE:32:default",
+        Some(CallingConvention::Thiscall),
+        0x1000,
+    );
+    assert!(bpf.starts_with("convention=thiscall\nextrapop=0\nsp=register:8:4\n"));
+    assert!(bpf.ends_with("return=register:c:4\n"));
+    assert!(!bpf.contains("param:"));
+    assert!(!bpf_c.contains("load64"), "{bpf_c}");
+
+    // CR16C: resolver distinguishes __stdcall, __ptrcall, and __ptrcall2, plus 16/32-bit returns.
+    let cr16 = include_bytes!("parity/fixtures/cr16c.raw");
+    let (s, _) = storage(cr16, "CR16C:LE:16:default", None, 0x1000);
+    assert!(s.starts_with("convention=cr16-stdcall\n"));
+    assert!(s.contains("param:4=stack:0:2\nreturn=register:0:2\n"));
+    let (p1, _) = storage(cr16, "CR16C:LE:16:default", None, 0x100e);
+    assert!(p1.starts_with("convention=cr16-ptrcall\n"));
+    assert!(p1.contains(
+        "param:0=register:4:4\nparam:1=register:8:2\nparam:2=register:a:2\nreturn=register:0:2\n"
+    ));
+    let (p2, _) = storage(cr16, "CR16C:LE:16:default", None, 0x1016);
+    assert!(p2.starts_with("convention=cr16-ptrcall2\n"));
+    assert!(p2.contains("param:0=register:4:4\nparam:1=register:8:4\nreturn=register:0:4\n"));
+}

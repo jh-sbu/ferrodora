@@ -83,11 +83,14 @@ defines a single `__stdcall` prototype (`extrapop="0"`, `stackshift="0"`):
 Ferrodora covers instruction lifting for both NDS32 languages across both
 compiled SLA tables (`Architecture::Nds32Be` and `Architecture::Nds32Le` in
 [packed.rs](../../../src/analysis/packed.rs), matching 8,282 inputs in
-[tests/parity/README.md](../README.md#andes-nds32-be-and-le)), but
-[ABI selection](../../../src/analysis/abi.rs) has no NDS32 calling convention
-yet and no NDS32 decompiled-C parity comparisons exist. Modeling `nds32.cspec`
-(`a0`..`a5` inputs, joined 64-bit pairs, `a0`/`a1:a0` return, `lp` link
-register, `sp` stack) and decompiler parity across both pairs remain open.
+[tests/parity/README.md](../README.md#andes-nds32-be-and-le)), and models
+`nds32.cspec` under `--abi nds32` and `--abi thiscall` (`a0`–`a5` plus
+`stack:0`, `a0` return, `lp` return address, `sp` stack, and `s0`–`s8`,
+`p0`/`p1`, `fp`, `gp`, `lp`, `sp` preservation).
+
+Headless Ghidra comparisons (`nds32-{be,le}` and their `-thiscall` cases on
+`nds32.raw`) close out all 4 selectable conventions across both pairs. Joined
+64-bit register pairs remain in the broader feature suite.
 
 ## Reproduce the inventory
 

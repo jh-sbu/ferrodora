@@ -637,6 +637,14 @@ impl Architecture {
         )
     }
 
+    pub(crate) fn is_xtensa(self) -> bool {
+        matches!(self, Self::XtensaBe | Self::XtensaLe)
+    }
+
+    pub(crate) fn is_nds32(self) -> bool {
+        matches!(self, Self::Nds32Be | Self::Nds32Le)
+    }
+
     pub(crate) fn is_dalvik(self) -> bool {
         matches!(
             self,
@@ -999,6 +1007,7 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             (8, Class::Elf32, Endian::Little) => Some(Mips32Le),
             (8, Class::Elf64, Endian::Big) => Some(Mips64Be),
             (8, Class::Elf64, Endian::Little) => Some(Mips64Le),
+            (15, Class::Elf32, Endian::Big) => Some(PaRisc32Be),
             (20, Class::Elf32, Endian::Big) => Some(PowerPC32),
             (20, Class::Elf32, Endian::Little) => Some(PowerPC32Le),
             (21, Class::Elf64, Endian::Big) => Some(PowerPC64),
@@ -1015,8 +1024,14 @@ fn architecture(program: &Program<'_>, pc: u64) -> Result<Architecture, Box<dyn 
             (44, Class::Elf32, Endian::Little) => Some(Tricore),
             (62, Class::Elf64, Endian::Little) => Some(X86_64),
             (83, Class::Elf32, Endian::Little) => Some(Avr8),
+            (94 | 43975, Class::Elf32, Endian::Big) => Some(XtensaBe),
+            (94 | 43975, Class::Elf32, Endian::Little) => Some(XtensaLe),
             (105, Class::Elf32, Endian::Little) if e.header.flags == 0x2d => Some(TiMsp430X),
             (105, Class::Elf32, Endian::Little) => Some(TiMsp430),
+            (164, Class::Elf32, Endian::Little) => Some(Hexagon),
+            (167, Class::Elf32, Endian::Big) => Some(Nds32Be),
+            (167, Class::Elf32, Endian::Little) => Some(Nds32Le),
+            (177, Class::Elf32, Endian::Little) => Some(Cr16C),
             (118, Class::Elf32, Endian::Little) => Some(DsPic30F),
             (183, Class::Elf64, Endian::Little) => Some(AArch64),
             (185, Class::Elf32, Endian::Big) => Some(Avr32),

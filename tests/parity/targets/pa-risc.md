@@ -78,12 +78,14 @@ control registers (`register:0x5000..0x5fff`) global, bases a
 Ferrodora covers instruction lifting for `pa-risc:BE:32:default` via
 `pa-risc32be.sla` (`Architecture::PaRisc32Be` in
 [packed.rs](../../../src/analysis/packed.rs), matching 4,141 inputs in
-[tests/parity/README.md](../README.md#hp-pa-risc-32-bit-be)), but
-[ABI selection](../../../src/analysis/abi.rs) has no PA-RISC calling convention
-yet and no PA-RISC decompiled-C parity comparisons exist. Modeling
-`pa-risc32.cspec` (`r26`..`r23` inputs, positive-growth `sp` stack with
-negative argument offsets, `r28` return, `rp` link register) and decompiler
-parity for `pa-risc:BE:32:default` remain open.
+[tests/parity/README.md](../README.md#hp-pa-risc-32-bit-be)), and models
+`pa-risc32.cspec` under `--abi pa-risc` and `--abi thiscall` (descending
+`r26`–`r23` inputs, positive-growth `sp` stack with negative parameter offsets,
+`r28` return, and `r0`/`r1`/`rp`/`r3`–`r22`/`dp`/`sp`/`r31` preservation).
+
+Headless Ghidra comparisons (`pa-risc` and `pa-risc-thiscall` on `pa-risc.raw`)
+close out both selectable conventions. Nullified delay slots, space/control
+registers and floating-point registers remain in the broader feature suite.
 
 ## Reproduce the inventory
 

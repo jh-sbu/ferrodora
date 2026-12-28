@@ -75,12 +75,15 @@ for `R1R0`–`R25R24` and their shadow pairs, defines `prolog_save_regs` and
 Ferrodora covers instruction lifting for `Hexagon:LE:32:default`
 (`Architecture::Hexagon` in [packed.rs](../../../src/analysis/packed.rs),
 matching 4,141 inputs in
-[tests/parity/README.md](../README.md#qualcomm-hexagon-qdsp6)), but
-[ABI selection](../../../src/analysis/abi.rs) has no Hexagon calling convention
-yet and no Hexagon decompiled-C parity comparisons exist. Modeling
-`hexagon.cspec` (`R0`–`R5`, aligned register-pair joining, `R1R0` return,
-`prefersplit`, `prolog_save_regs`/`prolog_restore_regs` callfixups) and
-decompiler parity for `Hexagon:LE:32:default` remain open.
+[tests/parity/README.md](../README.md#qualcomm-hexagon-qdsp6)), and models
+`hexagon.cspec` under `--abi hexagon` and `--abi thiscall` (`R0`–`R5` plus
+`stack:0`, `R0` return, `SP` stack, and `R16`–`R27`/`SP`/`FP`/`LC0`/`LC1`/
+`SA0`/`SA1`/`P3P0`/`M0`/`M1`/`GP`/`UGP` preservation).
+
+Headless Ghidra comparisons (`hexagon` and `hexagon-thiscall` on `hexagon.raw`)
+close out both selectable conventions. 64-bit register pairs, multi-instruction
+packets and `prolog_save_regs`/`prolog_restore_regs` callfixups remain in the
+broader feature suite.
 
 ## Reproduce the inventory
 

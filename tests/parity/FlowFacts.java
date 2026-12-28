@@ -42,9 +42,12 @@ public class FlowFacts extends GhidraScript {
         if (currentProgram.getLanguageID().toString().startsWith("TI_MSP430")
                 && abi.getReturnAddress().length == 0 && abi.getStackshift() > 0)
             out.printf("abi:%x:return_address=stack:0:%d%n", entry, abi.getStackshift());
-        // The Win64 unaffected list also includes a RAM range at address zero.
+        // The Win64 unaffected list also includes a RAM range at address zero,
+        // and hexagon.cspec lists FP twice.
+        var seenUnaffected = new java.util.HashSet<Long>();
         for (var reg : abi.getUnaffectedList())
-            if (reg.isRegister() && !reg.getAddress().equals(sp.getAddress()))
+            if (reg.isRegister() && !reg.getAddress().equals(sp.getAddress())
+                    && seenUnaffected.add(reg.getOffset()))
                 out.printf("abi:%x:preserved:%x=%s%n", entry, reg.getOffset(), operand(reg));
         out.printf("abi:%x:return=%s%n", entry, storage(proto.getReturnStorage()));
         for (int i = 0; i < proto.getNumParams(); i++)

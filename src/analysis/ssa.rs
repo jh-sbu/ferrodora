@@ -127,6 +127,11 @@ impl Ssa {
             .is_some_and(|a| a.convention == super::CallingConvention::X86Win32Auto)
         {
             Some(super::abi::Resolver::Win32)
+        } else if override_abi
+            .as_ref()
+            .is_some_and(|a| a.convention == super::CallingConvention::Cr16Auto)
+        {
+            Some(super::abi::Resolver::Cr16)
         } else if override_abi.is_none()
             && matches!(arch, Architecture::X86_32 | Architecture::X86_64Compat32)
         {
@@ -135,6 +140,8 @@ impl Ssa {
             } else {
                 Some(super::abi::Resolver::GccRegparm)
             }
+        } else if override_abi.is_none() && arch == Architecture::Cr16C {
+            Some(super::abi::Resolver::Cr16)
         } else {
             None
         };
@@ -144,6 +151,9 @@ impl Ssa {
             }
             Some(super::abi::Resolver::GccRegparm) => {
                 Abi::for_convention(arch, super::CallingConvention::X86Regparm3)
+            }
+            Some(super::abi::Resolver::Cr16) => {
+                Abi::for_convention(arch, super::CallingConvention::Cr16Stdcall)
             }
             _ => Abi::for_program(arch, &program.format),
         });
@@ -298,6 +308,8 @@ struct Builder {
     return_sp: BTreeMap<u64, ValueId>,
     return_callee_saved: HashMap<Varnode, BTreeMap<u64, ValueId>>,
     ptr_returns: BTreeMap<u64, ValueId>,
+    wide_returns: BTreeMap<u64, ValueId>,
+    wide_high_returns: BTreeMap<u64, ValueId>,
     graph: Ssa,
 }
 
@@ -835,6 +847,20 @@ impl Builder {
                 let id = self.register(start, ptr_ret.varnode);
                 self.ptr_returns.insert(pc, id);
             }
+            if let Some(wide) = self.abi.as_ref().and_then(|abi| abi.wide_return_register())
+                && let Some(narrow) = ret_reg
+                && wide.varnode.size > narrow.size
+            {
+                let wide_id = self.register(start, wide.varnode);
+                self.wide_returns.insert(pc, wide_id);
+                let high = Varnode {
+                    space: wide.varnode.space,
+                    offset: wide.varnode.offset + u64::from(narrow.size),
+                    size: wide.varnode.size - narrow.size,
+                };
+                let high_id = self.register(start, high);
+                self.wide_high_returns.insert(pc, high_id);
+            }
             if let Some(sp) = self.stack_pointer {
                 let id = self.register(start, sp);
                 self.return_sp.insert(pc, id);
@@ -944,6 +970,24 @@ impl Builder {
         );
         let active_return_register =
             self.abi.as_ref().and_then(|abi| {
+                if let Some(wide) = abi.wide_return_register()
+                    && let Some(narrow) = abi.return_register
+                    && wide.varnode.size > narrow.varnode.size
+                {
+                    let high = Varnode {
+                        space: wide.varnode.space,
+                        offset: wide.varnode.offset + u64::from(narrow.varnode.size),
+                        size: wide.varnode.size - narrow.varnode.size,
+                    };
+                    if self
+                        .wide_high_returns
+                        .values()
+                        .any(|&id| !super::abi::is_unmodified_input(&self.graph, id, high))
+                    {
+                        self.graph.returns = std::mem::take(&mut self.wide_returns);
+                        return Some(wide);
+                    }
+                }
                 let int_modified = abi.return_register.is_some_and(|ret_reg| {
                     self.graph.returns.values().any(|&id| {
                         !super::abi::is_unmodified_input(&self.graph, id, ret_reg.varnode)

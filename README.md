@@ -348,6 +348,12 @@ register preservation across calls.
 | V850 | `v850` | `thiscall` |
 | 68000 / ColdFire | `m68k` | `m68k-thiscall`, `m68k-register`, `m68k-register-thiscall`, `m68k-standard` |
 | TriCore | `tricore` | `thiscall` |
+| Xtensa | `xtensa` | `xtensa-call0`, `thiscall` |
+| NDS32 | `nds32` | `thiscall` |
+| PA-RISC | `pa-risc` | `thiscall` |
+| Hexagon | `hexagon` | `thiscall` |
+| BPF | `bpf` | `thiscall` |
+| CR16C | Inferred (`cr16-auto`) | `cr16-ptrcall2`, `cr16-ptrcall`, `cr16-stdcall`, `cr16-auto`, `thiscall` |
 
 On PE32, automatic analysis scores live ECX, EDX and stack inputs against
 `x86-stdcall`, `x86-fastcall` and `x86-thiscall` in that order. The first
@@ -714,14 +720,14 @@ duplicate destinations. The runner compares [normalized C signatures,
 bodies and ABI storage](tests/parity/README.md#decompiled-c) across all calling
 conventions and resolvers implemented in `src/analysis/abi.rs`, covering all
 compiler specs for x86 (16/32/64-bit), AArch64, ARM, RISC-V, MIPS, PowerPC,
-MSP430, SPARC, LoongArch, eBPF, SuperH, SuperH4, V850, 68000/ColdFire and
-TriCore.
+MSP430, SPARC, LoongArch, eBPF, SuperH, SuperH4, V850, 68000/ColdFire,
+TriCore, Xtensa, NDS32, PA-RISC, Hexagon, BPF and CR16C.
 The suite covers sign extension, predicates, loads, stores, pointer returns and multi-argument
 stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-The corpus currently contains **313 comparison cases** against the local
+The corpus currently contains **336 comparison cases** against the local
 Ghidra 12.3 DEV build from December 13, 2026 (including loader, lifting,
 control-flow, call-graph and decompiler checks). The distribution records the
 exact source commit above. See the
@@ -742,7 +748,7 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 
 **This milestone remains open.** The [current decompiler checks](tests/parity/README.md#decompiled-c)
 compare normalized C signatures, bodies, calling conventions, resolvers and ABI
-storage across all compiler specs and selectable conventions for 15 processor
+storage across all compiler specs and selectable conventions for 21 processor
 modules: x86 (16-bit, 32-bit, compat32, and 64-bit across GCC, Windows,
 Borland, Delphi and Go), AArch64 (LE/BE, AppleSilicon, Windows, ILP32 and Go),
 ARM (v4–v8, softfp, Windows, APCS and `processEntry`), RISC-V (all 12 profiles),
@@ -751,9 +757,11 @@ PowerPC (32/64-bit LE/BE, Mac, e500, e500mc, `64-32addr`, Windows and ISA
 profiles), TI MSP430/MSP430X, SPARC V9 (32/64-bit including `__nonwindowcall`),
 LoongArch (all four 32/64-bit F/D profiles), eBPF (LE/BE), SuperH (SH-1/2/2A),
 SuperH4 (BE/LE/Windows), V850 (`default`/`v850e3v5`), 68000/ColdFire
-(`68000.cspec` and `68000_register.cspec`) and TriCore (all four variants),
+(`68000.cspec` and `68000_register.cspec`), TriCore (all four variants),
+Xtensa (LE/BE `__stdcall` and `__call0`), NDS32 (BE/LE), PA-RISC (32-bit BE),
+Hexagon, BPF and CR16C (`__ptrcall2`, `__ptrcall`, `__stdcall` and resolver),
 including shared `__thiscall` aliases. The initial checks cover integer,
-Boolean and pointer values. The remaining 23 decompilable processor modules,
+Boolean and pointer values. The remaining 17 decompilable processor modules,
 the compiler matrix and the broader feature suite remain open. Track
 decompiler coverage separately by function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11

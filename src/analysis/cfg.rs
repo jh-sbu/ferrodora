@@ -192,6 +192,14 @@ pub fn analyze_with_language(
         "tricore:LE:32:tc172x" => TricoreTc172x,
         "tricore:LE:32:tc176x" => TricoreTc176x,
         "tricore:LE:32:tc29x" => TricoreTc29x,
+        "Xtensa:BE:32:default" => XtensaBe,
+        "Xtensa:LE:32:default" => XtensaLe,
+        "NDS32:BE:32:default" => Nds32Be,
+        "NDS32:LE:32:default" => Nds32Le,
+        "pa-risc:BE:32:default" => PaRisc32Be,
+        "Hexagon:LE:32:default" => Hexagon,
+        "BPF:LE:32:default" => Bpf,
+        "CR16C:LE:16:default" => Cr16C,
         _ => return Err(format!("unsupported language {language}").into()),
     };
     let detected = architecture(program, entry)?;
@@ -227,7 +235,8 @@ pub fn analyze_with_language(
             && arch.big_endian() == detected.big_endian())
         || (arch.is_v850() && detected.is_v850())
         || (arch.is_m68k() && detected.is_m68k())
-        || (arch.is_tricore() && detected.is_tricore());
+        || (arch.is_tricore() && detected.is_tricore())
+        || arch == detected;
     if !compatible {
         return Err(format!("language {language} is incompatible with {detected:?}").into());
     }

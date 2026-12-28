@@ -207,11 +207,13 @@ impl Function {
             .signature
             .as_ref()
             .is_some_and(|s| s.convention.has_receiver())
-            && params[0].size
-                == self.instructions[&self.entry]
-                    .context
-                    .architecture()
-                    .pointer_size()
+            && params.first().is_some_and(|p| {
+                p.size
+                    == self.instructions[&self.entry]
+                        .context
+                        .architecture()
+                        .pointer_size()
+            })
         {
             inputs[0].space = Hint::One(RAM);
         }

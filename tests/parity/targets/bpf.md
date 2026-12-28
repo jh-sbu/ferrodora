@@ -73,11 +73,13 @@ a single `__fastcall` prototype (`extrapop="0"`, `stackshift="0"`):
 
 Ferrodora covers instruction lifting for `BPF:LE:32:default`
 (`Architecture::Bpf` in [packed.rs](../../../src/analysis/packed.rs), matching
-3,876 inputs in [tests/parity/README.md](../README.md#classic-bpf)), but
-[ABI selection](../../../src/analysis/abi.rs) has no BPF calling convention yet
-and no BPF decompiled-C parity comparisons exist. Modeling the `ram`/`packet`/`mem`
-address spaces, 32-bit `RS` stack alongside 64-bit `pointer_size`, `__fastcall`
-`A` input and `R` output, and decompiler parity remain open.
+3,876 inputs in [tests/parity/README.md](../README.md#classic-bpf)), and models
+`BPF.cspec` under `--abi bpf` and `--abi thiscall` (`A` input, `R` output, `RS`
+stack with no stack parameter fallback and no callee-saved registers).
+
+Headless Ghidra comparisons (`bpf` and `bpf-thiscall` on `bpf.raw`) close out
+both selectable conventions. `packet` and `mem` space loads/stores and
+conditional jumps remain in the broader feature suite.
 
 ## Reproduce the inventory
 

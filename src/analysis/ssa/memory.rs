@@ -823,7 +823,9 @@ pub(super) fn recover_frame(
     for ((offset, size), (reads, writes)) in slots {
         let kind = if extrapop > 0 && offset == 0 && size == extrapop as u32 {
             StackSlotKind::ReturnAddress
-        } else if offset >= param_offset {
+        } else if (param_offset < 0 && offset >= param_offset && offset < 0)
+            || (param_offset >= 0 && offset >= param_offset)
+        {
             StackSlotKind::Parameter
         } else {
             StackSlotKind::Local

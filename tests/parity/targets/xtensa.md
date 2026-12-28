@@ -82,12 +82,15 @@ Ferrodora covers instruction lifting for both `Xtensa:BE:32:default` and
 `Xtensa:LE:32:default` via `xtensa_be.sla` and `xtensa_le.sla`
 (`Architecture::XtensaBe` and `Architecture::XtensaLe` in
 [packed.rs](../../../src/analysis/packed.rs), matching 8,288 inputs across both
-variants in [tests/parity/README.md](../README.md#xtensa-be-and-le)), but
-[ABI selection](../../../src/analysis/abi.rs) has no Xtensa calling convention
-yet and no Xtensa decompiled-C parity comparisons exist. Modeling
-`xtensa.cspec` (`__stdcall` windowed ABI with `swap`/`restore` callother
-fixups, `__call0` ABI, multi-register `a2`..`a5` returns) and decompiler parity
-for both Xtensa languages remain open.
+variants in [tests/parity/README.md](../README.md#xtensa-be-and-le)), and
+models `xtensa.cspec` under `--abi xtensa`, `--abi xtensa-call0` and
+`--abi thiscall` (`a2`–`a7` plus `stack:0`, `a2` return, `a0` return address,
+`a1` stack, and `__stdcall` vs `__call0` preservation).
+
+Headless Ghidra comparisons (`xtensa-{le,be}` and their `-call0` and
+`-thiscall` cases on `xtensa-le.raw` and `xtensa-be.raw`) close out all 6
+selectable conventions across both pairs. Windowed call/return fixups and
+multi-register `a2`–`a5` returns remain in the broader feature suite.
 
 ## Reproduce the inventory
 

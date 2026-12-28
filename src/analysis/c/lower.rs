@@ -177,7 +177,7 @@ fn return_pop(ins: &Instruction, op: &PcodeOp) -> bool {
                     })
             });
     }
-    (arch.is_x86() || arch.is_ebpf() || arch.is_m68k())
+    (arch.is_x86() || arch.is_ebpf() || arch.is_m68k() || arch == Architecture::Bpf)
         && ins.ops.iter().any(|transfer| {
             transfer.opcode == Opcode::Return && transfer.inputs.first() == op.output.as_ref()
         })
