@@ -128,11 +128,14 @@ distinct compiled SLA tables (`Architecture::Pic12C5xx`, `Pic16`, `Pic16C5x`,
 `DsPic33F`, `DsPic33E`, and `DsPic33C` in
 [packed.rs](../../../src/analysis/packed.rs), matching 556,008 inputs in
 [tests/parity/README.md](../README.md#pic-pic-1216171824-and-dspic30f33)) as
-well as `dsPIC30F` relocatable ELF32 split-space loading (`pic30.o`), but
-[ABI selection](../../../src/analysis/abi.rs) has no PIC calling convention yet
-and no PIC decompiled-C parity comparisons exist. Modeling all 7 PIC compiler
-specs and decompiler parity across all 13 pairs (29 applicable conventions)
-remain open.
+well as `dsPIC30F` relocatable ELF32 split-space loading (`pic30.o`), and
+models all 7 PIC compiler specs under `--abi pic12`, `--abi pic16c5x`,
+`--abi pic16`, `--abi pic17`, `--abi pic18`, `--abi pic24-fastcall`,
+`--abi pic24-stdcall` and `--abi thiscall` (with the 4 inapplicable
+`__thiscall` aliases excluded).
+
+Headless Ghidra comparisons (`pic12*`, `pic16*`, `pic17`, `pic18`, `pic24*`,
+`dspic*`) close out all 29 applicable conventions across all 13 pairs.
 
 ## Reproduce the inventory
 

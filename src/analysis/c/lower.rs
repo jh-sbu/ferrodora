@@ -128,6 +128,9 @@ impl Emitter<'_> {
                             self.omitted.extend(e.result);
                         }
                         Opcode::Store if return_push(ins, e, s) => {}
+                        _ if ins.flow == Flow::Return && (arch.is_hcs12() || arch.is_pic24()) => {
+                            self.omitted.extend(e.result);
+                        }
                         _ => code.push(self.effect_c(e)),
                     },
                 }
@@ -177,9 +180,36 @@ fn return_pop(ins: &Instruction, op: &PcodeOp) -> bool {
                     })
             });
     }
-    (arch.is_x86() || arch.is_ebpf() || arch.is_m68k() || arch == Architecture::Bpf)
+    (arch.is_x86()
+        || arch.is_ebpf()
+        || arch.is_m68k()
+        || arch == Architecture::Bpf
+        || arch.is_z80()
+        || arch.is_m6502()
+        || arch == Architecture::I8085
+        || arch == Architecture::M6805
+        || arch.is_m6809()
+        || arch.is_hcs08()
+        || arch.is_hcs12()
+        || matches!(
+            arch,
+            Architecture::M16C60
+                | Architecture::M16C80
+                | Architecture::Mcs96
+                | Architecture::M8C
+                | Architecture::I8048
+                | Architecture::I8051
+                | Architecture::I80251
+                | Architecture::I80390
+                | Architecture::Cip51
+                | Architecture::Mx51
+        )
+        || arch.is_avr8()
+        || arch.is_pic())
         && ins.ops.iter().any(|transfer| {
-            transfer.opcode == Opcode::Return && transfer.inputs.first() == op.output.as_ref()
+            transfer.opcode == Opcode::Return
+                && (transfer.inputs.first() == op.output.as_ref()
+                    || matches!(op.opcode, Opcode::Load))
         })
 }
 

@@ -71,6 +71,33 @@ HASHES = {
     'hexagon.raw': 'cb529631d71aece8d4cebd4c5f392372dad1ea26934b946c9c859783f987d3bb',
     'bpf.raw': '4c1a442c651d8ad73c8a2fc2bd00125c58eab9a6d045547490b1713cc129c5d8',
     'cr16c.raw': 'e7f8f6c41863c2e9309871dda9aace40a5c754add93926da9188f064dd9096ee',
+    'z80.raw': 'd1a28077fd632a6778ac406b8a520e99a46e0956467eb38d9250346fb693437b',
+    '6502.raw': 'ff1f372052184e3eee4778f0daac169d2392825feba5b7294f5c50c666f8aec4',
+    '8085.raw': '53f12f505fa07613ef6da5f5abffef0cd7d40532a0b2e85841a0256562cb2d68',
+    '6805.raw': '591b7cc95037822dec5a4d593a2e2e8b19c07ddd2570e5699003d17f14c440a6',
+    '6809.raw': '466cb6d877c2d0bfbada0a0d897ab447556c0fdaa7151274b37ef7fcec374c22',
+    'hc05.raw': '591b7cc95037822dec5a4d593a2e2e8b19c07ddd2570e5699003d17f14c440a6',
+    'hcs08.raw': '591b7cc95037822dec5a4d593a2e2e8b19c07ddd2570e5699003d17f14c440a6',
+    'hcs12.raw': '0ce63afc1e92ee82744300a778e523b9f42a53fe99201bd39fb8e2de82965297',
+    'm16c60.raw': '782e02029374527bd2a5fe7b9545df6c2911078e337a62573970b178d93db481',
+    'm16c80.raw': '2ea970ff63aec5d7a014ca6447ec743d3ba37450b85ebdcbb582b089b0194fa2',
+    'mcs96.raw': 'fde502858306c235a3121e42326b53228b7ef4690eeed92a2b2eafe73c03a3ef',
+    'm8c.raw': '620bfdaa346b088fb49998d92f19a7eaf6bfc2fb0aee015753966da1028cb731',
+    'cp1600.raw': 'ccc8d23f6a9c081d9e23e9eb44497d762eecbf192b1a3e663c1c1bfc47cd155f',
+    'avr32.raw': 'c62643597935d4bc19582fa446f4e6abf82ae2b6ed6ad5db111f3106c8c350f5',
+    'avr8.raw': 'ed8da5e0552e1782045a57769645159595bc44fef501ecb8358a3734d3e45115',
+    'i8048.raw': '5ee0dd4d4840229fab4a86438efbcaf1b9571af94f5ace5acc94de19e98ea9ab',
+    'i8051.raw': '8a331fdde7032f33a71e1b2e257d80166e348e00fcb17914f48bdb57a1c63007',
+    'i80251.raw': '8a331fdde7032f33a71e1b2e257d80166e348e00fcb17914f48bdb57a1c63007',
+    'pic12.raw': 'c3cd130b0f67808cbbb09ff10bbd21bcd5235824faaf49c6ab1f499a5fc75c6b',
+    'pic16f.raw': 'e545d395bb3fd971f91bf9a2b6722831df704efae6c1aa9da0989ed0970b77bb',
+    'pic17.raw': '99be5efb88ca2013bd8e4eb035fd42d5245468fe9afa70d8ba9c1c419a48c4e8',
+    'pic18.raw': '08da7c45cb204377e7e42249cda5713fa865116ddbb4cb5a1949b2e5b438a6ab',
+    'pic24.raw': 'ab6dd45f1c3a7f5f98b3f5facd25bc0fd899b0d1b9629a7fd59fba9444015981',
+    'toy-be.raw': '1234c3e81954bdb31eb2d9255b3352edade93eb1257a77b2bc0921a266e4da6d',
+    'toy-le.raw': '9c2b74eae791604e9030f55fa83b75939d4be3ba86751bdad4ca63ba7fe33666',
+    'dalvik.raw': '7a2a7c0a81d1bd595dff09b918f8ecb5b5e8493654a4f83496956ed8eb017674',
+    'jvm.raw': '149488d869cbef080602a371ab0d39d97af103fb726aaeb02ccd36c06f494e5d',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
@@ -114,6 +141,10 @@ HASHES = {
 RAW_SAMPLES = (
     'x86-16', 'ebpf-le', 'ebpf-be', 'superh', 'superh4-le', 'v850', 'm68k', 'tricore',
     'xtensa-le', 'xtensa-be', 'nds32', 'pa-risc', 'hexagon', 'bpf', 'cr16c',
+    'z80', '6502', '8085', '6805', '6809', 'hc05', 'hcs08', 'hcs12',
+    'm16c60', 'm16c80', 'mcs96', 'm8c', 'cp1600', 'avr32', 'avr8',
+    'i8048', 'i8051', 'i80251', 'pic12', 'pic16f', 'pic17', 'pic18', 'pic24',
+    'toy-be', 'toy-le', 'dalvik', 'jvm',
 )
 
 
@@ -245,6 +276,157 @@ ANALYSIS = {
     'cr16-stdcall-auto': Target('cr16-stdcall', 'CR16C:LE:16:default', 'default', '__stdcall', automatic=False, infer=True, sample='cr16c', members=(0x1000,)),
     'cr16-ptrcall-auto': Target('cr16-ptrcall', 'CR16C:LE:16:default', 'default', '__ptrcall', automatic=False, infer=True, sample='cr16c', members=(0x100e,)),
     'cr16-ptrcall2-auto': Target('cr16-ptrcall2', 'CR16C:LE:16:default', 'default', '__ptrcall2', automatic=False, infer=True, sample='cr16c', members=(0x1016,)),
+    **{f'{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, sample='z80', members=(addr,))
+       for tag, lang in [
+           ('z80', 'z80:LE:16:default'),
+           ('z8401x', 'z8401x:LE:16:default'),
+           ('z180', 'z180:LE:16:default'),
+           ('z182', 'z182:LE:16:default'),
+       ]
+       for suf, abi, proto, addr, auto in [
+           ('', 'z80-asma', '__asmA', 0x1000, True),
+           ('-asmaf', 'z80-asmaf', '__asmAF', 0x1002, False),
+           ('-stdcall', 'z80-stdcall', '__stdcall', 0x1002, False),
+           ('-thiscall', 'thiscall', '__thiscall', 0x1002, False),
+       ]},
+    'm6502': Target('m6502', '6502:LE:16:default', 'default', '__stdcall', automatic=True, sample='6502', members=(0x1003,)),
+    'm65c02': Target('m6502', '65C02:LE:16:default', 'default', '__stdcall', automatic=True, sample='6502', members=(0x1003,)),
+    'i8085': Target('i8085', '8085:LE:16:default', 'default', '__stdcall', automatic=True, sample='8085', members=(0x1000,)),
+    'm6805': Target('m6805', '6805:BE:16:default', 'default', '__stdcall', automatic=True, sample='6805', members=(0x1000,)),
+    **{f'{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, sample='6809', members=(addr,))
+       for tag, lang in [('m6809', '6809:BE:16:default'), ('h6309', 'H6309:BE:16:default')]
+       for suf, abi, proto, addr, auto in [('', 'm6809', '__stdcall', 0x1000, True), ('-thiscall', 'thiscall', '__thiscall', 0x1003, False)]},
+    **{f'{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, sample='hc05', members=(0x1000,))
+       for tag, lang in [('hc05', 'HC05:BE:16:default'), ('hc05-tb', 'HC05:BE:16:M68HC05TB')]
+       for suf, abi, proto, auto in [('', 'hc05', '__stdcall', True), ('-thiscall', 'thiscall', '__thiscall', False)]},
+    **{f'{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, sample='hcs08', members=(0x1000,))
+       for tag, lang in [
+           ('hc08', 'HC08:BE:16:default'),
+           ('hc08-qy4', 'HC08:BE:16:MC68HC908QY4'),
+           ('hcs08', 'HCS08:BE:16:default'),
+           ('hcs08-gb60', 'HCS08:BE:16:MC9S08GB60'),
+       ]
+       for suf, abi, proto, auto in [('', 'hcs08', '__stdcall', True), ('-thiscall', 'thiscall', '__thiscall', False)]},
+    'hc12': Target('hcs12-asma', 'HC-12:BE:16:default', 'default', '__asmA', automatic=True, sample='hcs12', members=(0x1000,)),
+    'hc12-thiscall': Target('thiscall', 'HC-12:BE:16:default', 'default', '__thiscall', automatic=False, sample='hcs12', members=(0x1000,)),
+    **{f'{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, infer=inf, sample='hcs12', members=(addr,))
+       for tag, lang in [
+           ('hcs12', 'HCS-12:BE:24:default'),
+           ('hcs12x', 'HCS-12X:BE:24:default'),
+           ('hcs12-legacy', 'HCS12:BE:24:default'),
+       ]
+       for suf, abi, proto, addr, auto, inf in [
+           ('', 'hcs12-asma', '__asmA', 0x1000, False, False),
+           ('-longcall', 'hcs12-longcall', '__asmA_longcall', 0x1001, False, False),
+           ('-auto', 'hcs12-longcall', '__asmA_longcall', 0x1001, True, True),
+           ('-thiscall', 'thiscall', '__thiscall', 0x1000, False, False),
+       ]},
+    'hcs12x-xgate': Target('hcs12-xgate', 'HCS-12X:BE:24:default', 'default', '__asm_xgate', automatic=False, sample='hcs12', members=(0x1000,)),
+    'hcs12-legacy-xgate': Target('hcs12-xgate', 'HCS12:BE:24:default', 'default', '__asm_xgate', automatic=False, sample='hcs12', members=(0x1000,)),
+    'm16c60': Target('m16c60', 'M16C/60:LE:16:default', 'default', '__stdcall', automatic=True, sample='m16c60', members=(0x1000,)),
+    'm16c60-thiscall': Target('thiscall', 'M16C/60:LE:16:default', 'default', '__thiscall', automatic=False, sample='m16c60', members=(0x1000,)),
+    'm16c80': Target('m16c80', 'M16C/80:LE:16:default', 'default', '__stdcall', automatic=True, sample='m16c80', members=(0x1000,)),
+    'm16c80-thiscall': Target('thiscall', 'M16C/80:LE:16:default', 'default', '__thiscall', automatic=False, sample='m16c80', members=(0x1000,)),
+    'mcs96': Target('mcs96', 'MCS96:LE:16:default', 'default', '__stdcall', automatic=True, sample='mcs96', members=(0x1000,)),
+    'mcs96-thiscall': Target('thiscall', 'MCS96:LE:16:default', 'default', '__thiscall', automatic=False, sample='mcs96', members=(0x1000,)),
+    'm8c': Target('m8c-fastcall', 'M8C:BE:16:default', 'default', '__fastcall', automatic=True, sample='m8c', members=(0x1000,)),
+    'm8c-stdcall': Target('m8c-stdcall', 'M8C:BE:16:default', 'default', 'stdcall', automatic=False, sample='m8c', members=(0x1000,)),
+    'cp1600': Target('cp1600', 'CP1600:BE:16:default', 'default', 'asm', automatic=True, sample='cp1600', members=(0x1000,)),
+    'cp1600-thiscall': Target('thiscall', 'CP1600:BE:16:default', 'default', '__thiscall', automatic=False, sample='cp1600', members=(0x1000,)),
+    'avr32': Target('avr32', 'avr32:BE:32:default', 'default', '__stdcall', automatic=True, sample='avr32', members=(0x1000,)),
+    'avr32-thiscall': Target('thiscall', 'avr32:BE:32:default', 'default', '__thiscall', automatic=False, sample='avr32', members=(0x1004,)),
+    **{f'{tag}{suf}': Target(abi, lang, 'gcc', proto, automatic=auto, sample='avr8', members=(0x1000,))
+       for tag, lang in [
+           ('avr8', 'avr8:LE:16:default'),
+           ('avr8-ext', 'avr8:LE:16:extended'),
+           ('avr8-atmega256', 'avr8:LE:16:atmega256'),
+           ('avr8-xmega', 'avr8:LE:24:xmega'),
+       ]
+       for suf, abi, proto, auto in [
+           ('', 'avr8-gcc', '__stdcall', True),
+           ('-stackcall', 'avr8-stackcall', '__stackcall', False),
+           ('-thiscall', 'thiscall', '__thiscall', False),
+       ]},
+    'avr8-iar': Target('avr8-iar', 'avr8:LE:16:default', 'iarV1', '__stdcall', automatic=False, sample='avr8', members=(0x1000,)),
+    'avr8-imgcraft': Target('avr8-imgcraft', 'avr8:LE:16:default', 'imgCraftV8', '__stdcall', automatic=False, sample='avr8', members=(0x1000,)),
+    'i8048': Target('i8048', '8048:LE:16:default', 'default', '__stdcall', automatic=True, sample='i8048', members=(0x1000,)),
+    'i8051': Target('i8051', '8051:BE:16:default', 'default', '__stdcall', automatic=True, sample='i8051', members=(0x1000,)),
+    'i8051-thiscall': Target('thiscall', '8051:BE:16:default', 'default', '__thiscall', automatic=False, sample='i8051', members=(0x1000,)),
+    'i8051-arch-r7': Target('i8051-archimedes-r7', '8051:BE:16:default', 'Archimedes', 'ret_in_r7', automatic=False, sample='i8051', members=(0x1000,)),
+    'i8051-arch-a': Target('i8051-archimedes-a', '8051:BE:16:default', 'Archimedes', 'ret_in_a', automatic=False, sample='i8051', members=(0x1000,)),
+    'i80251': Target('i80251', '80251:BE:24:default', 'default', '__stdcall', automatic=True, sample='i80251', members=(0x1000,)),
+    'i80390': Target('i80390', '80390:BE:24:default', 'default', '__stdcall', automatic=True, sample='i8051', members=(0x1000,)),
+    'cip51': Target('cip51', '8051:BE:24:cip-51', 'default', '__stdcall', automatic=True, sample='i8051', members=(0x1000,)),
+    'cip51-thiscall': Target('thiscall', '8051:BE:24:cip-51', 'default', '__thiscall', automatic=False, sample='i8051', members=(0x1000,)),
+    'mx51-s3': Target('mx51-s3', '8051:BE:24:mx51', 'default', '__keilmxs3', automatic=True, sample='i8051', members=(0x1000,)),
+    'mx51-s2p1': Target('mx51-s2p1', '8051:BE:24:mx51', 'default', '__keilmxs2p1', automatic=False, sample='i8051', members=(0x1000,)),
+    'pic12': Target('pic12', 'PIC-12:LE:16:PIC-12C5xx', 'default', '__stdcall', automatic=True, sample='pic12', members=(0x1000,)),
+    'pic12-thiscall': Target('thiscall', 'PIC-12:LE:16:PIC-12C5xx', 'default', '__thiscall', automatic=False, sample='pic12', members=(0x1000,)),
+    'pic16c5x': Target('pic16c5x', 'PIC-16:LE:16:PIC-16C5x', 'default', '__stdcall', automatic=True, sample='pic12', members=(0x1000,)),
+    'pic16c5x-thiscall': Target('thiscall', 'PIC-16:LE:16:PIC-16C5x', 'default', '__thiscall', automatic=False, sample='pic12', members=(0x1000,)),
+    'pic16': Target('pic16', 'PIC-16:LE:16:PIC-16', 'default', '__stdcall', automatic=True, sample='pic16f', members=(0x1000,)),
+    'pic16f': Target('pic16', 'PIC-16:LE:16:PIC-16F', 'default', '__stdcall', automatic=True, sample='pic16f', members=(0x1000,)),
+    'pic17': Target('pic17', 'PIC-17:LE:16:PIC-17C7xx', 'default', '__stdcall', automatic=True, sample='pic17', members=(0x1000,)),
+    'pic18': Target('pic18', 'PIC-18:LE:24:PIC-18', 'default', '__stdcall', automatic=True, sample='pic18', members=(0x1000,)),
+    **{f'{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, sample='pic24', members=(0x1000,))
+       for tag, lang in [
+           ('pic24e', 'PIC-24E:LE:24:default'),
+           ('pic24f', 'PIC-24F:LE:24:default'),
+           ('pic24h', 'PIC-24H:LE:24:default'),
+           ('dspic30f', 'dsPIC30F:LE:24:default'),
+           ('dspic33f', 'dsPIC33F:LE:24:default'),
+           ('dspic33e', 'dsPIC33E:LE:24:default'),
+           ('dspic33c', 'dsPIC33C:LE:24:default'),
+       ]
+       for suf, abi, proto, auto in [
+           ('', 'pic24-fastcall', '__fastcall', True),
+           ('-stdcall', 'pic24-stdcall', '__stdcall', False),
+           ('-thiscall', 'thiscall', '__thiscall', False),
+       ]},
+    **{f'{tag}{suf}': Target(abi, lang, comp, proto, automatic=auto, sample=samp, members=(0x1000,))
+       for tag, lang, comp, samp in [
+           ('toy-be32', 'Toy:BE:32:default', 'default', 'toy-be'),
+           ('toy-be32-pos', 'Toy:BE:32:posStack', 'posStack', 'toy-be'),
+           ('toy-le32', 'Toy:LE:32:default', 'default', 'toy-le'),
+           ('toy-be32-wsz2', 'Toy:BE:32:wordSize2', 'default', 'toy-be'),
+           ('toy-le32-wsz2', 'Toy:LE:32:wordSize2', 'default', 'toy-le'),
+           ('toy-be64', 'Toy:BE:64:default', 'default', 'toy-be'),
+           ('toy-be64-long8', 'Toy:BE:64:default', 'long8', 'toy-be'),
+           ('toy-be64-harvard', 'Toy:BE:64:harvard', 'default', 'toy-be'),
+           ('toy-be64-harvard-rev', 'Toy:BE:64:harvard_rev', 'default', 'toy-be'),
+           ('toy-le64', 'Toy:LE:64:default', 'default', 'toy-le'),
+           ('toy-be32-builder', 'Toy:BE:32:builder', 'default', 'toy-be'),
+           ('toy-le32-builder', 'Toy:LE:32:builder', 'default', 'toy-le'),
+           ('toy-be32-builder2', 'Toy:BE:32:builder.align2', 'default', 'toy-be'),
+           ('toy-le32-builder2', 'Toy:LE:32:builder.align2', 'default', 'toy-le'),
+       ]
+       for suf, abi, proto, auto in [
+           ('', 'toy', '__stdcall', True),
+           ('-stackcall', 'toy-stackcall', '__stackcall', False),
+           ('-thiscall', 'thiscall', '__thiscall', False),
+       ]},
+    **{f'{tag}{suf}': Target(abi, lang, 'default', proto, automatic=auto, sample='dalvik', members=(0x1000,))
+       for tag, lang in [
+           ('dalvik', 'Dalvik:LE:32:default'),
+           ('dalvik-base', 'Dalvik:LE:32:DEX_Base'),
+           ('dalvik-kitkat', 'Dalvik:LE:32:DEX_KitKat'),
+           ('dalvik-odex-kitkat', 'Dalvik:LE:32:ODEX_KitKat'),
+           ('dalvik-lollipop', 'Dalvik:LE:32:DEX_Lollipop'),
+           ('dalvik-marshmallow', 'Dalvik:LE:32:Marshmallow'),
+           ('dalvik-nougat', 'Dalvik:LE:32:DEX_Nougat'),
+           ('dalvik-oreo', 'Dalvik:LE:32:DEX_Oreo'),
+           ('dalvik-pie', 'Dalvik:LE:32:DEX_Pie'),
+           ('dalvik-a10', 'Dalvik:LE:32:DEX_Android10'),
+           ('dalvik-a11', 'Dalvik:LE:32:DEX_Android11'),
+           ('dalvik-a12', 'Dalvik:LE:32:DEX_Android12'),
+           ('dalvik-a13', 'Dalvik:LE:32:DEX_Android13'),
+       ]
+       for suf, abi, proto, auto in [
+           ('', 'dalvik', '__stdcall', True),
+           ('-thiscall', 'thiscall', '__thiscall', False),
+       ]},
+    'jvm': Target('jvm', 'JVM:BE:32:default', 'default', '__stdcall', automatic=True, sample='jvm', members=(0x1000,)),
+    'jvm-thiscall': Target('thiscall', 'JVM:BE:32:default', 'default', '__thiscall', automatic=False, sample='jvm', members=(0x1000,)),
     **{f'la{bits}{fp}': Target('loongarch', f'Loongarch:LE:{bits}:{model}{fp}', 'default', '__stdcall')
        for bits, model in [(32, 'ilp32'), (64, 'lp64')] for fp in 'fd'},
     **{case + suffix: Target('x86-' + cc, 'x86:LE:32:default', compiler, '__' + cc,
@@ -540,9 +722,18 @@ def storage_facts(target, addr, output, code):
     if {k for k in fields if k.startswith('param:')} != expected:
         raise ValueError(f'storage and C parameters disagree at {addr:#x}')
     required = {'return', 'sp', 'extrapop'}
-    if (fields.get('extrapop') != '0' and not target.abi.startswith('go-')
+    if (fields.get('extrapop') not in ('0', 'unknown') and not target.abi.startswith('go-')
             and not target.abi.startswith('x86-borland-') and not target.abi.startswith('x86-16-')
-            and not target.abi.startswith('m68k')):
+            and not target.abi.startswith('m68k') and not target.abi.startswith('z80-')
+            and not target.abi.startswith('hcs12-') and not target.abi.startswith('avr8-')
+            and not target.abi.startswith('i8051') and not target.abi.startswith('mx51-')
+            and not target.abi.startswith('pic') and not target.abi.startswith('toy')
+            and target.abi not in ('i8085', 'm6805', 'm6809', 'm16c60', 'm16c80', 'avr32', 'i80251', 'i80390', 'cip51')
+            and not (target.abi == 'thiscall' and target.language.startswith((
+                'z80:', 'z8401x:', 'z180:', 'z182:', '6809:', 'H6309:',
+                'HC-12:', 'HCS-12:', 'HCS-12X:', 'HCS12:', 'M16C/', 'avr32:', 'avr8:',
+                '8051:', 'PIC-', 'dsPIC', 'Toy:',
+            )))):
         required.add('return_address')
     if not required <= fields.keys():
         raise ValueError(f'incomplete {target.abi} storage at {addr:#x}')
@@ -568,6 +759,8 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
             # Ghidra's segmented x86-16 RET/RETF leaves x86-16.cspec's
             # extrapop="unknown" sentinel (0x8000) unresolved.
             ghidra[f'abi:{addr:x}:extrapop'] = '4' if addr == 0x1001 else '2'
+        if ghidra.get(f'abi:{addr:x}:extrapop') == '32768' and ferro.get(f'abi:{addr:x}:extrapop') == 'unknown':
+            ghidra[f'abi:{addr:x}:extrapop'] = 'unknown'
         if split_function(code)[1] != f'sub_{addr:x}':
             raise ValueError(f'wrong decompiled entry at {addr:#x}')
         emitted[addr] = code
@@ -582,8 +775,9 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
 
     # Keep the existing constant-propagation check independently of the
     # complete decompiler comparison, including for loops and calls.
-    if kind in ('arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls', 'bpf', 'bpf-thiscall'):
-        addr = 0x1000 if kind in ('bpf', 'bpf-thiscall') else ENTRY
+    if kind in ('arithmetic', 'flow', 'width', 'diamond', 'loop', 'calls', 'bpf', 'bpf-thiscall',
+                'pic12', 'pic12-thiscall', 'pic16c5x', 'pic16c5x-thiscall'):
+        addr = 0x1000 if kind in ('bpf', 'bpf-thiscall', 'pic12', 'pic12-thiscall', 'pic16c5x', 'pic16c5x-thiscall') else ENTRY
         body = split_function(exported[addr].replace('__thiscall ', ''))[3]
         final = re.search(r'\breturn 0x[0-9a-f]+;$', body)
         if not final or len(re.findall(r'\breturn\b', body)) != 1:
@@ -625,7 +819,12 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
                    '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
                    '-postScript', 'FlowFacts.java', output, selection, kind, *map(hex, roots), '-deleteProject']
         if target.sample in RAW_SAMPLES:
-            command.extend(['-loader', 'BinaryLoader', '-loader-baseAddr', '0x1000'])
+            base = '0x800' if (
+                target.sample in ('cp1600', 'avr8', 'pic24')
+                or target.language.startswith(('PIC-12:', 'PIC-16:', 'PIC-17:'))
+                or target.language.endswith(':wordSize2')
+            ) else '0x1000'
+            command.extend(['-loader', 'BinaryLoader', '-loader-baseAddr', base])
     if kind == 'raw':
         command.extend(['-loader', 'BinaryLoader', '-processor', 'x86:LE:64:default', '-loader-baseAddr', '0x1000'])
     if kind == 'fixups':

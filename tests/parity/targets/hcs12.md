@@ -105,11 +105,15 @@ all three compiled SLA tables (`Architecture::Hc12`, `Architecture::Hcs12`,
 `Architecture::Hcs12X` and `Architecture::Hcs12Legacy` in
 [packed.rs](../../../src/analysis/packed.rs), matching 20,660 inputs in
 [tests/parity/README.md](../README.md#freescale-hcs12-hc-12-hcs-12-hcs-12x)),
-but [ABI selection](../../../src/analysis/abi.rs) has no HC-12/HCS-12/HCS-12X
-calling convention yet and no HCS12 decompiled-C parity comparisons exist.
-Modeling `__asmA`, `__asmA_longcall`, `__asm_xgate` (including its `R7 = SP`
-entry injection), the `__asmA_longcall/__asmA` resolver, paged `segment`
-addressing, and decompiler parity across all 4 pairs remain open.
+and models `HC12.cspec`, `HCS12.cspec` and `HCS12X.cspec` under
+`--abi hcs12-asma`, `--abi hcs12-longcall`, `--abi hcs12-xgate`,
+`--abi hcs12-auto` and `--abi thiscall`, including the `__asmA_longcall/__asmA`
+resolver.
+
+Headless Ghidra comparisons (`hc12*`, `hcs12*`, `hcs12x*`, `hcs12-legacy*` on
+`hcs12.raw`) close out all 13 selectable conventions and all 3 resolver entries
+across all 4 pairs. Paged `segment` data accesses and XGATE `R7 = SP` entry
+injection remain in the broader feature suite.
 
 ## Reproduce the inventory
 

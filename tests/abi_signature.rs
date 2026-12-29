@@ -2099,3 +2099,176 @@ fn xtensa_nds32_parisc_hexagon_bpf_and_cr16_conventions() {
     assert!(p2.starts_with("convention=cr16-ptrcall2\n"));
     assert!(p2.contains("param:0=register:4:4\nparam:1=register:8:4\nreturn=register:0:4\n"));
 }
+
+#[test]
+fn remaining_17_processor_module_conventions() {
+    use ferrodora::analysis::{Abi, Architecture, analyze_with_language};
+
+    let storage = |bytes: &[u8], lang: &str, cc: Option<CallingConvention>, entry: u64| {
+        let prog = Program::from_raw(bytes, 0x1000).unwrap();
+        let func = analyze_with_language(&prog, entry, lang, cc).unwrap();
+        let mut out = Vec::new();
+        func.write_storage(&mut out).unwrap();
+        (String::from_utf8(out).unwrap(), func.decompile())
+    };
+
+    // Batch 1: Z80, 6502, 8085, MC6800, HCS08, HCS12.
+    let (z80, _) = storage(
+        include_bytes!("parity/fixtures/z80.raw"),
+        "z80:LE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(z80.starts_with("convention=z80-asma\nextrapop=2\nsp=register:44:2\n"));
+    assert!(z80.contains("param:0=register:2:1\nreturn=register:1:1\n"));
+
+    let (m6502, _) = storage(
+        include_bytes!("parity/fixtures/6502.raw"),
+        "6502:LE:16:default",
+        None,
+        0x1003,
+    );
+    assert!(
+        m6502.contains("return_address=stack:1:2\nparam:0=register:1:1\nreturn=register:0:1\n")
+    );
+    assert!(Abi::for_convention(Architecture::M6502, CallingConvention::Thiscall).is_none());
+
+    let (i8085, _) = storage(
+        include_bytes!("parity/fixtures/8085.raw"),
+        "8085:LE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(i8085.contains("param:0=register:1:1\nparam:1=register:3:1\nreturn=register:1:1\n"));
+    assert!(Abi::for_convention(Architecture::I8085, CallingConvention::Thiscall).is_none());
+
+    let (m6809, _) = storage(
+        include_bytes!("parity/fixtures/6809.raw"),
+        "6809:BE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(m6809.contains("sp=register:18:2\nparam:0=register:0:1\nparam:1=register:1:1\n"));
+    assert!(Abi::for_convention(Architecture::M6805, CallingConvention::Thiscall).is_none());
+
+    let (hcs08, _) = storage(
+        include_bytes!("parity/fixtures/hcs08.raw"),
+        "HCS08:BE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(hcs08.contains("return_address=stack:1:2\nreturn=void\n"));
+
+    let (hcs12, _) = storage(
+        include_bytes!("parity/fixtures/hcs12.raw"),
+        "HCS-12X:BE:24:default",
+        None,
+        0x1001,
+    );
+    assert!(hcs12.starts_with("convention=hcs12-longcall\nextrapop=3\nsp=register:2a:2\n"));
+
+    // Batch 2: M16C, MCS96, M8C, CP1600, Atmel.
+    let (m16c60, _) = storage(
+        include_bytes!("parity/fixtures/m16c60.raw"),
+        "M16C/60:LE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(m16c60.starts_with("convention=m16c60\nextrapop=unknown\nsp=register:3000:2\n"));
+
+    let (mcs96, _) = storage(
+        include_bytes!("parity/fixtures/mcs96.raw"),
+        "MCS96:LE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(mcs96.contains("return_address=stack:0:2\nreturn=void\n"));
+
+    let (m8c, _) = storage(
+        include_bytes!("parity/fixtures/m8c.raw"),
+        "M8C:BE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(
+        m8c.contains("extrapop=-2\nsp=register:2:1\nreturn_address=stack:fffffffffffffffe:2\n")
+    );
+    assert!(Abi::for_convention(Architecture::M8C, CallingConvention::Thiscall).is_none());
+
+    let (cp1600, _) = storage(
+        include_bytes!("parity/fixtures/cp1600.raw"),
+        "CP1600:BE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(cp1600.starts_with("convention=cp1600\nextrapop=0\nsp=register:c:2\n"));
+
+    let (avr32, _) = storage(
+        include_bytes!("parity/fixtures/avr32.raw"),
+        "avr32:BE:32:default",
+        Some(CallingConvention::Thiscall),
+        0x1004,
+    );
+    assert!(avr32.contains("param:0=register:1030:4\nreturn=register:1030:4\n"));
+
+    let (avr8, _) = storage(
+        include_bytes!("parity/fixtures/avr8.raw"),
+        "avr8:LE:24:xmega",
+        None,
+        0x1000,
+    );
+    assert!(avr8.contains("extrapop=3\nsp=register:3d:2\npreserved:1=register:1:1\n"));
+
+    // Batch 3: 8048, 8051, PIC.
+    let (i8048, _) = storage(
+        include_bytes!("parity/fixtures/i8048.raw"),
+        "8048:LE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(
+        i8048.contains("extrapop=-2\nsp=register:1:1\nreturn_address=stack:fffffffffffffffe:2\n")
+    );
+    assert!(Abi::for_convention(Architecture::I8048, CallingConvention::Thiscall).is_none());
+
+    let (i8051, _) = storage(
+        include_bytes!("parity/fixtures/i8051.raw"),
+        "8051:BE:16:default",
+        None,
+        0x1000,
+    );
+    assert!(i8051.starts_with("convention=i8051\nextrapop=-2\nsp=register:40:1\n"));
+
+    let (pic24, _) = storage(
+        include_bytes!("parity/fixtures/pic24.raw"),
+        "PIC-24F:LE:24:default",
+        None,
+        0x1000,
+    );
+    assert!(pic24.starts_with("convention=pic24-fastcall\nextrapop=-4\nsp=ram:1e:2\n"));
+
+    // Batch 4: Toy, Dalvik, JVM.
+    let (toy, _) = storage(
+        include_bytes!("parity/fixtures/toy-be.raw"),
+        "Toy:BE:64:default",
+        None,
+        0x1000,
+    );
+    assert!(toy.starts_with("convention=toy\nextrapop=unknown\nsp=register:1068:8\n"));
+
+    let (dalvik, _) = storage(
+        include_bytes!("parity/fixtures/dalvik.raw"),
+        "Dalvik:LE:32:default",
+        None,
+        0x1000,
+    );
+    assert!(dalvik.starts_with("convention=dalvik\nextrapop=0\nsp=register:0:4\n"));
+
+    let (jvm, _) = storage(
+        include_bytes!("parity/fixtures/jvm.raw"),
+        "JVM:BE:32:default",
+        None,
+        0x1000,
+    );
+    assert!(jvm.starts_with("convention=jvm\nextrapop=0\nsp=register:8:4\n"));
+}

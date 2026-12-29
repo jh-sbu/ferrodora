@@ -113,12 +113,14 @@ eight distinct compiled SLA tables (`Architecture::Dalvik` through
 `Architecture::DalvikDexAndroid13` in [packed.rs](../../../src/analysis/packed.rs),
 matching 50,562 inputs in
 [tests/parity/README.md](../README.md#dalvik-dex-and-odex-across-android-releases)),
-but [ABI selection](../../../src/analysis/abi.rs) has no Dalvik calling
-convention yet and no Dalvik decompiled-C parity comparisons exist. Modeling
-DEX/ODEX loading, `Dalvik_Base.cspec`'s `register:0x100` input window and
-`resultregw` output, dynamic `uponentry`/`moveRangeToIV` p-code injection,
-constant-pool resolution, `switchAssist`, and decompiler parity across all 13
-pairs remain open.
+and models `Dalvik_Base.cspec` under `--abi dalvik` and `--abi thiscall`
+(`sp` stack, `register:0x100` parameter window, `resultregw` output, `fp` and
+`register:0x1000:0x400` preservation).
+
+Headless Ghidra comparisons (`dalvik*` on `dalvik.raw`) close out all 26
+selectable conventions across all 13 pairs. DEX/ODEX loading, dynamic
+`uponentry`/`moveRangeToIV` p-code injection, constant-pool resolution and
+`switchAssist` remain in the broader feature suite.
 
 ## Reproduce the inventory
 

@@ -96,8 +96,14 @@ Ferrodora covers instruction lifting for `M8C:BE:16:default`
 yet and no M8C decompiled-C parity comparisons exist. Modeling the Harvard
 address spaces (`CODE`, `RAM`, `BANK0`, `BANK1`), 8-bit positive-growth `RAM`
 stack (`SP`, return-address offset `-2`, `extrapop=-2`, `stackshift=-2`),
-`__fastcall` and `stdcall` conventions, `regbank` context, and decompiler
-parity for `M8C:BE:16:default` remain open.
+`__fastcall` and `stdcall` conventions are modeled under `--abi m8c-fastcall`
+and `--abi m8c-stdcall` (`A`/`X` vs `stack:0xee`, `A` return, positive-growth
+8-bit `SP` stack, `stack:-2:2` return address; `__thiscall` is excluded as
+inapplicable).
+
+Headless Ghidra comparisons (`m8c`, `m8c-stdcall` on `m8c.raw`) close out both
+applicable conventions. `regbank` context switching remains in the broader
+feature suite.
 
 ## Reproduce the inventory
 

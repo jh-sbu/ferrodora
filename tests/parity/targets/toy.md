@@ -97,11 +97,14 @@ Ferrodora covers instruction lifting for all 13 Toy languages via their packed
 `.sla` tables (`Architecture::ToyBe32` through `Architecture::ToyLe32BuilderAlign2`
 in [packed.rs](../../../src/analysis/packed.rs), matching 53,871 inputs across
 all 13 variants in [tests/parity/README.md](../README.md#toy-all-13-variants)),
-but [ABI selection](../../../src/analysis/abi.rs) has no Toy calling convention
-yet and no Toy decompiled-C parity comparisons exist. Modeling `toy.cspec`,
-`toyPosStack.cspec`, `toy64.cspec`, and `toy64-long8.cspec` (`__stdcall`,
-`__stackcall`, positive-growth stacks, `long_size=8`, Harvard data space) and
-decompiler parity across all 13 Toy languages remain open.
+and models `toy.cspec`, `toyPosStack.cspec`, `toy64.cspec`, and
+`toy64-long8.cspec` under `--abi toy`, `--abi toy-stackcall` and
+`--abi thiscall`.
+
+Headless Ghidra comparisons (`toy-*` on `toy-be.raw` and `toy-le.raw`) close
+out all 42 selectable conventions across all 14 pairs. Delay slots,
+`testCallFixup` and builder context instructions remain in the broader feature
+suite.
 
 ## Reproduce the inventory
 

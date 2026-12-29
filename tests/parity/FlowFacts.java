@@ -106,9 +106,39 @@ public class FlowFacts extends GhidraScript {
                     for (int i = 0; i < op.getNumInputs(); i++) {
                         var input = op.getInput(i);
                         if (i == 0 && (op.getOpcode() == PcodeOp.LOAD || op.getOpcode() == PcodeOp.STORE)) {
-                            if (input.getOffset() != currentProgram.getAddressFactory().getDefaultAddressSpace().getSpaceID())
-                                throw new Exception("Expected a memory access in default RAM");
-                            out.printf(" const:0:%d", input.getSize());
+                            var ram = currentProgram.getAddressFactory().getDefaultAddressSpace();
+                            var space = currentProgram.getAddressFactory().getAddressSpace((int)input.getOffset());
+                            int id = space.equals(ram) ? 0 : switch (space.getName()) {
+                                case "register" -> 1;
+                                case "const" -> 2;
+                                case "unique" -> 3;
+                                case "csreg" -> 4;
+                                case "mem" -> 6;
+                                case "codebyte" -> 7;
+                                case "ram", "RAM", "DATA", "data" -> 8;
+                                case "HWSTACK" -> 9;
+                                case "INTMEM" -> 10;
+                                case "EXTMEM" -> 11;
+                                case "PORT" -> 12;
+                                case "SFR" -> 13;
+                                case "ESFR" -> 14;
+                                case "BITS" -> 15;
+                                case "EBITS" -> 16;
+                                case "IFLASH" -> 17;
+                                case "XRAM" -> 18;
+                                case "io" -> 19;
+                                case "packet" -> 20;
+                                case "constantPool" -> 21;
+                                case "localVariableArray" -> 22;
+                                case "parameterSpace" -> 23;
+                                case "iocsr" -> 24;
+                                case "BANK0" -> 25;
+                                case "BANK1" -> 26;
+                                case "syscall" -> 27;
+                                case "sysreg" -> 28;
+                                default -> throw new Exception("Unknown memory space " + space);
+                            };
+                            out.printf(" const:%x:%d", id, input.getSize());
                         } else out.print(" " + operand(input));
                     }
                     out.println();

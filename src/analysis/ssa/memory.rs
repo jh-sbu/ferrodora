@@ -821,7 +821,9 @@ pub(super) fn recover_frame(
     }
 
     for ((offset, size), (reads, writes)) in slots {
-        let kind = if extrapop > 0 && offset == 0 && size == extrapop as u32 {
+        let kind = if (extrapop > 0 && offset == 0 && size == extrapop as u32)
+            || (extrapop == i64::MIN && offset == 0 && size == 3)
+        {
             StackSlotKind::ReturnAddress
         } else if (param_offset < 0 && offset >= param_offset && offset < 0)
             || (param_offset >= 0 && offset >= param_offset)

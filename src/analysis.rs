@@ -645,6 +645,51 @@ impl Architecture {
         matches!(self, Self::Nds32Be | Self::Nds32Le)
     }
 
+    pub(crate) fn is_z80(self) -> bool {
+        matches!(self, Self::Z80 | Self::Z8401x | Self::Z180 | Self::Z182)
+    }
+
+    pub(crate) fn is_m6502(self) -> bool {
+        matches!(self, Self::M6502 | Self::M65C02)
+    }
+
+    pub(crate) fn is_m6809(self) -> bool {
+        matches!(self, Self::M6809 | Self::H6309)
+    }
+
+    pub(crate) fn is_hc05(self) -> bool {
+        matches!(self, Self::Hc05 | Self::Hc05M68Hc05Tb)
+    }
+
+    pub(crate) fn is_hcs08_only(self) -> bool {
+        matches!(
+            self,
+            Self::Hc08 | Self::Hc08Mc68Hc908Qy4 | Self::Hcs08 | Self::Hcs08Mc9S08Gb60
+        )
+    }
+
+    pub(crate) fn is_toy32(self) -> bool {
+        matches!(
+            self,
+            Self::ToyBe32
+                | Self::ToyBe32PosStack
+                | Self::ToyLe32
+                | Self::ToyBe32WordSize2
+                | Self::ToyLe32WordSize2
+                | Self::ToyBe32Builder
+                | Self::ToyLe32Builder
+                | Self::ToyBe32BuilderAlign2
+                | Self::ToyLe32BuilderAlign2
+        )
+    }
+
+    pub(crate) fn is_toy64(self) -> bool {
+        matches!(
+            self,
+            Self::ToyBe64 | Self::ToyBe64Harvard | Self::ToyBe64HarvardRev | Self::ToyLe64
+        )
+    }
+
     pub(crate) fn is_dalvik(self) -> bool {
         matches!(
             self,

@@ -354,6 +354,23 @@ register preservation across calls.
 | Hexagon | `hexagon` | `thiscall` |
 | BPF | `bpf` | `thiscall` |
 | CR16C | Inferred (`cr16-auto`) | `cr16-ptrcall2`, `cr16-ptrcall`, `cr16-stdcall`, `cr16-auto`, `thiscall` |
+| Z80 (`z80`, `z8401x`, `z180`, `z182`) | `z80-asma` | `z80-asmaf`, `z80-stdcall`, `thiscall` |
+| 6502 / 65C02 | `m6502` | — |
+| 8085 | `i8085` | — |
+| MC6800 (`6805`, `6809`, `H6309`) | `m6805` or `m6809` | `thiscall` (6809/H6309) |
+| HCS08 (`HC05`, `HC08`, `HCS08`) | `hc05` or `hcs08` | `thiscall` |
+| HCS12 (`HC-12`, `HCS-12`, `HCS-12X`) | `hcs12-asma` or inferred (`hcs12-auto`) | `hcs12-longcall`, `hcs12-xgate`, `hcs12-auto`, `thiscall` |
+| M16C (`M16C/60`, `M16C/80`) | `m16c60` or `m16c80` | `thiscall` |
+| MCS96 | `mcs96` | `thiscall` |
+| M8C | `m8c-fastcall` | `m8c-stdcall` |
+| CP1600 | `cp1600` | `thiscall` |
+| Atmel (`avr32`, `avr8`) | `avr32` or `avr8-gcc` | `avr8-stackcall`, `avr8-iar`, `avr8-imgcraft`, `thiscall` |
+| 8048 | `i8048` | — |
+| 8051 (`8051`, `80251`, `80390`, `cip-51`, `mx51`) | `i8051`, `i80251`, `i80390`, `cip51` or `mx51-s3` | `i8051-archimedes-r7`, `i8051-archimedes-a`, `mx51-s2p1`, `thiscall` |
+| PIC (`PIC-12/16/17/18/24`, `dsPIC30F/33`) | `pic12`, `pic16c5x`, `pic16`, `pic17`, `pic18` or `pic24-fastcall` | `pic24-stdcall`, `thiscall` |
+| Toy (all 13 variants) | `toy` | `toy-stackcall`, `thiscall` |
+| Dalvik (all 13 variants) | `dalvik` | `thiscall` |
+| JVM | `jvm` | `thiscall` |
 
 On PE32, automatic analysis scores live ECX, EDX and stack inputs against
 `x86-stdcall`, `x86-fastcall` and `x86-thiscall` in that order. The first
@@ -721,13 +738,15 @@ bodies and ABI storage](tests/parity/README.md#decompiled-c) across all calling
 conventions and resolvers implemented in `src/analysis/abi.rs`, covering all
 compiler specs for x86 (16/32/64-bit), AArch64, ARM, RISC-V, MIPS, PowerPC,
 MSP430, SPARC, LoongArch, eBPF, SuperH, SuperH4, V850, 68000/ColdFire,
-TriCore, Xtensa, NDS32, PA-RISC, Hexagon, BPF and CR16C.
+TriCore, Xtensa, NDS32, PA-RISC, Hexagon, BPF, CR16C, Z80, 6502, 8085, MC6800,
+HCS08, HCS12, M16C, MCS96, M8C, CP1600, Atmel (AVR32/AVR8), 8048, 8051, PIC
+(PIC-12 through PIC-24/dsPIC), Toy, Dalvik and JVM.
 The suite covers sign extension, predicates, loads, stores, pointer returns and multi-argument
 stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-The corpus currently contains **336 comparison cases** against the local
+The corpus currently contains **524 comparison cases** against the local
 Ghidra 12.3 DEV build from December 13, 2026 (including loader, lifting,
 control-flow, call-graph and decompiler checks). The distribution records the
 exact source commit above. See the
@@ -748,21 +767,29 @@ to run the suite with the archive in `ref/ghidra/build/dist/` and JDK 25.
 
 **This milestone remains open.** The [current decompiler checks](tests/parity/README.md#decompiled-c)
 compare normalized C signatures, bodies, calling conventions, resolvers and ABI
-storage across all compiler specs and selectable conventions for 21 processor
-modules: x86 (16-bit, 32-bit, compat32, and 64-bit across GCC, Windows,
-Borland, Delphi and Go), AArch64 (LE/BE, AppleSilicon, Windows, ILP32 and Go),
-ARM (v4–v8, softfp, Windows, APCS and `processEntry`), RISC-V (all 12 profiles),
-MIPS (32/64-bit LE/BE, EABI, R6, Windows, `64-32addr` and `processEntry`),
-PowerPC (32/64-bit LE/BE, Mac, e500, e500mc, `64-32addr`, Windows and ISA
-profiles), TI MSP430/MSP430X, SPARC V9 (32/64-bit including `__nonwindowcall`),
-LoongArch (all four 32/64-bit F/D profiles), eBPF (LE/BE), SuperH (SH-1/2/2A),
-SuperH4 (BE/LE/Windows), V850 (`default`/`v850e3v5`), 68000/ColdFire
-(`68000.cspec` and `68000_register.cspec`), TriCore (all four variants),
-Xtensa (LE/BE `__stdcall` and `__call0`), NDS32 (BE/LE), PA-RISC (32-bit BE),
-Hexagon, BPF and CR16C (`__ptrcall2`, `__ptrcall`, `__stdcall` and resolver),
-including shared `__thiscall` aliases. The initial checks cover integer,
-Boolean and pointer values. The remaining 17 decompilable processor modules,
-the compiler matrix and the broader feature suite remain open. Track
+storage across all compiler specs and applicable selectable conventions for
+**all 38 decompilable processor modules** in the pinned Ghidra 12.3 DEV mirror
+(every processor module except data-only `DATA`): x86 (16-bit, 32-bit, compat32,
+and 64-bit across GCC, Windows, Borland, Delphi and Go), AArch64 (LE/BE,
+AppleSilicon, Windows, ILP32 and Go), ARM (v4–v8, softfp, Windows, APCS and
+`processEntry`), RISC-V (all 12 profiles), MIPS (32/64-bit LE/BE, EABI, R6,
+Windows, `64-32addr` and `processEntry`), PowerPC (32/64-bit LE/BE, Mac, e500,
+e500mc, `64-32addr`, Windows and ISA profiles), TI MSP430/MSP430X, SPARC V9
+(32/64-bit including `__nonwindowcall`), LoongArch (all four 32/64-bit F/D
+profiles), eBPF (LE/BE), SuperH (SH-1/2/2A), SuperH4 (BE/LE/Windows), V850
+(`default`/`v850e3v5`), 68000/ColdFire (`68000.cspec` and `68000_register.cspec`),
+TriCore (all four variants), Xtensa (LE/BE `__stdcall` and `__call0`), NDS32
+(BE/LE), PA-RISC (32-bit BE), Hexagon, BPF, CR16C (`__ptrcall2`, `__ptrcall`,
+`__stdcall` and resolver), Z80 (all 4 variants), 6502/65C02, 8085, MC6800
+(`6805`/`6809`/`H6309`), HCS08 (`HC05`/`HC08`/`HCS08`), HCS12 (`HC-12`, `HCS-12`,
+`HCS-12X` and resolver), M16C (`M16C/60`/`M16C/80`), MCS96, M8C, CP1600, Atmel
+(`avr32` and `avr8` GCC/IAR/ImageCraft), 8048, 8051 (`8051`, `80251`, `80390`,
+`cip-51`, `mx51`, Archimedes), PIC (`PIC-12/16/17/18/24` and `dsPIC30F/33`),
+Toy (all 13 variants), Dalvik (all 13 variants) and JVM, including all applicable
+shared `__thiscall` aliases. The initial checks cover integer, Boolean and
+pointer values. Step 1 (target/ABI coverage across all 38 decompilable processor
+modules) is closed out; the compiler matrix, the broader language/machine
+feature suite and real-program scaling remain open. Track
 decompiler coverage separately by function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11
 [AARCH64](tests/parity/targets/aarch64.md), 49

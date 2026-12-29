@@ -71,9 +71,13 @@ Ferrodora covers instruction lifting for `MCS96:LE:16:default` via `MCS96.sla`
 matching 5,165 inputs in
 [tests/parity/README.md](../README.md#intel-mcs-96)), but
 [ABI selection](../../../src/analysis/abi.rs) has no MCS96 calling convention
-yet and no MCS96 decompiled-C parity comparisons exist. Modeling `MCS96.cspec`
-(stack parameters, memory-mapped `RW1C` return, negative-growth `SP` stack) and
-decompiler parity for `MCS96:LE:16:default` remain open.
+and models `MCS96.cspec` under `--abi mcs96` and `--abi thiscall` (stack
+parameters at `stack:2`, negative-growth `SP` stack, `stack:0:2` return
+address).
+
+Headless Ghidra comparisons (`mcs96`, `mcs96-thiscall` on `mcs96.raw`) close
+out both selectable conventions. Memory-mapped `RW1C` returns remain in the
+broader feature suite.
 
 ## Reproduce the inventory
 

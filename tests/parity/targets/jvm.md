@@ -86,12 +86,14 @@ prototype (`extrapop="0"`, `stackshift="0"`):
 Ferrodora covers instruction lifting for `JVM:BE:32:default`
 (`Architecture::Jvm` in [packed.rs](../../../src/analysis/packed.rs), matching
 4,397 inputs in
-[tests/parity/README.md](../README.md#java-virtual-machine-jvm)), but
-[ABI selection](../../../src/analysis/abi.rs) has no JVM calling convention yet
-and no JVM decompiled-C parity comparisons exist. Modeling `JVM.cspec`
-(`parameterSpace`, `cat2_return_value`, dynamic `uponentry` and constant-pool
-`callotherfixup` injections, `localVariableArray` lowering) and decompiler
-parity for `JVM:BE:32:default` remain open.
+[tests/parity/README.md](../README.md#java-virtual-machine-jvm)), and models
+`JVM.cspec` under `--abi jvm` and `--abi thiscall` (`SP` stack,
+`cat2_return_value` output).
+
+Headless Ghidra comparisons (`jvm`, `jvm-thiscall` on `jvm.raw`) close out
+both selectable conventions. Class-file loading, dynamic `uponentry` and
+constant-pool `callotherfixup` injections, and `localVariableArray` lowering
+remain in the broader feature suite.
 
 ## Reproduce the inventory
 

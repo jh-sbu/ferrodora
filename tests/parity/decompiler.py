@@ -46,6 +46,8 @@ TYPES = {
     'ulonglong': 'u64', 'longlong': 'i64',
     'undefined4': 'u32', 'uint': 'u32', 'uint32_t': 'u32', 'int': 'i32', 'int32_t': 'i32',
     'undefined2': 'u16', 'ushort': 'u16', 'uint16_t': 'u16', 'short': 'i16', 'int16_t': 'i16',
+    'undefined': 'u8', 'undefined1': 'u8', 'byte': 'u8', 'uchar': 'u8', 'uint8_t': 'u8',
+    'sbyte': 'i8', 'char': 'i8', 'int8_t': 'i8',
     'bool': 'bool', '_Bool': 'bool', 'void': 'void',
 }
 LONG32_TYPES = {**TYPES, 'long': 'i32', 'ulong': 'u32'}
@@ -226,7 +228,10 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                       'MSABI', 'syscall', '__nonwindowcall', 'abi0', 'gcwrite_batch',
                       'gcwrite_buffered', 'duffzero', 'duffcopy', '__stdcall16near', '__cdecl16near',
                       '__stdcall16far', '__cdecl16far', '__regcall', 'register', 'standard',
-                      '__call0', '__ptrcall', '__ptrcall2')
+                      '__call0', '__ptrcall', '__ptrcall2',
+                      '__asmA', '__asmAF', '__asmA_longcall', '__asm_xgate',
+                      'stdcall', 'asm', '__stackcall', 'ret_in_r7', 'ret_in_a',
+                      '__keilmxs3', '__keilmxs2p1')
         or kind in ('fastcall', 'thiscall', 'win32-cdecl')
     ):
         strip = prototype
@@ -242,6 +247,11 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         functions = {addr: re.sub(r'^/\* WARNING: Removing unreachable block \(ram,0x00401044\) \*/ '
                                   r'/\* WARNING: Removing unreachable block \(ram,0x0040104c\) \*/ ', '', code)
                      if addr == 0x401044 else code for addr, code in functions.items()}
+    if kind == 'avr8':
+        # avr8.pspec declares <tracked_set><set name="R1" val="0"/></tracked_set>,
+        # which Ghidra emits as an initial assignment to mem-mapped R1.
+        functions = {addr: code.replace('R1 = 0;\n', '').replace('R1 = 0; ', '')
+                     for addr, code in functions.items()}
     types = LONG32_TYPES if (kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
@@ -373,7 +383,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                 expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'store64 ( arg0 , {expr} ) ; return ;':
                 body = '* arg0 = ' + ' ^ '.join(f'arg{i}' for i in range(1, 8)) + ' ; return ;'
-        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32', 'm68k', 'tricore'))):
+        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32', 'm68k', 'tricore', 'avr32'))):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

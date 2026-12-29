@@ -132,6 +132,11 @@ impl Ssa {
             .is_some_and(|a| a.convention == super::CallingConvention::Cr16Auto)
         {
             Some(super::abi::Resolver::Cr16)
+        } else if override_abi
+            .as_ref()
+            .is_some_and(|a| a.convention == super::CallingConvention::Hcs12Auto)
+        {
+            Some(super::abi::Resolver::Hcs12)
         } else if override_abi.is_none()
             && matches!(arch, Architecture::X86_32 | Architecture::X86_64Compat32)
         {
@@ -142,6 +147,13 @@ impl Ssa {
             }
         } else if override_abi.is_none() && arch == Architecture::Cr16C {
             Some(super::abi::Resolver::Cr16)
+        } else if override_abi.is_none()
+            && matches!(
+                arch,
+                Architecture::Hcs12 | Architecture::Hcs12X | Architecture::Hcs12Legacy
+            )
+        {
+            Some(super::abi::Resolver::Hcs12)
         } else {
             None
         };
@@ -154,6 +166,9 @@ impl Ssa {
             }
             Some(super::abi::Resolver::Cr16) => {
                 Abi::for_convention(arch, super::CallingConvention::Cr16Stdcall)
+            }
+            Some(super::abi::Resolver::Hcs12) => {
+                Abi::for_convention(arch, super::CallingConvention::Hcs12Longcall)
             }
             _ => Abi::for_program(arch, &program.format),
         });
@@ -1065,6 +1080,7 @@ pub(super) fn mode_change(arch: Architecture, op: &crate::pcode::PcodeOp) -> boo
             v.space == CONSTANT
                 && ((arch.is_arm() && v.offset == 0x3e)
                     || (arch.is_mips() && v.offset == 0)
+                    || (arch.is_hcs12() && v.offset == 0)
                     || (matches!(
                         arch,
                         Architecture::X86_16Real

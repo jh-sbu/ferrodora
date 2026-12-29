@@ -135,7 +135,14 @@ convention yet and no Atmel decompiled-C parity comparisons exist. Modeling
 AVR32 `RAM:32` and AVR8 Harvard `code`/`codebyte`/`mem` spaces, GCC 16-bit and
 24-bit (`extrapop=2` vs `extrapop=3`) register-pair/join rules, IAR/ImageCraft
 `Y` data stacks, `R1=0` tracked context, and decompiler parity across all 7
-pairs remain open.
+pairs are closed out under `--abi avr32`, `--abi avr8-gcc`,
+`--abi avr8-stackcall`, `--abi avr8-iar`, `--abi avr8-imgcraft` and
+`--abi thiscall`.
+
+Headless Ghidra comparisons (`avr32*`, `avr8*` on `avr32.raw` and `avr8.raw`)
+close out all 18 selectable conventions across all 7 pairs. GCC AVR8 byte-pair
+joining, varargs stack fallback, and `EIND`/`RAMP*` extended addressing remain
+in the broader feature suite.
 
 ## Reproduce the inventory
 

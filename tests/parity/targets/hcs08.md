@@ -98,12 +98,13 @@ all three compiled SLA tables (`Architecture::Hc05`,
 `Architecture::Hc08Mc68Hc908Qy4`, `Architecture::Hcs08` and
 `Architecture::Hcs08Mc9S08Gb60` in [packed.rs](../../../src/analysis/packed.rs),
 matching 25,870 inputs in
-[tests/parity/README.md](../README.md#freescale-hcs08-hc05-hc08-hcs08)), but
-[ABI selection](../../../src/analysis/abi.rs) has no HC05/HC08/HCS08 calling
-convention yet and no HCS08 decompiled-C parity comparisons exist. Modeling
-`HC05.cspec` (`join(X, A)`, `stack:2`) and `HCS08.cspec` (`HIX`, `stack:3`),
-`returnaddress` at `stack:1`, and decompiler parity across all 6 pairs remain
-open.
+[tests/parity/README.md](../README.md#freescale-hcs08-hc05-hc08-hcs08)), and
+models `HC05.cspec` and `HCS08.cspec` under `--abi hc05`, `--abi hcs08` and
+`--abi thiscall` (`A`/`HIX` and stack inputs, `A` return, `SP` stack, `X`
+preservation on HC05, and `stack:1:2` return address).
+
+Headless Ghidra comparisons (`hc05*`, `hc08*`, `hcs08*` on `hc05.raw` and
+`hcs08.raw`) close out all 12 selectable conventions across all 6 pairs.
 
 ## Reproduce the inventory
 

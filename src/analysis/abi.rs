@@ -90,6 +90,50 @@ pub enum CallingConvention {
     Cr16Ptrcall,
     Cr16Stdcall,
     Cr16Auto,
+    Z80AsmA,
+    Z80AsmAF,
+    Z80Stdcall,
+    M6502,
+    I8085,
+    M6805,
+    M6809,
+    Hc05,
+    Hcs08,
+    Hcs12AsmA,
+    Hcs12Longcall,
+    Hcs12Xgate,
+    Hcs12Auto,
+    M16c60,
+    M16c80,
+    Mcs96,
+    M8cFastcall,
+    M8cStdcall,
+    Cp1600,
+    Avr32,
+    Avr8Gcc,
+    Avr8Stackcall,
+    Avr8Iar,
+    Avr8Imgcraft,
+    I8048,
+    I8051,
+    I8051ArchimedesR7,
+    I8051ArchimedesA,
+    I80251,
+    I80390,
+    Cip51,
+    Mx51S3,
+    Mx51S2p1,
+    Pic12,
+    Pic16C5x,
+    Pic16,
+    Pic17,
+    Pic18,
+    Pic24Fastcall,
+    Pic24Stdcall,
+    Toy,
+    ToyStackcall,
+    Dalvik,
+    Jvm,
 }
 
 impl fmt::Display for CallingConvention {
@@ -173,6 +217,50 @@ impl fmt::Display for CallingConvention {
             Self::Cr16Ptrcall => "cr16-ptrcall",
             Self::Cr16Stdcall => "cr16-stdcall",
             Self::Cr16Auto => "cr16-auto",
+            Self::Z80AsmA => "z80-asma",
+            Self::Z80AsmAF => "z80-asmaf",
+            Self::Z80Stdcall => "z80-stdcall",
+            Self::M6502 => "m6502",
+            Self::I8085 => "i8085",
+            Self::M6805 => "m6805",
+            Self::M6809 => "m6809",
+            Self::Hc05 => "hc05",
+            Self::Hcs08 => "hcs08",
+            Self::Hcs12AsmA => "hcs12-asma",
+            Self::Hcs12Longcall => "hcs12-longcall",
+            Self::Hcs12Xgate => "hcs12-xgate",
+            Self::Hcs12Auto => "hcs12-auto",
+            Self::M16c60 => "m16c60",
+            Self::M16c80 => "m16c80",
+            Self::Mcs96 => "mcs96",
+            Self::M8cFastcall => "m8c-fastcall",
+            Self::M8cStdcall => "m8c-stdcall",
+            Self::Cp1600 => "cp1600",
+            Self::Avr32 => "avr32",
+            Self::Avr8Gcc => "avr8-gcc",
+            Self::Avr8Stackcall => "avr8-stackcall",
+            Self::Avr8Iar => "avr8-iar",
+            Self::Avr8Imgcraft => "avr8-imgcraft",
+            Self::I8048 => "i8048",
+            Self::I8051 => "i8051",
+            Self::I8051ArchimedesR7 => "i8051-archimedes-r7",
+            Self::I8051ArchimedesA => "i8051-archimedes-a",
+            Self::I80251 => "i80251",
+            Self::I80390 => "i80390",
+            Self::Cip51 => "cip51",
+            Self::Mx51S3 => "mx51-s3",
+            Self::Mx51S2p1 => "mx51-s2p1",
+            Self::Pic12 => "pic12",
+            Self::Pic16C5x => "pic16c5x",
+            Self::Pic16 => "pic16",
+            Self::Pic17 => "pic17",
+            Self::Pic18 => "pic18",
+            Self::Pic24Fastcall => "pic24-fastcall",
+            Self::Pic24Stdcall => "pic24-stdcall",
+            Self::Toy => "toy",
+            Self::ToyStackcall => "toy-stackcall",
+            Self::Dalvik => "dalvik",
+            Self::Jvm => "jvm",
         })
     }
 }
@@ -182,6 +270,8 @@ pub struct NamedRegister {
     pub varnode: Varnode,
     pub name: &'static str,
 }
+
+const UNKNOWN_EXTRAPOP: i64 = i64::MIN;
 
 const fn reg(offset: u64, size: u32, name: &'static str) -> NamedRegister {
     NamedRegister {
@@ -501,6 +591,332 @@ const CR16_CALLEE_SAVED: &[NamedRegister] = &[
     reg(0x50, 2, "PSR"),
     reg(0x64, 2, "CFG"),
 ];
+
+const Z80_ASMA_PARAMS: &[NamedRegister] = &[
+    reg(0x01, 1, "A"),
+    reg(0x02, 2, "BC"),
+    reg(0x06, 2, "HL"),
+    reg(0x04, 2, "DE"),
+    reg(0x48, 2, "IY"),
+    reg(0x46, 2, "IX"),
+];
+const Z80_STDCALL_PARAMS: &[NamedRegister] =
+    &[reg(0x01, 1, "A"), reg(0x02, 2, "BC"), reg(0x06, 2, "HL")];
+const Z80_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x44, 2, "SP"),
+    reg(0x22, 2, "BC_"),
+    reg(0x26, 2, "HL_"),
+    reg(0x24, 2, "DE_"),
+    reg(0x20, 2, "AF_"),
+    reg(0x52, 1, "rBBR"),
+    reg(0x60, 1, "DECOMPILE_MODE"),
+];
+
+const M6502_PARAMS: &[NamedRegister] = &[reg(0x00, 1, "A"), reg(0x01, 1, "X"), reg(0x02, 1, "Y")];
+const M6502_CALLEE_SAVED: &[NamedRegister] = &[reg(0x22, 2, "SP")];
+
+const I8085_PARAMS: &[NamedRegister] = &[reg(0x01, 1, "A"), reg(0x03, 1, "B")];
+
+const M6805_PARAMS: &[NamedRegister] = &[reg(0x00, 1, "A")];
+const M6809_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 1, "A"),
+    reg(0x01, 1, "B"),
+    reg(0x12, 2, "X"),
+    reg(0x14, 2, "Y"),
+    reg(0x16, 2, "U"),
+];
+const M6809_CALLEE_SAVED: &[NamedRegister] = &[reg(0x18, 2, "S")];
+
+const HC05_CALLEE_SAVED: &[NamedRegister] = &[reg(0x22, 2, "SP"), reg(0x10, 1, "X")];
+const HCS08_PARAMS: &[NamedRegister] = &[reg(0x00, 1, "A"), reg(0x10, 2, "HIX")];
+
+const HCS12_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 1, "A"),
+    reg(0x01, 1, "B"),
+    reg(0x00, 2, "D"),
+    reg(0x12, 2, "IY"),
+    reg(0x10, 2, "IX"),
+];
+const HCS12_CALLEE_SAVED: &[NamedRegister] = &[reg(0x2a, 2, "SP")];
+const HCS12_XGATE_PARAMS: &[NamedRegister] = &[
+    reg(0x104, 2, "R2"),
+    reg(0x106, 2, "R3"),
+    reg(0x108, 2, "R4"),
+];
+const HCS12_XGATE_CALLEE_SAVED: &[NamedRegister] =
+    &[reg(0x102, 2, "R1"), reg(0x2a, 2, "SP"), reg(0x10e, 2, "R7")];
+
+const M16C60_PARAMS: &[NamedRegister] =
+    &[reg(0x04, 2, "R0"), reg(0x00, 2, "R1"), reg(0x06, 2, "R2")];
+const M16C60_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x3000, 2, "SP"),
+    reg(0x08, 2, "A0"),
+    reg(0x0a, 2, "A1"),
+    reg(0x2000, 3, "INTB"),
+    reg(0x3002, 2, "FB"),
+    reg(0x3004, 2, "SB"),
+    reg(0x3006, 2, "FLG"),
+];
+const M16C80_PARAMS: &[NamedRegister] = &[reg(0x00, 2, "R0")];
+const M16C80_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x5000, 3, "SP"),
+    reg(0x5003, 3, "FB"),
+    reg(0x5006, 3, "SB"),
+    reg(0x6000, 2, "FLG"),
+];
+
+const MCS96_CALLEE_SAVED: &[NamedRegister] = &[reg(0x18, 2, "SP")];
+
+const M8C_PARAMS: &[NamedRegister] = &[reg(0x00, 1, "A"), reg(0x01, 1, "X")];
+const M8C_FASTCALL_SAVED: &[NamedRegister] = &[reg(0x02, 1, "SP")];
+const M8C_STDCALL_SAVED: &[NamedRegister] = &[reg(0x02, 1, "SP"), reg(0x01, 1, "X")];
+
+const CP1600_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 2, "R0"),
+    reg(0x02, 2, "R1"),
+    reg(0x04, 2, "R2"),
+    reg(0x06, 2, "R3"),
+    reg(0x08, 2, "R4"),
+    reg(0x0a, 2, "R5"),
+];
+const CP1600_CALLEE_SAVED: &[NamedRegister] = &[reg(0x0c, 2, "R6")];
+
+const AVR32_PARAMS: &[NamedRegister] = &[
+    reg(0x1030, 4, "R12"),
+    reg(0x102c, 4, "R11"),
+    reg(0x1028, 4, "R10"),
+    reg(0x1024, 4, "R9"),
+    reg(0x1020, 4, "R8"),
+];
+const AVR32_CALLEE_SAVED: &[NamedRegister] = &[
+    reg(0x1034, 4, "SP"),
+    reg(0x1038, 4, "LR"),
+    reg(0x1000, 4, "R0"),
+    reg(0x1004, 4, "R1"),
+    reg(0x1008, 4, "R2"),
+    reg(0x100c, 4, "R3"),
+    reg(0x1010, 4, "R4"),
+    reg(0x1014, 4, "R5"),
+    reg(0x1018, 4, "R6"),
+    reg(0x101c, 4, "R7"),
+];
+
+const AVR8_SP_ONLY: &[NamedRegister] = &[reg(0x3d, 2, "SP")];
+const AVR8_XMEGA_PARAMS: &[NamedRegister] = &[
+    reg(0x19, 1, "R25"),
+    reg(0x18, 1, "R24"),
+    reg(0x17, 1, "R23"),
+    reg(0x16, 1, "R22"),
+    reg(0x15, 1, "R21"),
+    reg(0x14, 1, "R20"),
+    reg(0x13, 1, "R19"),
+    reg(0x12, 1, "R18"),
+];
+const AVR8_XMEGA_SAVED: &[NamedRegister] = &[
+    reg(0x3d, 2, "SP"),
+    reg(0x01, 1, "R1"),
+    reg(0x02, 1, "R2"),
+    reg(0x03, 1, "R3"),
+    reg(0x04, 1, "R4"),
+    reg(0x05, 1, "R5"),
+    reg(0x06, 1, "R6"),
+    reg(0x07, 1, "R7"),
+    reg(0x08, 1, "R8"),
+    reg(0x09, 1, "R9"),
+    reg(0x0a, 1, "R10"),
+    reg(0x0b, 1, "R11"),
+    reg(0x0c, 1, "R12"),
+    reg(0x0d, 1, "R13"),
+    reg(0x0e, 1, "R14"),
+    reg(0x0f, 1, "R15"),
+    reg(0x10, 1, "R16"),
+    reg(0x11, 1, "R17"),
+    reg(0x1c, 2, "Y"),
+];
+const AVR8_Y_MEM: NamedRegister = NamedRegister {
+    varnode: Varnode {
+        space: 6,
+        offset: 0x1c,
+        size: 2,
+    },
+    name: "Y",
+};
+
+const I8048_PARAMS: &[NamedRegister] = &[reg(0x00, 1, "A")];
+const I8048_CALLEE_SAVED: &[NamedRegister] = &[reg(0x01, 1, "SP")];
+
+const I8051_PARAMS: &[NamedRegister] = &[
+    reg(0x0b, 1, "ACC"),
+    reg(0x82, 2, "DPTR"),
+    reg(0x0a, 1, "B"),
+    reg(0x00, 1, "R0"),
+    reg(0x01, 1, "R1"),
+    reg(0x02, 1, "R2"),
+    reg(0x03, 1, "R3"),
+    reg(0x04, 1, "R4"),
+    reg(0x05, 1, "R5"),
+    reg(0x06, 1, "R6"),
+    reg(0x07, 1, "R7"),
+];
+const I8051_ARCH_PARAMS: &[NamedRegister] = &[
+    reg(0x01, 1, "R1"),
+    reg(0x02, 1, "R2"),
+    reg(0x03, 1, "R3"),
+    reg(0x04, 1, "R4"),
+    reg(0x05, 1, "R5"),
+    reg(0x06, 1, "R6"),
+    reg(0x07, 1, "R7"),
+    reg(0x0b, 1, "ACC"),
+];
+const I80251_PARAMS: &[NamedRegister] = &[
+    reg(0x00, 1, "R0"),
+    reg(0x01, 1, "R1"),
+    reg(0x02, 1, "R2"),
+    reg(0x03, 1, "R3"),
+    reg(0x04, 1, "R4"),
+    reg(0x05, 1, "R5"),
+    reg(0x06, 1, "R6"),
+    reg(0x07, 1, "R7"),
+    reg(0x0b, 1, "ACC"),
+];
+const I80390_PARAMS: &[NamedRegister] = &[
+    reg(0x0b, 1, "ACC"),
+    reg(0x82, 3, "DPTR"),
+    reg(0x0a, 1, "B"),
+    reg(0x00, 1, "R0"),
+    reg(0x01, 1, "R1"),
+    reg(0x02, 1, "R2"),
+    reg(0x03, 1, "R3"),
+    reg(0x04, 1, "R4"),
+    reg(0x05, 1, "R5"),
+    reg(0x06, 1, "R6"),
+    reg(0x07, 1, "R7"),
+];
+const CIP51_PARAMS: &[NamedRegister] = &[
+    reg(0x07, 1, "R7"),
+    reg(0x06, 1, "R6"),
+    reg(0x05, 1, "R5"),
+    reg(0x04, 1, "R4"),
+    reg(0x03, 1, "R3"),
+];
+const CIP51_SAVED: &[NamedRegister] = &[reg(0x40, 1, "SP"), reg(0x48, 1, "PSW")];
+const I8051_SP_SAVED: &[NamedRegister] = &[reg(0x40, 1, "SP")];
+const I80251_SPX_SAVED: &[NamedRegister] = &[reg(0x3c, 4, "SPX")];
+const MX51_SP_SAVED: &[NamedRegister] = &[reg(0x40, 3, "SP")];
+const MX51_S3_PARAMS: &[NamedRegister] = &[
+    reg(0x06, 2, "R6R7"),
+    reg(0x04, 2, "R4R5"),
+    reg(0x02, 2, "R2R3"),
+];
+const MX51_S2P1_PARAMS: &[NamedRegister] = &[
+    reg(0x06, 2, "R6R7"),
+    reg(0x04, 2, "R4R5"),
+    reg(0x01, 3, "R1R2R3"),
+];
+
+const PIC_W_PARAMS: &[NamedRegister] = &[reg(0x03, 1, "W")];
+const PIC12_SAVED: &[NamedRegister] = &[
+    reg(0x06, 1, "STATUS"),
+    reg(0x08, 1, "Z"),
+    reg(0x09, 1, "DC"),
+    reg(0x0a, 1, "C"),
+    reg(0x07, 1, "PA"),
+    reg(0x00, 2, "PC"),
+    reg(0x04, 1, "PCL"),
+    reg(0x02, 1, "STKPTR"),
+];
+const PIC16C5X_SAVED: &[NamedRegister] = &[
+    reg(0x06, 1, "STATUS"),
+    reg(0x07, 1, "PA"),
+    reg(0x00, 2, "PC"),
+    reg(0x04, 1, "PCL"),
+    reg(0x02, 1, "STKPTR"),
+];
+const PIC16_SAVED: &[NamedRegister] = &[
+    reg(0x07, 1, "IRP"),
+    reg(0x08, 1, "RP"),
+    reg(0x00, 2, "PC"),
+    reg(0x02, 1, "STKPTR"),
+];
+const PIC17_PARAMS: &[NamedRegister] = &[reg(0x20, 1, "WREG")];
+const PIC17_SAVED: &[NamedRegister] = &[
+    reg(0x05, 1, "FS32"),
+    reg(0x06, 1, "FS10"),
+    reg(0x07, 1, "OV"),
+    reg(0x08, 1, "Z"),
+    reg(0x09, 1, "DC"),
+    reg(0x0a, 1, "C"),
+    reg(0x00, 2, "PC"),
+    reg(0x04, 1, "STKPTR"),
+];
+const PIC18_SAVED: &[NamedRegister] = &[
+    reg(0x05, 1, "N"),
+    reg(0x06, 1, "OV"),
+    reg(0x07, 1, "Z"),
+    reg(0x08, 1, "DC"),
+    reg(0x09, 1, "C"),
+    reg(0x00, 3, "PC"),
+    reg(0x04, 1, "STKPTR"),
+];
+const PIC24_W15: NamedRegister = NamedRegister {
+    varnode: Varnode {
+        space: 8,
+        offset: 0x1e,
+        size: 2,
+    },
+    name: "W15",
+};
+
+const TOY32_PARAMS: &[NamedRegister] = &[
+    reg(0x1030, 4, "r12"),
+    reg(0x102c, 4, "r11"),
+    reg(0x1028, 4, "r10"),
+    reg(0x1024, 4, "r9"),
+    reg(0x1020, 4, "r8"),
+];
+const TOY32_SAVED: &[NamedRegister] = &[
+    reg(0x1034, 4, "sp"),
+    reg(0x1038, 4, "lr"),
+    reg(0x1000, 4, "r0"),
+    reg(0x1004, 4, "r1"),
+    reg(0x1008, 4, "r2"),
+    reg(0x100c, 4, "r3"),
+    reg(0x1010, 4, "r4"),
+    reg(0x1014, 4, "r5"),
+    reg(0x1018, 4, "r6"),
+    reg(0x101c, 4, "r7"),
+];
+const TOY32_STACK_SAVED: &[NamedRegister] = &[reg(0x1034, 4, "sp"), reg(0x1038, 4, "lr")];
+const TOY64_PARAMS: &[NamedRegister] = &[
+    reg(0x1060, 8, "r12"),
+    reg(0x1058, 8, "r11"),
+    reg(0x1050, 8, "r10"),
+    reg(0x1048, 8, "r9"),
+    reg(0x1040, 8, "r8"),
+];
+const TOY64_SAVED: &[NamedRegister] = &[
+    reg(0x1068, 8, "sp"),
+    reg(0x1070, 8, "lr"),
+    reg(0x1000, 8, "r0"),
+    reg(0x1008, 8, "r1"),
+    reg(0x1010, 8, "r2"),
+    reg(0x1018, 8, "r3"),
+    reg(0x1020, 8, "r4"),
+    reg(0x1028, 8, "r5"),
+    reg(0x1030, 8, "r6"),
+    reg(0x1038, 8, "r7"),
+];
+const TOY64_STACK_SAVED: &[NamedRegister] = &[reg(0x1068, 8, "sp"), reg(0x1070, 8, "lr")];
+
+const DALVIK_PARAMS: &[NamedRegister] = &[
+    reg(0x100, 4, "iv0"),
+    reg(0x104, 4, "iv1"),
+    reg(0x108, 4, "iv2"),
+    reg(0x10c, 4, "iv3"),
+];
+const DALVIK_SAVED: &[NamedRegister] = &[reg(0x04, 4, "fp"), reg(0x1000, 0x400, "v0")];
+
+const JVM_SAVED: &[NamedRegister] = &[reg(0x08, 4, "SP")];
 
 const SYSV_AMD64_PARAMS: &[NamedRegister] = &[
     reg(0x38, 8, "RDI"),
@@ -1883,6 +2299,9 @@ impl Abi {
     // A near RET pops the return address and optionally an immediate byte
     // count. Measure only the instruction's SP updates, never a frame imbalance.
     pub(super) fn return_pop(&self, ins: &super::Instruction) -> Option<i64> {
+        if self.extrapop == UNKNOWN_EXTRAPOP {
+            return None;
+        }
         if !self.model().callee_cleanup() {
             return Some(self.extrapop);
         }
@@ -1901,6 +2320,9 @@ impl Abi {
     }
 
     fn function_pop(&self, f: &Function) -> Option<i64> {
+        if self.extrapop == UNKNOWN_EXTRAPOP {
+            return None;
+        }
         if !self.model().callee_cleanup() {
             return Some(self.extrapop);
         }
@@ -2336,13 +2758,41 @@ impl Abi {
         if convention == CallingConvention::Thiscall {
             let mut abi = Self::for_program(arch, format)?;
             // Win64 has a distinct __thiscall prototype. The shared alias
-            // requires a first register wide enough for the receiver pointer.
-            let first = abi
+            // requires a register-based parent model that can hold the receiver
+            // pointer (or stack fallback), matching Ghidra's ParamListStandard.
+            let recv_size = if abi.convention == CallingConvention::Hcs12AsmA {
+                2
+            } else if matches!(
+                abi.convention,
+                CallingConvention::Pic12 | CallingConvention::Pic16C5x
+            ) {
+                1
+            } else if abi.convention == CallingConvention::I80390 {
+                4
+            } else {
+                arch.pointer_size()
+            };
+            let has_slot = abi
                 .ptr_param_registers()
-                .first()
-                .or_else(|| abi.param_registers.first())?;
+                .iter()
+                .chain(abi.param_registers.iter())
+                .any(|p| p.varnode.size >= recv_size)
+                || abi.stack_param_align > 0
+                || matches!(
+                    abi.convention,
+                    CallingConvention::Bpf | CallingConvention::Cip51 | CallingConvention::Jvm
+                );
             if abi.convention == CallingConvention::Win64
-                || first.varnode.size < arch.pointer_size()
+                || (abi.ptr_param_registers().is_empty()
+                    && abi.param_registers.is_empty()
+                    && !matches!(
+                        abi.convention,
+                        CallingConvention::Mcs96
+                            | CallingConvention::Avr8Gcc
+                            | CallingConvention::Pic24Fastcall
+                            | CallingConvention::Jvm
+                    ))
+                || !has_slot
             {
                 return None;
             }
@@ -2596,6 +3046,227 @@ impl Abi {
                 });
             }
         }
+        if arch.is_z80() {
+            match convention {
+                CallingConvention::Z80AsmAF => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x44, 2, "SP"),
+                        return_register: Some(reg(0x00, 2, "AF")),
+                        return_address_register: None,
+                        param_registers: Z80_ASMA_PARAMS,
+                        callee_saved: Z80_CALLEE_SAVED,
+                        extrapop: 2,
+                        stack_param_offset: 2,
+                        stack_param_align: 2,
+                    });
+                }
+                CallingConvention::Z80Stdcall => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x44, 2, "SP"),
+                        return_register: Some(reg(0x00, 1, "F")),
+                        return_address_register: None,
+                        param_registers: Z80_STDCALL_PARAMS,
+                        callee_saved: Z80_CALLEE_SAVED,
+                        extrapop: 2,
+                        stack_param_offset: 2,
+                        stack_param_align: 2,
+                    });
+                }
+                _ => {}
+            }
+        }
+        if matches!(
+            arch,
+            Architecture::Hcs12 | Architecture::Hcs12X | Architecture::Hcs12Legacy
+        ) {
+            match convention {
+                CallingConvention::Hcs12Longcall | CallingConvention::Hcs12Auto => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x2a, 2, "SP"),
+                        return_register: Some(reg(0x00, 2, "D")),
+                        return_address_register: None,
+                        param_registers: HCS12_PARAMS,
+                        callee_saved: HCS12_CALLEE_SAVED,
+                        extrapop: 3,
+                        stack_param_offset: 3,
+                        stack_param_align: 1,
+                    });
+                }
+                CallingConvention::Hcs12Xgate
+                    if matches!(arch, Architecture::Hcs12X | Architecture::Hcs12Legacy) =>
+                {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x2a, 2, "SP"),
+                        return_register: Some(reg(0x104, 2, "R2")),
+                        return_address_register: None,
+                        param_registers: HCS12_XGATE_PARAMS,
+                        callee_saved: HCS12_XGATE_CALLEE_SAVED,
+                        extrapop: 0,
+                        stack_param_offset: 2,
+                        stack_param_align: 2,
+                    });
+                }
+                _ => {}
+            }
+        }
+        if arch == Architecture::M8C && convention == CallingConvention::M8cStdcall {
+            return Some(Self {
+                convention,
+                alias_of: None,
+                stack_pointer: reg(0x02, 1, "SP"),
+                return_register: Some(reg(0x00, 1, "A")),
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: M8C_STDCALL_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0xee,
+                stack_param_align: 1,
+            });
+        }
+        if arch.is_avr8() {
+            match convention {
+                CallingConvention::Avr8Stackcall => {
+                    let pop = if arch == Architecture::Avr8 { 2 } else { 3 };
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x3d, 2, "SP"),
+                        return_register: (arch == Architecture::Avr8Xmega)
+                            .then_some(reg(0x18, 2, "R25R24")),
+                        return_address_register: None,
+                        param_registers: &[],
+                        callee_saved: if arch == Architecture::Avr8Xmega {
+                            AVR8_XMEGA_SAVED
+                        } else {
+                            AVR8_SP_ONLY
+                        },
+                        extrapop: pop,
+                        stack_param_offset: pop + 1,
+                        stack_param_align: 1,
+                    });
+                }
+                CallingConvention::Avr8Iar | CallingConvention::Avr8Imgcraft
+                    if arch == Architecture::Avr8 =>
+                {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: AVR8_Y_MEM,
+                        return_register: None,
+                        return_address_register: None,
+                        param_registers: &[],
+                        callee_saved: AVR8_SP_ONLY,
+                        extrapop: 0,
+                        stack_param_offset: 0,
+                        stack_param_align: 1,
+                    });
+                }
+                _ => {}
+            }
+        }
+        if arch == Architecture::I8051 {
+            match convention {
+                CallingConvention::I8051ArchimedesR7 => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x40, 1, "SP"),
+                        return_register: Some(reg(0x07, 1, "R7")),
+                        return_address_register: None,
+                        param_registers: I8051_ARCH_PARAMS,
+                        callee_saved: I8051_SP_SAVED,
+                        extrapop: -2,
+                        stack_param_offset: 0,
+                        stack_param_align: 0,
+                    });
+                }
+                CallingConvention::I8051ArchimedesA => {
+                    return Some(Self {
+                        convention,
+                        alias_of: None,
+                        stack_pointer: reg(0x40, 1, "SP"),
+                        return_register: Some(reg(0x0b, 1, "ACC")),
+                        return_address_register: None,
+                        param_registers: I8051_ARCH_PARAMS,
+                        callee_saved: I8051_SP_SAVED,
+                        extrapop: -2,
+                        stack_param_offset: 0,
+                        stack_param_align: 0,
+                    });
+                }
+                _ => {}
+            }
+        }
+        if arch == Architecture::Mx51 && convention == CallingConvention::Mx51S2p1 {
+            return Some(Self {
+                convention,
+                alias_of: None,
+                stack_pointer: reg(0x40, 3, "SP"),
+                return_register: Some(reg(0x06, 2, "R6R7")),
+                return_address_register: None,
+                param_registers: MX51_S2P1_PARAMS,
+                callee_saved: MX51_SP_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            });
+        }
+        if arch.is_pic24() && convention == CallingConvention::Pic24Stdcall {
+            return Some(Self {
+                convention,
+                alias_of: None,
+                stack_pointer: PIC24_W15,
+                return_register: None,
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: &[],
+                extrapop: -4,
+                stack_param_offset: 0xfe0a,
+                stack_param_align: 2,
+            });
+        }
+        if (arch.is_toy32() || arch.is_toy64()) && convention == CallingConvention::ToyStackcall {
+            let is64 = arch.is_toy64();
+            let pos = arch == Architecture::ToyBe32PosStack;
+            return Some(Self {
+                convention,
+                alias_of: None,
+                stack_pointer: if is64 {
+                    reg(0x1068, 8, "sp")
+                } else {
+                    reg(0x1034, 4, "sp")
+                },
+                return_register: Some(if is64 {
+                    reg(0x1060, 8, "r12")
+                } else {
+                    reg(0x1030, 4, "r12")
+                }),
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: if is64 {
+                    TOY64_STACK_SAVED
+                } else {
+                    TOY32_STACK_SAVED
+                },
+                extrapop: if is64 || pos { UNKNOWN_EXTRAPOP } else { 4 },
+                stack_param_offset: if pos {
+                    -0x1f8
+                } else if is64 {
+                    0
+                } else {
+                    4
+                },
+                stack_param_align: 4,
+            });
+        }
         Self::for_target(arch, convention == CallingConvention::Win64)
             .filter(|abi| abi.convention == convention)
     }
@@ -2753,6 +3424,390 @@ impl Abi {
                 extrapop: 0,
                 stack_param_offset: 0,
                 stack_param_align: 1,
+            },
+            a if a.is_z80() => Self {
+                convention: CallingConvention::Z80AsmA,
+                alias_of: None,
+                stack_pointer: reg(0x44, 2, "SP"),
+                return_register: Some(reg(0x01, 1, "A")),
+                return_address_register: None,
+                param_registers: Z80_ASMA_PARAMS,
+                callee_saved: Z80_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 2,
+                stack_param_align: 2,
+            },
+            a if a.is_m6502() => Self {
+                convention: CallingConvention::M6502,
+                alias_of: None,
+                stack_pointer: reg(0x22, 2, "SP"),
+                return_register: Some(reg(0x00, 1, "A")),
+                return_address_register: None,
+                param_registers: M6502_PARAMS,
+                callee_saved: M6502_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 2,
+                stack_param_align: 0,
+            },
+            Architecture::I8085 => Self {
+                convention: CallingConvention::I8085,
+                alias_of: None,
+                stack_pointer: reg(0x22, 2, "SP"),
+                return_register: Some(reg(0x01, 1, "A")),
+                return_address_register: None,
+                param_registers: I8085_PARAMS,
+                callee_saved: M6502_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 2,
+                stack_param_align: 0,
+            },
+            Architecture::M6805 => Self {
+                convention: CallingConvention::M6805,
+                alias_of: None,
+                stack_pointer: reg(0x22, 2, "SP"),
+                return_register: Some(reg(0x00, 1, "A")),
+                return_address_register: None,
+                param_registers: M6805_PARAMS,
+                callee_saved: M6502_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 2,
+                stack_param_align: 0,
+            },
+            a if a.is_m6809() => Self {
+                convention: CallingConvention::M6809,
+                alias_of: None,
+                stack_pointer: reg(0x18, 2, "S"),
+                return_register: Some(reg(0x00, 1, "A")),
+                return_address_register: None,
+                param_registers: M6809_PARAMS,
+                callee_saved: M6809_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 2,
+                stack_param_align: 0,
+            },
+            a if a.is_hc05() => Self {
+                convention: CallingConvention::Hc05,
+                alias_of: None,
+                stack_pointer: reg(0x22, 2, "SP"),
+                return_register: Some(reg(0x00, 1, "A")),
+                return_address_register: None,
+                param_registers: M6805_PARAMS,
+                callee_saved: HC05_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 2,
+                stack_param_align: 1,
+            },
+            a if a.is_hcs08_only() => Self {
+                convention: CallingConvention::Hcs08,
+                alias_of: None,
+                stack_pointer: reg(0x22, 2, "SP"),
+                return_register: Some(reg(0x00, 1, "A")),
+                return_address_register: None,
+                param_registers: HCS08_PARAMS,
+                callee_saved: M6502_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 3,
+                stack_param_align: 1,
+            },
+            a if a.is_hcs12() => Self {
+                convention: CallingConvention::Hcs12AsmA,
+                alias_of: None,
+                stack_pointer: reg(0x2a, 2, "SP"),
+                return_register: Some(reg(0x00, 2, "D")),
+                return_address_register: None,
+                param_registers: HCS12_PARAMS,
+                callee_saved: HCS12_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 2,
+                stack_param_align: 1,
+            },
+            Architecture::M16C60 => Self {
+                convention: CallingConvention::M16c60,
+                alias_of: None,
+                stack_pointer: reg(0x3000, 2, "SP"),
+                return_register: Some(reg(0x02, 2, "R3")),
+                return_address_register: None,
+                param_registers: M16C60_PARAMS,
+                callee_saved: M16C60_CALLEE_SAVED,
+                extrapop: UNKNOWN_EXTRAPOP,
+                stack_param_offset: 0,
+                stack_param_align: 2,
+            },
+            Architecture::M16C80 => Self {
+                convention: CallingConvention::M16c80,
+                alias_of: None,
+                stack_pointer: reg(0x5000, 3, "SP"),
+                return_register: Some(reg(0x00, 4, "R2R0")),
+                return_address_register: None,
+                param_registers: M16C80_PARAMS,
+                callee_saved: M16C80_CALLEE_SAVED,
+                extrapop: 4,
+                stack_param_offset: 4,
+                stack_param_align: 4,
+            },
+            Architecture::Mcs96 => Self {
+                convention: CallingConvention::Mcs96,
+                alias_of: None,
+                stack_pointer: reg(0x18, 2, "SP"),
+                return_register: None,
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: MCS96_CALLEE_SAVED,
+                extrapop: 2,
+                stack_param_offset: 2,
+                stack_param_align: 2,
+            },
+            Architecture::M8C => Self {
+                convention: CallingConvention::M8cFastcall,
+                alias_of: None,
+                stack_pointer: reg(0x02, 1, "SP"),
+                return_register: Some(reg(0x00, 1, "A")),
+                return_address_register: None,
+                param_registers: M8C_PARAMS,
+                callee_saved: M8C_FASTCALL_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Cp1600 => Self {
+                convention: CallingConvention::Cp1600,
+                alias_of: None,
+                stack_pointer: reg(0x0c, 2, "R6"),
+                return_register: Some(reg(0x00, 2, "R0")),
+                return_address_register: None,
+                param_registers: CP1600_PARAMS,
+                callee_saved: CP1600_CALLEE_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Avr32 => Self {
+                convention: CallingConvention::Avr32,
+                alias_of: None,
+                stack_pointer: reg(0x1034, 4, "SP"),
+                return_register: Some(reg(0x1030, 4, "R12")),
+                return_address_register: None,
+                param_registers: AVR32_PARAMS,
+                callee_saved: AVR32_CALLEE_SAVED,
+                extrapop: UNKNOWN_EXTRAPOP,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            a if a.is_avr8() => {
+                let pop = if a == Architecture::Avr8 { 2 } else { 3 };
+                let xmega = a == Architecture::Avr8Xmega;
+                Self {
+                    convention: CallingConvention::Avr8Gcc,
+                    alias_of: None,
+                    stack_pointer: reg(0x3d, 2, "SP"),
+                    return_register: xmega.then_some(reg(0x18, 2, "R25R24")),
+                    return_address_register: None,
+                    param_registers: if xmega { AVR8_XMEGA_PARAMS } else { &[] },
+                    callee_saved: if xmega {
+                        AVR8_XMEGA_SAVED
+                    } else {
+                        AVR8_SP_ONLY
+                    },
+                    extrapop: pop,
+                    stack_param_offset: pop + 1,
+                    stack_param_align: 1,
+                }
+            }
+            Architecture::I8048 => Self {
+                convention: CallingConvention::I8048,
+                alias_of: None,
+                stack_pointer: reg(0x01, 1, "SP"),
+                return_register: Some(reg(0x00, 1, "A")),
+                return_address_register: None,
+                param_registers: I8048_PARAMS,
+                callee_saved: I8048_CALLEE_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::I8051 => Self {
+                convention: CallingConvention::I8051,
+                alias_of: None,
+                stack_pointer: reg(0x40, 1, "SP"),
+                return_register: Some(reg(0x0b, 1, "ACC")),
+                return_address_register: None,
+                param_registers: I8051_PARAMS,
+                callee_saved: I8051_SP_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::I80251 => Self {
+                convention: CallingConvention::I80251,
+                alias_of: None,
+                stack_pointer: reg(0x3c, 4, "SPX"),
+                return_register: Some(reg(0x0b, 1, "ACC")),
+                return_address_register: None,
+                param_registers: I80251_PARAMS,
+                callee_saved: I80251_SPX_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::I80390 => Self {
+                convention: CallingConvention::I80390,
+                alias_of: None,
+                stack_pointer: reg(0x40, 1, "SP"),
+                return_register: Some(reg(0x0b, 1, "ACC")),
+                return_address_register: None,
+                param_registers: I80390_PARAMS,
+                callee_saved: I8051_SP_SAVED,
+                extrapop: -3,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Cip51 => Self {
+                convention: CallingConvention::Cip51,
+                alias_of: None,
+                stack_pointer: reg(0x40, 1, "SP"),
+                return_register: Some(reg(0x07, 1, "R7")),
+                return_address_register: None,
+                param_registers: CIP51_PARAMS,
+                callee_saved: CIP51_SAVED,
+                extrapop: 2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Mx51 => Self {
+                convention: CallingConvention::Mx51S3,
+                alias_of: None,
+                stack_pointer: reg(0x40, 3, "SP"),
+                return_register: Some(reg(0x06, 2, "R6R7")),
+                return_address_register: None,
+                param_registers: MX51_S3_PARAMS,
+                callee_saved: MX51_SP_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Pic12C5xx => Self {
+                convention: CallingConvention::Pic12,
+                alias_of: None,
+                stack_pointer: reg(0x02, 1, "STKPTR"),
+                return_register: Some(reg(0x03, 1, "W")),
+                return_address_register: None,
+                param_registers: PIC_W_PARAMS,
+                callee_saved: PIC12_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Pic16C5x => Self {
+                convention: CallingConvention::Pic16C5x,
+                alias_of: None,
+                stack_pointer: reg(0x02, 1, "STKPTR"),
+                return_register: Some(reg(0x03, 1, "W")),
+                return_address_register: None,
+                param_registers: PIC_W_PARAMS,
+                callee_saved: PIC16C5X_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Pic16 | Architecture::Pic16F => Self {
+                convention: CallingConvention::Pic16,
+                alias_of: None,
+                stack_pointer: reg(0x02, 1, "STKPTR"),
+                return_register: Some(reg(0x03, 1, "W")),
+                return_address_register: None,
+                param_registers: PIC_W_PARAMS,
+                callee_saved: PIC16_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Pic17C7xx => Self {
+                convention: CallingConvention::Pic17,
+                alias_of: None,
+                stack_pointer: reg(0x04, 1, "STKPTR"),
+                return_register: Some(reg(0x20, 1, "WREG")),
+                return_address_register: None,
+                param_registers: PIC17_PARAMS,
+                callee_saved: PIC17_SAVED,
+                extrapop: -2,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Pic18 => Self {
+                convention: CallingConvention::Pic18,
+                alias_of: None,
+                stack_pointer: reg(0x04, 1, "STKPTR"),
+                return_register: None,
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: PIC18_SAVED,
+                extrapop: -4,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            a if a.is_pic24() => Self {
+                convention: CallingConvention::Pic24Fastcall,
+                alias_of: None,
+                stack_pointer: PIC24_W15,
+                return_register: None,
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: &[],
+                extrapop: -4,
+                stack_param_offset: 0xfe0a,
+                stack_param_align: 2,
+            },
+            a if a.is_toy32() => Self {
+                convention: CallingConvention::Toy,
+                alias_of: None,
+                stack_pointer: reg(0x1034, 4, "sp"),
+                return_register: Some(reg(0x1030, 4, "r12")),
+                return_address_register: None,
+                param_registers: TOY32_PARAMS,
+                callee_saved: TOY32_SAVED,
+                extrapop: UNKNOWN_EXTRAPOP,
+                stack_param_offset: if a == Architecture::ToyBe32PosStack {
+                    -0x1f4
+                } else {
+                    0
+                },
+                stack_param_align: 4,
+            },
+            a if a.is_toy64() => Self {
+                convention: CallingConvention::Toy,
+                alias_of: None,
+                stack_pointer: reg(0x1068, 8, "sp"),
+                return_register: Some(reg(0x1060, 8, "r12")),
+                return_address_register: None,
+                param_registers: TOY64_PARAMS,
+                callee_saved: TOY64_SAVED,
+                extrapop: UNKNOWN_EXTRAPOP,
+                stack_param_offset: 0,
+                stack_param_align: 4,
+            },
+            a if a.is_dalvik() => Self {
+                convention: CallingConvention::Dalvik,
+                alias_of: None,
+                stack_pointer: reg(0x00, 4, "sp"),
+                return_register: Some(reg(0x08, 8, "resultregw")),
+                return_address_register: None,
+                param_registers: DALVIK_PARAMS,
+                callee_saved: DALVIK_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 0,
+            },
+            Architecture::Jvm => Self {
+                convention: CallingConvention::Jvm,
+                alias_of: None,
+                stack_pointer: reg(0x08, 4, "SP"),
+                return_register: Some(reg(0x00, 8, "cat2_return_value")),
+                return_address_register: None,
+                param_registers: &[],
+                callee_saved: JVM_SAVED,
+                extrapop: 0,
+                stack_param_offset: 0,
+                stack_param_align: 0,
             },
             Architecture::X86_64 if windows => Self {
                 convention: CallingConvention::Win64,
@@ -3246,6 +4301,7 @@ pub(super) enum Resolver {
     GccRegparm,
     Borland,
     Cr16,
+    Hcs12,
 }
 
 // ScoreProtoModel in Ghidra's fspec.cc charges for missing argument slots
@@ -3323,6 +4379,13 @@ fn resolve_convention(
             stack,
         ),
         Resolver::Cr16 => unreachable!("CR16 resolver uses resolve_cr16"),
+        Resolver::Hcs12 => {
+            if stack.contains_key(&2) && !stack.contains_key(&3) {
+                (Hcs12AsmA, regs.len())
+            } else {
+                (Hcs12Longcall, regs.len())
+            }
+        }
     }
 }
 
@@ -3409,6 +4472,14 @@ impl FunctionSignature {
                 continue;
             };
             if storage.space == REGISTER {
+                // CP1600's JR R5 reads R5 (link register) to set PC and dead flags.
+                if abi.model() == CallingConvention::Cp1600
+                    && storage.offset == 0x0a
+                    && storage.size == 2
+                    && !results.iter().any(|&r| r == id)
+                {
+                    continue;
+                }
                 if resolver.is_some_and(|(kind, _)| kind == Resolver::Cr16)
                     && storage.offset >= 0x04
                     && storage.offset < 0x0c
@@ -3494,15 +4565,53 @@ impl FunctionSignature {
         } else {
             abi.callee_saved
         };
-        if convention.has_receiver() && abi.model() != CallingConvention::Bpf {
-            // Reserve an unused receiver. A narrower observed input is a
-            // scalar in Ghidra, not a pointer to the containing object.
-            // BPF.cspec sets pointer_size=8 while A is 4 bytes with no stack
-            // fallback, so Ghidra leaves an unused __thiscall receiver absent.
-            if !ptr_params.is_empty() {
-                ptr_reg_sizes[0].get_or_insert(ptr_params[0].varnode.size.min(pointer_size));
+        if convention.has_receiver()
+            && abi.model() != CallingConvention::Bpf
+            && !matches!(
+                abi.model(),
+                CallingConvention::Z80AsmA
+                    | CallingConvention::Z80AsmAF
+                    | CallingConvention::M6502
+                    | CallingConvention::Hc05
+                    | CallingConvention::Hcs08
+                    | CallingConvention::Hcs12AsmA
+                    | CallingConvention::Hcs12Longcall
+                    | CallingConvention::Hcs12Xgate
+                    | CallingConvention::M8cFastcall
+                    | CallingConvention::Cp1600
+                    | CallingConvention::I8048
+                    | CallingConvention::I8051
+                    | CallingConvention::I8051ArchimedesR7
+                    | CallingConvention::I8051ArchimedesA
+                    | CallingConvention::I80390
+                    | CallingConvention::Cip51
+                    | CallingConvention::Mx51S3
+                    | CallingConvention::Mx51S2p1
+                    | CallingConvention::Pic12
+                    | CallingConvention::Pic16C5x
+                    | CallingConvention::Toy
+                    | CallingConvention::Dalvik
+                    | CallingConvention::Jvm
+            )
+        {
+            // Reserve an unused receiver when the first parameter register can
+            // hold the target pointer size (matching Ghidra's PrototypeModel).
+            let recv_size = if matches!(
+                abi.model(),
+                CallingConvention::Hcs12AsmA | CallingConvention::Hcs12Longcall
+            ) {
+                2
             } else {
-                reg_sizes[0].get_or_insert(abi.param_registers[0].varnode.size.min(pointer_size));
+                pointer_size
+            };
+            if !ptr_params.is_empty() {
+                if ptr_params[0].varnode.size >= recv_size {
+                    ptr_reg_sizes[0].get_or_insert(recv_size);
+                }
+            } else if let Some(first) = param_registers.first()
+                && first.varnode.size >= recv_size
+            {
+                reg_sizes[0].get_or_insert(recv_size);
             }
         }
         let ptr_reg_count = if let Some(last) = ptr_reg_sizes.iter().rposition(Option::is_some) {
@@ -3510,7 +4619,28 @@ impl FunctionSignature {
         } else {
             0
         };
-        let reg_count = if !stack_params.is_empty() && ptr_params.is_empty() {
+        let register_strategy = matches!(
+            abi.model(),
+            CallingConvention::Z80AsmA
+                | CallingConvention::Z80AsmAF
+                | CallingConvention::M6502
+                | CallingConvention::Hc05
+                | CallingConvention::Hcs08
+                | CallingConvention::Hcs12AsmA
+                | CallingConvention::Hcs12Longcall
+                | CallingConvention::Hcs12Xgate
+                | CallingConvention::M8cFastcall
+                | CallingConvention::Cp1600
+                | CallingConvention::I8048
+                | CallingConvention::I8051
+                | CallingConvention::I8051ArchimedesR7
+                | CallingConvention::I8051ArchimedesA
+                | CallingConvention::I80390
+                | CallingConvention::Cip51
+                | CallingConvention::Mx51S3
+                | CallingConvention::Mx51S2p1
+        );
+        let reg_count = if !stack_params.is_empty() && ptr_params.is_empty() && !register_strategy {
             reg_sizes.len()
         } else if let Some(last) = reg_sizes.iter().rposition(Option::is_some) {
             last + 1
@@ -3532,7 +4662,22 @@ impl FunctionSignature {
             });
         }
         for (i, &size_opt) in reg_sizes.iter().take(reg_count).enumerate() {
+            if register_strategy && size_opt.is_none() {
+                continue;
+            }
             let param = param_registers[i];
+            // Skip narrower subregisters when a wider overlapping parameter
+            // register (such as HCS12 D covering A and B) is also present.
+            if register_strategy
+                && reg_sizes.iter().enumerate().any(|(j, s)| {
+                    j != i
+                        && s.is_some()
+                        && param_registers[j].varnode.size > param.varnode.size
+                        && reg_overlaps(param.varnode, param_registers[j].varnode)
+                })
+            {
+                continue;
+            }
             let size = size_opt.unwrap_or(param.varnode.size);
             parameters.push(Parameter {
                 index: parameters.len(),
@@ -3580,6 +4725,12 @@ impl FunctionSignature {
                     abi.model(),
                     CallingConvention::X86_16StdcallFar | CallingConvention::X86_16CdeclFar
                 ) && reg.name == "CS")
+                // AVR8 IAR/ImageCraft use Y as the data stack while SP is the
+                // hardware call stack unaffected by the data stack pointer.
+                || (matches!(
+                    abi.model(),
+                    CallingConvention::Avr8Iar | CallingConvention::Avr8Imgcraft
+                ) && reg.name == "SP")
             {
                 preserved.push(reg);
                 continue;
@@ -3714,12 +4865,63 @@ impl Function {
                 | CallingConvention::M68k
                 | CallingConvention::M68kRegister
                 | CallingConvention::M68kStandard
+                | CallingConvention::Z80AsmA
+                | CallingConvention::Z80AsmAF
+                | CallingConvention::Z80Stdcall
+                | CallingConvention::M6502
+                | CallingConvention::I8085
+                | CallingConvention::M6805
+                | CallingConvention::M6809
+                | CallingConvention::Hc05
+                | CallingConvention::Hcs08
+                | CallingConvention::Hcs12AsmA
+                | CallingConvention::Hcs12Longcall
+                | CallingConvention::Hcs12Xgate
+                | CallingConvention::M16c60
+                | CallingConvention::M16c80
+                | CallingConvention::M8cFastcall
+                | CallingConvention::M8cStdcall
+                | CallingConvention::Avr32
+                | CallingConvention::Avr8Gcc
+                | CallingConvention::Avr8Stackcall
+                | CallingConvention::I8048
+                | CallingConvention::I8051
+                | CallingConvention::I8051ArchimedesR7
+                | CallingConvention::I8051ArchimedesA
+                | CallingConvention::I80251
+                | CallingConvention::I80390
+                | CallingConvention::Cip51
+                | CallingConvention::Mx51S3
+                | CallingConvention::Mx51S2p1
+                | CallingConvention::Pic12
+                | CallingConvention::Pic16C5x
+                | CallingConvention::Pic16
+                | CallingConvention::Pic17
+                | CallingConvention::Pic18
+                | CallingConvention::Pic24Fastcall
+                | CallingConvention::Pic24Stdcall
+                | CallingConvention::Toy
+                | CallingConvention::ToyStackcall
         ) {
             for slot in &self.frame.slots {
                 if slot.kind == StackSlotKind::ReturnAddress {
                     writeln!(out, "return_address=stack:{:x}:{}", slot.offset, slot.size)?;
                 }
             }
+        }
+        if matches!(
+            abi.model(),
+            CallingConvention::M6502 | CallingConvention::Hc05 | CallingConvention::Hcs08
+        ) {
+            writeln!(out, "return_address=stack:1:2")?;
+        }
+        if matches!(
+            abi.model(),
+            CallingConvention::M8cFastcall
+                | CallingConvention::M8cStdcall
+                | CallingConvention::I8048
+        ) {
+            writeln!(out, "return_address=stack:fffffffffffffffe:2")?;
         }
         for reg in &sig.preserved {
             writeln!(
