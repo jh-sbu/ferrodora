@@ -53,19 +53,26 @@ pub enum CallingConvention {
     GoDuffCopy,
     Aapcs,
     AapcsSoftfp,
+    AapcsSoftfpThiscall,
     ApcsGnu,
     AapcsWin,
+    AapcsWinThiscall,
     ProcessEntry,
     Riscv,
     MipsO32,
+    MipsO32Thiscall,
     MipsEabi,
+    MipsEabiThiscall,
     MipsO64,
     MipsN32,
+    MipsN32Thiscall,
     Mips64,
     PowerPc32,
     PowerPc32Mac,
+    PowerPc32MacThiscall,
     PowerPc64,
     PowerPc64Mac,
+    PowerPc64MacThiscall,
     Msp430,
     Sparc,
     SparcNonWindow,
@@ -113,7 +120,9 @@ pub enum CallingConvention {
     Avr8Gcc,
     Avr8Stackcall,
     Avr8Iar,
+    Avr8IarThiscall,
     Avr8Imgcraft,
+    Avr8ImgcraftThiscall,
     I8048,
     I8051,
     I8051ArchimedesR7,
@@ -180,19 +189,26 @@ impl fmt::Display for CallingConvention {
             Self::GoDuffCopy => "go-duffcopy",
             Self::Aapcs => "aapcs",
             Self::AapcsSoftfp => "aapcs-softfp",
+            Self::AapcsSoftfpThiscall => "aapcs-softfp-thiscall",
             Self::ApcsGnu => "apcs-gnu",
             Self::AapcsWin => "aapcs-win",
+            Self::AapcsWinThiscall => "aapcs-win-thiscall",
             Self::ProcessEntry => "process-entry",
             Self::Riscv => "riscv",
             Self::MipsO32 => "mips-o32",
+            Self::MipsO32Thiscall => "mips-o32-thiscall",
             Self::MipsEabi => "mips-eabi",
+            Self::MipsEabiThiscall => "mips-eabi-thiscall",
             Self::MipsO64 => "mips-o64",
             Self::MipsN32 => "mips-n32",
+            Self::MipsN32Thiscall => "mips-n32-thiscall",
             Self::Mips64 => "mips64",
             Self::PowerPc32 => "ppc32",
             Self::PowerPc32Mac => "ppc32-mac",
+            Self::PowerPc32MacThiscall => "ppc32-mac-thiscall",
             Self::PowerPc64 => "ppc64",
             Self::PowerPc64Mac => "ppc64-mac",
+            Self::PowerPc64MacThiscall => "ppc64-mac-thiscall",
             Self::Msp430 => "msp430",
             Self::Sparc => "sparc",
             Self::SparcNonWindow => "sparc-nonwindow",
@@ -240,7 +256,9 @@ impl fmt::Display for CallingConvention {
             Self::Avr8Gcc => "avr8-gcc",
             Self::Avr8Stackcall => "avr8-stackcall",
             Self::Avr8Iar => "avr8-iar",
+            Self::Avr8IarThiscall => "avr8-iar-thiscall",
             Self::Avr8Imgcraft => "avr8-imgcraft",
+            Self::Avr8ImgcraftThiscall => "avr8-imgcraft-thiscall",
             Self::I8048 => "i8048",
             Self::I8051 => "i8051",
             Self::I8051ArchimedesR7 => "i8051-archimedes-r7",
@@ -2272,6 +2290,15 @@ impl CallingConvention {
                 | Self::GoThiscall
                 | Self::X86DelphiThiscall
                 | Self::M68kRegisterThiscall
+                | Self::AapcsSoftfpThiscall
+                | Self::AapcsWinThiscall
+                | Self::MipsO32Thiscall
+                | Self::MipsEabiThiscall
+                | Self::MipsN32Thiscall
+                | Self::PowerPc32MacThiscall
+                | Self::PowerPc64MacThiscall
+                | Self::Avr8IarThiscall
+                | Self::Avr8ImgcraftThiscall
         )
     }
 
@@ -2813,10 +2840,13 @@ impl Abi {
         }
         if arch.is_arm() {
             match convention {
-                CallingConvention::AapcsSoftfp | CallingConvention::ApcsGnu => {
+                CallingConvention::AapcsSoftfp
+                | CallingConvention::AapcsSoftfpThiscall
+                | CallingConvention::ApcsGnu => {
                     return Some(Self {
                         convention,
-                        alias_of: None,
+                        alias_of: (convention == CallingConvention::AapcsSoftfpThiscall)
+                            .then_some(CallingConvention::AapcsSoftfp),
                         stack_pointer: reg(0x54, 4, "sp"),
                         return_register: Some(reg(0x20, 4, "r0")),
                         return_address_register: None,
@@ -2827,10 +2857,11 @@ impl Abi {
                         stack_param_align: 4,
                     });
                 }
-                CallingConvention::AapcsWin => {
+                CallingConvention::AapcsWin | CallingConvention::AapcsWinThiscall => {
                     return Some(Self {
                         convention,
-                        alias_of: None,
+                        alias_of: (convention == CallingConvention::AapcsWinThiscall)
+                            .then_some(CallingConvention::AapcsWin),
                         stack_pointer: reg(0x54, 4, "sp"),
                         return_register: Some(reg(0x20, 4, "r0")),
                         return_address_register: None,
@@ -2860,10 +2891,11 @@ impl Abi {
         }
         if arch.is_mips() && !arch.is_mips64() {
             match convention {
-                CallingConvention::MipsEabi => {
+                CallingConvention::MipsEabi | CallingConvention::MipsEabiThiscall => {
                     return Some(Self {
                         convention,
-                        alias_of: None,
+                        alias_of: (convention == CallingConvention::MipsEabiThiscall)
+                            .then_some(CallingConvention::MipsEabi),
                         stack_pointer: reg(0x74, 4, "sp"),
                         return_register: Some(reg(0x08, 4, "v0")),
                         return_address_register: Some(reg(0x7c, 4, "ra")),
@@ -2897,10 +2929,11 @@ impl Abi {
         }
         if arch.is_mips64() && arch.pointer_size() == 4 {
             match convention {
-                CallingConvention::MipsN32 => {
+                CallingConvention::MipsN32 | CallingConvention::MipsN32Thiscall => {
                     return Some(Self {
                         convention,
-                        alias_of: None,
+                        alias_of: (convention == CallingConvention::MipsN32Thiscall)
+                            .then_some(CallingConvention::MipsN32),
                         stack_pointer: reg(0xe8, 8, "sp"),
                         return_register: Some(reg(0x10, 8, "v0")),
                         return_address_register: None,
@@ -2911,10 +2944,11 @@ impl Abi {
                         stack_param_align: 8,
                     });
                 }
-                CallingConvention::MipsO32 => {
+                CallingConvention::MipsO32 | CallingConvention::MipsO32Thiscall => {
                     return Some(Self {
                         convention,
-                        alias_of: None,
+                        alias_of: (convention == CallingConvention::MipsO32Thiscall)
+                            .then_some(CallingConvention::MipsO32),
                         stack_pointer: reg(0xe8, 8, "sp"),
                         return_register: Some(reg(0x10, 8, "v0")),
                         return_address_register: Some(reg(0xf8, 8, "ra")),
@@ -2928,10 +2962,16 @@ impl Abi {
                 _ => {}
             }
         }
-        if arch == Architecture::PowerPC32 && convention == CallingConvention::PowerPc32Mac {
+        if arch == Architecture::PowerPC32
+            && matches!(
+                convention,
+                CallingConvention::PowerPc32Mac | CallingConvention::PowerPc32MacThiscall
+            )
+        {
             return Some(Self {
                 convention,
-                alias_of: None,
+                alias_of: (convention == CallingConvention::PowerPc32MacThiscall)
+                    .then_some(CallingConvention::PowerPc32Mac),
                 stack_pointer: reg(0x04, 4, "r1"),
                 return_register: Some(reg(0x0c, 4, "r3")),
                 return_address_register: None,
@@ -2942,10 +2982,16 @@ impl Abi {
                 stack_param_align: 4,
             });
         }
-        if arch == Architecture::PowerPC64 && convention == CallingConvention::PowerPc64Mac {
+        if arch == Architecture::PowerPC64
+            && matches!(
+                convention,
+                CallingConvention::PowerPc64Mac | CallingConvention::PowerPc64MacThiscall
+            )
+        {
             return Some(Self {
                 convention,
-                alias_of: None,
+                alias_of: (convention == CallingConvention::PowerPc64MacThiscall)
+                    .then_some(CallingConvention::PowerPc64Mac),
                 stack_pointer: reg(0x08, 8, "r1"),
                 return_register: Some(reg(0x18, 8, "r3")),
                 return_address_register: None,
@@ -3153,12 +3199,21 @@ impl Abi {
                         stack_param_align: 1,
                     });
                 }
-                CallingConvention::Avr8Iar | CallingConvention::Avr8Imgcraft
+                CallingConvention::Avr8Iar
+                | CallingConvention::Avr8IarThiscall
+                | CallingConvention::Avr8Imgcraft
+                | CallingConvention::Avr8ImgcraftThiscall
                     if arch == Architecture::Avr8 =>
                 {
                     return Some(Self {
                         convention,
-                        alias_of: None,
+                        alias_of: match convention {
+                            CallingConvention::Avr8IarThiscall => Some(CallingConvention::Avr8Iar),
+                            CallingConvention::Avr8ImgcraftThiscall => {
+                                Some(CallingConvention::Avr8Imgcraft)
+                            }
+                            _ => None,
+                        },
                         stack_pointer: AVR8_Y_MEM,
                         return_register: None,
                         return_address_register: None,
@@ -4099,9 +4154,10 @@ impl Abi {
     fn aarch64_golang(convention: CallingConvention) -> Option<Self> {
         let sp = reg(0x08, 8, "sp");
         Some(match convention {
-            CallingConvention::GoAbiInternal => Self {
+            CallingConvention::GoAbiInternal | CallingConvention::GoThiscall => Self {
                 convention,
-                alias_of: None,
+                alias_of: (convention == CallingConvention::GoThiscall)
+                    .then_some(CallingConvention::GoAbiInternal),
                 stack_pointer: sp,
                 return_register: Some(reg(0x4000, 8, "x0")),
                 return_address_register: None,

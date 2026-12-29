@@ -98,6 +98,19 @@ HASHES = {
     'toy-le.raw': '9c2b74eae791604e9030f55fa83b75939d4be3ba86751bdad4ca63ba7fe33666',
     'dalvik.raw': '7a2a7c0a81d1bd595dff09b918f8ecb5b5e8493654a4f83496956ed8eb017674',
     'jvm.raw': '149488d869cbef080602a371ab0d39d97af103fb726aaeb02ccd36c06f494e5d',
+    'aapcs64-ret.raw': '4005b1287489f2654999e11737c6e9f5eef6617b5639140e5bbfe243b6a6c67c',
+    'arm-v4-le.raw': 'd58b1f1b93544c74f8771615cb63db05ed04495913118bfd3eac388b66f8e353',
+    'arm-v4-be.raw': 'b5272db7dc485f0fc692ae6952cb04aa220e4d4cfd2c0a055c3e2107d60e4399',
+    'arm-v4only-le.raw': '1f068edd911cb3e075a60b731c99ca5acf321e27285bd6a5eba18f45157778f1',
+    'arm-v4only-be.raw': 'e65a07b26e114d8e2b2a8e1ee0a7458600afcad13fb16469395b0a8762c2a4c6',
+    'thumb-le.raw': 'cf62ad178151eaf7826969de19e7e75151c907942b89de5139bae3c530fe32f1',
+    'thumb-be.raw': 'bb7db18f2fb2befc499c7093c62838bf7353eb9342d0154c5807004960617841',
+    'mips-le.raw': '0815940c2be442344c43bae6bf040657efb6bde5129d94578d9721130ee919ed',
+    'mips-be.raw': '1270ff865307e1b613acb9788a4094477e73bc8f8e07994cb8507490bb047231',
+    'mips-r6-le.raw': '1680facb7536745cf5b256571a10b511ea0c3b85119999e79cb6457bbe8b4b93',
+    'mips-r6-be.raw': '9df41a7f73e21d99e9c21eb012084606ed138ddef2cd87fd2eabc8ef9d44af5e',
+    'mips16e-be.raw': 'da81c8b6b5393f8ffebab55acf455c3e2fb95fd360452beeda2fccbdbecae815',
+    'mips16e-le.raw': '85cce83f3032645a1b47ab438901470a41705e16536d0584d419be7422618c9e',
     'sysv.elf': '87b927835f9075036d19d177bfe1682c6935b57c35e16039da92316d04679940',
     'typed.elf': '02f185cb2d76dd8880fde8f9ce361de8e642e39896688dbcfe1df396af75ab9b',
     'relative.elf': 'c0aff13a353b5f867ded8da22fa2ea83fd1509f62398dcbeac3fa039ec1c92f3',
@@ -145,6 +158,8 @@ RAW_SAMPLES = (
     'm16c60', 'm16c80', 'mcs96', 'm8c', 'cp1600', 'avr32', 'avr8',
     'i8048', 'i8051', 'i80251', 'pic12', 'pic16f', 'pic17', 'pic18', 'pic24',
     'toy-be', 'toy-le', 'dalvik', 'jvm',
+    'aapcs64-ret', 'arm-v4-le', 'arm-v4-be', 'arm-v4only-le', 'arm-v4only-be', 'thumb-le', 'thumb-be',
+    'mips-le', 'mips-be', 'mips-r6-le', 'mips-r6-be', 'mips16e-be', 'mips16e-le',
 )
 
 
@@ -348,7 +363,9 @@ ANALYSIS = {
            ('-thiscall', 'thiscall', '__thiscall', False),
        ]},
     'avr8-iar': Target('avr8-iar', 'avr8:LE:16:default', 'iarV1', '__stdcall', automatic=False, sample='avr8', members=(0x1000,)),
+    'avr8-iar-thiscall': Target('avr8-iar-thiscall', 'avr8:LE:16:default', 'iarV1', '__thiscall', automatic=False, sample='avr8', members=(0x1000,)),
     'avr8-imgcraft': Target('avr8-imgcraft', 'avr8:LE:16:default', 'imgCraftV8', '__stdcall', automatic=False, sample='avr8', members=(0x1000,)),
+    'avr8-imgcraft-thiscall': Target('avr8-imgcraft-thiscall', 'avr8:LE:16:default', 'imgCraftV8', '__thiscall', automatic=False, sample='avr8', members=(0x1000,)),
     'i8048': Target('i8048', '8048:LE:16:default', 'default', '__stdcall', automatic=True, sample='i8048', members=(0x1000,)),
     'i8051': Target('i8051', '8051:BE:16:default', 'default', '__stdcall', automatic=True, sample='i8051', members=(0x1000,)),
     'i8051-thiscall': Target('thiscall', '8051:BE:16:default', 'default', '__thiscall', automatic=False, sample='i8051', members=(0x1000,)),
@@ -528,6 +545,23 @@ ANALYSIS = {
     'aapcs64-go-gcwrite-buffered': Target('go-gcwrite-buffered', 'AARCH64:LE:64:v8A', 'golang', 'gcwrite_buffered', automatic=False, sample='aapcs64-go', members=(0x401060,)),
     'aapcs64-go-duffzero': Target('go-duffzero', 'AARCH64:LE:64:v8A', 'golang', 'duffzero', automatic=False, sample='aapcs64-go', members=(0x401068,)),
     'aapcs64-go-duffcopy': Target('go-duffcopy', 'AARCH64:LE:64:v8A', 'golang', 'duffcopy', automatic=False, sample='aapcs64-go', members=(0x401074,)),
+    'aapcs64-go-thiscall': Target('go-thiscall', 'AARCH64:LE:64:v8A', 'golang', '__thiscall', automatic=False, sample='aapcs64-ret', members=(0x1004,)),
+    **{f'aapcs64-{tag}-go-{name}': Target(abi, lang, 'golang', proto, automatic=False, sample='aapcs64-ret', members=(0x1004 if name == 'thiscall' and 'ilp32' not in tag else (0x100c if name == 'thiscall' else 0x1000),))
+       for tag, lang in [
+           ('be', 'AARCH64:BE:64:v8A'),
+           ('ilp32', 'AARCH64:LE:32:ilp32'),
+           ('ilp32-be', 'AARCH64:BE:32:ilp32'),
+           ('apple', 'AARCH64:LE:64:AppleSilicon'),
+       ]
+       for name, abi, proto in [
+           ('internal', 'go-abi-internal', 'abi-internal'),
+           ('abi0', 'go-abi0', 'abi0'),
+           ('gcwrite-batch', 'go-gcwrite-batch', 'gcwrite_batch'),
+           ('gcwrite-buffered', 'go-gcwrite-buffered', 'gcwrite_buffered'),
+           ('duffzero', 'go-duffzero', 'duffzero'),
+           ('duffcopy', 'go-duffcopy', 'duffcopy'),
+           ('thiscall', 'go-thiscall', '__thiscall'),
+       ]},
     'aapcs': AAPCS,
     'aapcs-softfp': AAPCS._replace(abi='aapcs-softfp', prototype='__stdcall_softfp', automatic=False, sample='aapcs'),
     'aapcs-win': AAPCS._replace(abi='aapcs-win', compiler='windows', automatic=False, sample='aapcs'),
@@ -554,19 +588,45 @@ ANALYSIS = {
     'mips64-o32': Target('mips-o32', 'MIPS:LE:64:64-32addr', 'o32', '__stdcall', automatic=False, sample='mips64-32addr', members=(0x401050,)),
     'ppc32': PPC32,
     'ppc32-mac': Target('ppc32-mac', 'PowerPC:BE:32:default', 'macosx', '__stdcall', automatic=False),
+    'ppc32-mac-thiscall': Target('ppc32-mac-thiscall', 'PowerPC:BE:32:default', 'macosx', '__thiscall', automatic=False, sample='ppc32-be', members=(0x401060, 0x401068)),
     'ppc32-win': PPC32._replace(compiler='windows', sample='ppc32'),
     'ppc32-4xx': PPC32._replace(language='PowerPC:LE:32:4xx', sample='ppc32'),
+    'ppc32-4xx-be': PPC32._replace(language='PowerPC:BE:32:4xx', sample='ppc32-be'),
+    'ppc32-4xx-win': PPC32._replace(language='PowerPC:LE:32:4xx', compiler='windows', sample='ppc32'),
     'ppc32-quicc': PPC32._replace(language='PowerPC:LE:32:QUICC', sample='ppc32'),
+    'ppc32-quicc-be': PPC32._replace(language='PowerPC:BE:32:QUICC', sample='ppc32-be'),
+    'ppc32-quicc-win': PPC32._replace(language='PowerPC:LE:32:QUICC', compiler='windows', sample='ppc32'),
     'ppc32-mpc8270': PPC32._replace(language='PowerPC:BE:32:MPC8270', sample='ppc32-be'),
     'ppc32-e500': PPC32._replace(language='PowerPC:LE:32:e500', sample='ppc32', members=(0x401000, 0x401060, 0x401068)),
+    'ppc32-e500-thiscall': PPC32._replace(abi='thiscall', language='PowerPC:LE:32:e500', prototype='__thiscall', automatic=False, sample='ppc32', members=(0x401060, 0x401068)),
     'ppc32-e500-be': PPC32._replace(language='PowerPC:BE:32:e500', sample='ppc32-be', members=(0x401000, 0x401060, 0x401068)),
+    'ppc32-e500-be-thiscall': PPC32._replace(abi='thiscall', language='PowerPC:BE:32:e500', prototype='__thiscall', automatic=False, sample='ppc32-be', members=(0x401060, 0x401068)),
     'ppc32-e500mc': PPC32._replace(language='PowerPC:LE:32:e500mc', sample='ppc32'),
     'ppc32-e500mc-be': PPC32._replace(language='PowerPC:BE:32:e500mc', sample='ppc32-be'),
     'ppc64': PPC64,
     'ppc64-mac': Target('ppc64-mac', 'PowerPC:BE:64:default', 'macosx', '__stdcall', automatic=False),
+    'ppc64-mac-thiscall': Target('ppc64-mac-thiscall', 'PowerPC:BE:64:default', 'macosx', '__thiscall', automatic=False, sample='ppc64-be', members=(0x401060, 0x401068)),
     'ppc64-a2alt': PPC64._replace(language='PowerPC:LE:64:A2ALT', sample='ppc64'),
+    'ppc64-a2alt-be': PPC64._replace(language='PowerPC:BE:64:A2ALT', sample='ppc64-be'),
     'ppc64-32addr': Target('ppc64', 'PowerPC:LE:64:64-32addr', 'default', '__stdcall', sample='ppc32', members=(0x401000, 0x401068)),
+    'ppc64-32addr-thiscall': Target('thiscall', 'PowerPC:LE:64:64-32addr', 'default', '__thiscall', automatic=False, sample='ppc32', members=(0x401068,)),
     'ppc64-32addr-be': Target('ppc64', 'PowerPC:BE:64:64-32addr', 'default', '__stdcall', sample='ppc32-be', members=(0x401000, 0x401068)),
+    'ppc64-32addr-be-thiscall': Target('thiscall', 'PowerPC:BE:64:64-32addr', 'default', '__thiscall', automatic=False, sample='ppc32-be', members=(0x401068,)),
+    **{f'ppc64-{tag}{csuf}{psuf}': Target(abi, lang, comp, proto, automatic=auto, sample=samp, members=mems)
+       for tag, lang, samp, comps in [
+           ('a2-32addr-be', 'PowerPC:BE:64:A2-32addr', 'ppc32-be', [('default', '')]),
+           ('a2alt-32addr-be', 'PowerPC:BE:64:A2ALT-32addr', 'ppc32-be', [('default', '')]),
+           ('vle-32addr-be', 'PowerPC:BE:64:VLE-32addr', 'ppc32-be', [('default', '')]),
+           ('vlealt-32addr-be', 'PowerPC:BE:64:VLEALT-32addr', 'ppc32-be', [('default', '')]),
+           ('32addr-le', 'PowerPC:LE:64:64-32addr', 'ppc32', [('windows', '-win')]),
+           ('a2-32addr-le', 'PowerPC:LE:64:A2-32addr', 'ppc32', [('default', ''), ('windows', '-win')]),
+           ('a2alt-32addr-le', 'PowerPC:LE:64:A2ALT-32addr', 'ppc32', [('default', ''), ('windows', '-win')]),
+       ]
+       for comp, csuf in comps
+       for psuf, abi, proto, auto, mems in [
+           ('', 'ppc64', '__stdcall', comp == 'default', (0x401000, 0x401068)),
+           ('-thiscall', 'thiscall', '__thiscall', False, (0x401068,)),
+       ]},
 }
 BIG_ENDIAN = ('aapcs', 'aapcs64', 'o32', 'mips64', 'ppc32', 'ppc64')
 for name in BIG_ENDIAN:
@@ -588,6 +648,135 @@ for sample, profiles in [('rv32', ('AndeStar_v5', 'RV32I', 'RV32IC', 'RV32IMC', 
         name = 'andestar-v5' if profile == 'AndeStar_v5' else profile.lower()
         model = ANALYSIS[sample]
         ANALYSIS[name] = model._replace(language=model.language.replace('default', profile), sample=sample)
+
+# Cover all remaining ARM and MIPS language/compiler/convention permutations
+# with minimal return stubs so every applicable triple in tests/parity/targets/
+# has an end-to-end headless Ghidra comparison.
+_ARM_MATRIX = [
+    ('le', 'LE', 'v4', 'arm-v4only-le', ('default', 'apcs')),
+    ('le', 'LE', 'v4t', 'arm-v4-le', ('default', 'apcs')),
+    ('le', 'LE', 'v5', 'arm-v4-le', ('default', 'apcs')),
+    ('le', 'LE', 'v5t', 'arm-v4-le', ('default', 'apcs')),
+    ('le', 'LE', 'v6', 'arm-v4-le', ('apcs',)),
+    ('le', 'LE', 'v7', 'arm-v4-le', ('default', 'apcs', 'windows')),
+    ('le', 'LE', 'v8T', 'arm-v4-le', ('default', 'apcs', 'windows')),
+    ('le', 'LE', 'v8-m', 'thumb-le', ('default', 'apcs')),
+    ('le', 'LE', 'Cortex', 'thumb-le', ('default', 'apcs')),
+    ('be', 'BE', 'v4', 'arm-v4only-be', ('default', 'apcs')),
+    ('be', 'BE', 'v4t', 'arm-v4-be', ('default', 'apcs')),
+    ('be', 'BE', 'v5', 'arm-v4-be', ('default', 'apcs')),
+    ('be', 'BE', 'v5t', 'arm-v4-be', ('default', 'apcs')),
+    ('be', 'BE', 'v6', 'arm-v4-be', ('apcs',)),
+    ('be', 'BE', 'v7', 'arm-v4-be', ('default', 'apcs')),
+    ('be', 'BE', 'v8', 'arm-v4-be', ('default', 'apcs')),
+    ('be', 'BE', 'v8T', 'arm-v4-be', ('default', 'apcs')),
+    ('be', 'BE', 'v8-m', 'thumb-be', ('default', 'apcs')),
+    ('be', 'BE', 'Cortex', 'thumb-be', ('default', 'apcs')),
+    ('lebe', 'LEBE', 'v7LEInstruction', 'arm-v4-le', ('default', 'apcs', 'windows')),
+    ('lebe', 'LEBE', 'v8LEInstruction', 'arm-v4-le', ('default', 'apcs', 'windows')),
+]
+_EXISTING_TRIPLES = {(t.language, t.compiler, t.prototype) for t in ANALYSIS.values() if not t.infer}
+for end_tag, end, var, samp, comps in _ARM_MATRIX:
+    lang = f'ARM:{end}:32:{var}'
+    has_vfp = var not in ('v4', 'v4t', 'v5', 'v5t')
+    for comp in comps:
+        if comp == 'apcs':
+            specs = [
+                ('', 'aapcs-softfp', '__stdcall', False),
+                ('-gnu', 'apcs-gnu', '__gnu_stdcall', False),
+                ('-thiscall', 'aapcs-softfp-thiscall', '__thiscall', False),
+            ]
+        elif comp == 'windows':
+            specs = [
+                ('', 'aapcs-win', '__stdcall', False),
+                ('-thiscall', 'aapcs-win-thiscall', '__thiscall', False),
+            ]
+            if end == 'LEBE':
+                specs += [
+                    ('-softfp', 'aapcs-softfp', '__stdcall_softfp', False),
+                    ('-entry', 'process-entry', 'processEntry', False),
+                ]
+        else:
+            specs = [
+                ('', 'aapcs', '__stdcall', True),
+                ('-thiscall', 'thiscall', '__thiscall', False),
+            ]
+            if has_vfp:
+                specs += [
+                    ('-softfp', 'aapcs-softfp', '__stdcall_softfp', False),
+                    ('-entry', 'process-entry', 'processEntry', False),
+                ]
+        for psuf, abi, proto, auto in specs:
+            if (lang, comp, proto) not in _EXISTING_TRIPLES:
+                cid = f'arm-{end_tag}-{var.lower()}-{comp}{psuf}'
+                addr = (0x1002 if samp.startswith('thumb') else 0x1004) if proto == '__thiscall' else 0x1000
+                ANALYSIS[cid] = Target(abi, lang, comp, proto, automatic=auto, sample=samp, members=(addr,))
+                _EXISTING_TRIPLES.add((lang, comp, proto))
+
+_MIPS_MATRIX = [
+    ('be', 'BE', 32, 'default', 'mips-be', ('default', 'eabi', 'windows')),
+    ('be', 'BE', 32, '16e', 'mips16e-be', ('default', 'eabi', 'windows')),
+    ('be', 'BE', 32, 'micro', 'mips-be', ('default',)),
+    ('be', 'BE', 32, 'R6', 'mips-r6-be', ('default',)),
+    ('le', 'LE', 32, 'default', 'mips-le', ('eabi', 'windows')),
+    ('le', 'LE', 32, '16e', 'mips16e-le', ('default', 'eabi', 'windows')),
+    ('le', 'LE', 32, 'micro', 'mips-le', ('default', 'windows')),
+    ('le', 'LE', 32, 'R6', 'mips-r6-le', ('default',)),
+    ('be', 'BE', 64, '16e', 'mips16e-be', ('default',)),
+    ('be', 'BE', 64, 'micro', 'mips-be', ('default',)),
+    ('be', 'BE', 64, 'R6', 'mips-r6-be', ('default',)),
+    ('be', 'BE', 64, '64-32addr', 'mips-be', ('default', 'n32', 'o32', 'o64')),
+    ('be', 'BE', 64, 'micro64-32addr', 'mips-be', ('default', 'n32', 'o32', 'o64')),
+    ('be', 'BE', 64, '64-32R6addr', 'mips-r6-be', ('default', 'n32', 'o32', 'o64')),
+    ('le', 'LE', 64, '16e', 'mips16e-le', ('default', 'windows')),
+    ('le', 'LE', 64, 'micro', 'mips-le', ('default', 'windows')),
+    ('le', 'LE', 64, 'R6', 'mips-r6-le', ('default', 'windows')),
+    ('le', 'LE', 64, '64-32addr', 'mips-le', ('default', 'n32', 'o32', 'o64', 'windows')),
+    ('le', 'LE', 64, 'micro64-32addr', 'mips-le', ('default', 'n32', 'o32', 'o64', 'windows')),
+    ('le', 'LE', 64, '64-32R6addr', 'mips-r6-le', ('default', 'n32', 'o32', 'o64', 'windows')),
+]
+for end_tag, end, bits, var, samp, comps in _MIPS_MATRIX:
+    lang = f'MIPS:{end}:{bits}:{var}'
+    is_32addr = '32' in var
+    for comp in comps:
+        if comp == 'eabi':
+            specs = [
+                ('', 'mips-eabi', '__stdcall', False),
+                ('-thiscall', 'mips-eabi-thiscall', '__thiscall', False),
+            ]
+        elif comp == 'n32':
+            specs = [
+                ('', 'mips-n32', '__stdcall', False),
+                ('-thiscall', 'mips-n32-thiscall', '__thiscall', False),
+            ]
+        elif comp == 'o32':
+            specs = [
+                ('', 'mips-o32', '__stdcall', False),
+                ('-thiscall', 'mips-o32-thiscall', '__thiscall', False),
+            ]
+        elif bits == 32:
+            specs = [
+                ('', 'mips-o32', '__stdcall', comp == 'default'),
+                ('-thiscall', 'thiscall', '__thiscall', False),
+            ]
+            if var != 'R6':
+                specs.append(('-entry', 'process-entry', 'processEntry', False))
+        elif is_32addr:
+            specs = [
+                ('', 'mips-o64', '__stdcall', comp == 'default'),
+                ('-thiscall', 'thiscall', '__thiscall', False),
+            ]
+        else:
+            specs = [
+                ('', 'mips64', '__stdcall', comp == 'default'),
+                ('-thiscall', 'thiscall', '__thiscall', False),
+            ]
+        for psuf, abi, proto, auto in specs:
+            if (lang, comp, proto) not in _EXISTING_TRIPLES:
+                cid = f'mips{bits}-{end_tag}-{var.lower()}-{comp}{psuf}'
+                addr = (0x1002 if samp.startswith('mips16e') else 0x1008) if proto == '__thiscall' else 0x1000
+                ANALYSIS[cid] = Target(abi, lang, comp, proto, automatic=auto, sample=samp, members=(addr,))
+                _EXISTING_TRIPLES.add((lang, comp, proto))
 
 # Pin the functions that use the first slot as a receiver. Other functions
 # in these ELFs include narrow integers in that slot and are free functions.

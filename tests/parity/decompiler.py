@@ -383,7 +383,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                 expr = f'( ( u64 ) ( ( u64 ) {expr} ^ arg{i} ) )'
             if body == f'store64 ( arg0 , {expr} ) ; return ;':
                 body = '* arg0 = ' + ' ^ '.join(f'arg{i}' for i in range(1, 8)) + ' ; return ;'
-        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32', 'm68k', 'tricore', 'avr32'))):
+        if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32', 'm68k', 'tricore', 'avr32', 'aapcs64-ret', 'arm-v4', 'arm-v4-le', 'arm-v4-be', 'arm-v4only', 'arm-v4only-le', 'arm-v4only-be', 'thumb', 'thumb-le', 'thumb-be', 'mips', 'mips-le', 'mips-be', 'mips-r6', 'mips-r6-le', 'mips-r6-be', 'mips16e', 'mips16e-be', 'mips16e-le'))):
             body = typed_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body

@@ -746,7 +746,7 @@ stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-The corpus currently contains **524 comparison cases** against the local
+The corpus currently contains **826 comparison cases** against the local
 Ghidra 12.3 DEV build from December 13, 2026 (including loader, lifting,
 control-flow, call-graph and decompiler checks). The distribution records the
 exact source commit above. See the
