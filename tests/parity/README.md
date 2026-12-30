@@ -4,8 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The December 13, 2026 build from the local mirror matched **13,066 facts across
-123 cases**. Its `Ghidra/application.properties` records the pinned commit
+The runner has 846 cases, including 20 [compiler builds](#system-v-amd64-compiler-matrix).
+The December 13, 2026 build from the local mirror records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
 The mirror and build archive are local and excluded from Git. With the archive
@@ -909,9 +909,9 @@ default RAM.
 
 ### Decompiled C
 
-The runner compares normalized C signatures and complete bodies for
-188 pinned binary functions in 92 cases. Repeated targets, aliases and
-automatic selection bring the total to 371 function comparisons. For each
+The runner compares normalized C signatures and complete bodies across
+815 analysis cases. Counting repeated builds, targets and aliases gives
+1,479 function comparisons. For each
 function it runs `decompile` and `analyze --storage` twice. Explicit checks
 of default models also require byte-identical output with automatic selection.
 The independent `analyze` constant-return checks still run for the
@@ -925,7 +925,7 @@ function before decompilation. These ELF roots are ordinary functions.
 Leaving them as `processEntry` would treat arguments as implicit process
 inputs. The script supplies no parameter or return types.
 
-The 197 ABI facts cover the following checks.
+The original assembly cases check 197 ABI facts.
 
 - Match the actual Ghidra language, compiler and high-function prototype name
   together against Ferrodora's recovered convention. The name `__stdcall`
@@ -941,6 +941,44 @@ The 197 ABI facts cover the following checks.
   plus 8 and 16 bytes. The C emitter represents exact incoming stack reads
   through the corresponding arguments. The p-code comparison retains both
   loads.
+
+#### System V AMD64 compiler matrix
+
+[sysv.c](fixtures/sysv.c) contains eight freestanding LP64 leaf functions.
+They test a 64-bit XOR across six register and two stack arguments, signed
+widening, an unsigned comparison returning a Boolean, a 64-bit load, a
+32-bit store with and without a pointer result, addition and subtraction.
+GCC 16.2.1 and Clang 23.1.4 each build the source at `-O0`, `-O1`, `-O2`,
+`-O3` and `-Os`. Each linked ELF has a symbolized and a fully stripped
+copy. Some optimization levels produce identical bytes.
+
+The pinned Ghidra 12.3 DEV run matched **6,936 facts in 20 cases**, including
+2,160 ABI facts and 160 complete C comparisons. These represent eight
+distinct source functions. Both compilers use the System V `gcc` specification
+above. The runner supplies the entry addresses for both symbol modes and
+compares every function's range, instructions, p-code, blocks, storage and C.
+It also checks each contiguous range against the symbol size recorded before
+stripping. This measures analysis at known entries. Automatic discovery of
+stripped functions is a separate call graph check.
+
+With the [headless setup](#run-against-ghidra-123-dev) above, use the committed
+binaries directly. The full corpus includes these cases by default.
+
+```sh
+cargo build --release --offline
+python3 tests/parity/run.py --matrix --keep-going --ferrodora target/release/ferrodora
+python3 tests/parity/run.py --case matrix-gcc-O0 --case matrix-clang-O2-stripped
+```
+
+[The manifest](fixtures/matrix.json) pins compiler and binutils versions,
+common flags, SHA-256 hashes of the source and both outputs of each build,
+and each function's entry and size in bytes. The build names supply the
+compiler and optimization flag. To verify reproducibility on x86-64 Linux
+with the pinned tools on PATH, run `python3 tests/parity/compiler_matrix.py`.
+It rebuilds in a temporary directory and fails on any difference. Use
+`--write` only to regenerate the committed fixtures and manifest together.
+Run `python3 -m unittest discover -s tests/parity` for the offline runner,
+manifest and normalization tests.
 
 #### Win64 storage
 
@@ -1229,6 +1267,14 @@ fixture-specific.
   tested models, including SPARC64. The XOR checks use the exact width
   and arity in `XOR_ROOTS` and accept only the matching unsigned cast chain
   with every operand and operator in order.
+- For the compiler matrix, apply the typed load, store and sign-extension
+  rules and allow parentheses around the exact unsigned comparison. Flatten
+  nested 64-bit XORs of eight unsigned arguments in their emitted order.
+  For two signed 64-bit arguments and a signed 64-bit result, compare the
+  explicit unsigned casts on addition and subtraction as wrapping machine
+  arithmetic. Preserve the operator and operand order. Both decompilers
+  infer signed `long` for these operations even though the source declares
+  unsigned words. The comparison checks recovered types against Ghidra.
 - For the shared aliases, strip the matching `__thiscall` keyword after
   checking the model separately. A cast of a `void *` receiver to a typed
   pointer matches a typed parameter only for the exact single load or store

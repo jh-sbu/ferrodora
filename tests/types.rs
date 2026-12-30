@@ -245,3 +245,62 @@ fn types_cli_matches_ssa_ids_and_leaves_analysis_unchanged() {
     assert!(cli.status.success() && cli.stderr.is_empty());
     assert_eq!(cli.stdout, output);
 }
+
+#[test]
+fn sysv_byte_results_require_a_proven_predicate_at_every_exit() {
+    // cmp edi,esi / setb al / optional and al,1 / ret
+    for tail in [vec![0xc3], vec![0x24, 1, 0xc3]] {
+        let mut code = vec![0x39, 0xf7, 0x0f, 0x92, 0xc0];
+        code.extend(tail);
+        let f = raw(&code);
+        assert_eq!(
+            f.types().return_type,
+            Some(RecoveredType {
+                size: 1,
+                kind: Bool
+            })
+        );
+        assert_eq!(
+            f.signature.as_ref().unwrap().return_register.unwrap().name,
+            "AL"
+        );
+        assert!(f.decompile().contains("return (arg0 < arg1);"));
+    }
+    // mov al,dil, setb ah, a non-identity mask, an independent high
+    // byte in EAX and a second full-width exit.
+    for code in [
+        vec![0x40, 0x88, 0xf8, 0xc3],
+        vec![0x39, 0xf7, 0x0f, 0x92, 0xc4, 0xc3],
+        vec![0x39, 0xf7, 0x0f, 0x92, 0xc0, 0x24, 2, 0xc3],
+        vec![0xb8, 0, 1, 0, 0, 0x39, 0xf7, 0x0f, 0x92, 0xc0, 0xc3],
+        vec![
+            0x39, 0xf7, 0x74, 4, 0x0f, 0x92, 0xc0, 0xc3, 0x48, 0x89, 0xf8, 0xc3,
+        ],
+    ] {
+        let f = raw(&code);
+        assert_eq!(
+            f.signature.as_ref().unwrap().return_register.unwrap().name,
+            "RAX"
+        );
+        assert_ne!(f.types().return_type.unwrap().kind, Bool);
+    }
+}
+
+#[test]
+fn integer_add_and_subtract_default_to_signed_but_keep_explicit_evidence() {
+    // mov rax,rdi / add or sub rax,rsi / ret
+    for op in [0x01, 0x29] {
+        let f = raw(&[0x48, 0x89, 0xf8, 0x48, op, 0xf0, 0xc3]);
+        assert_eq!(
+            f.types().parameters,
+            [RecoveredType {
+                size: 8,
+                kind: Signed
+            }; 2]
+        );
+        assert_eq!(f.types().return_type.unwrap().kind, Signed);
+    }
+    // Zero-extend both arguments before adding.
+    let f = raw(&[0x89, 0xf8, 0x89, 0xf1, 0x48, 1, 0xc8, 0xc3]);
+    assert_eq!(f.types().return_type.unwrap().kind, Unsigned);
+}

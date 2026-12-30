@@ -112,6 +112,8 @@ struct Fact {
     // Ordinary arithmetic carries weaker evidence than an explicit use
     // such as a signed comparison. Index signedness cannot erase a pointer.
     arithmetic: Hint<bool>,
+    // Default for plain integer arithmetic. Never override explicit evidence.
+    default_signed: bool,
     space: Hint<u32>,
     access: Hint<u32>,
     range: Range,
@@ -121,6 +123,7 @@ impl Fact {
     fn merge(&mut self, other: Fact) {
         self.signed = self.signed.join(other.signed);
         self.arithmetic = self.arithmetic.join(other.arithmetic);
+        self.default_signed |= other.default_signed;
         self.space = self.space.join(other.space);
         self.access = self.access.join(other.access);
         self.range = self.range.max(other.range);
@@ -140,6 +143,7 @@ impl Fact {
             (_, Hint::None, _) => match self.signed.join(self.arithmetic) {
                 One(true) => TypeKind::Signed,
                 One(false) => TypeKind::Unsigned,
+                Hint::None if self.default_signed => TypeKind::Signed,
                 _ => TypeKind::Unknown,
             },
             _ => TypeKind::Unknown,
@@ -181,6 +185,31 @@ impl Edge {
             },
         }
     }
+}
+
+pub(super) fn predicate_op(op: Opcode) -> bool {
+    use Opcode::*;
+    matches!(
+        op,
+        IntEqual
+            | IntNotequal
+            | IntSless
+            | IntSlessequal
+            | IntLess
+            | IntLessequal
+            | IntCarry
+            | IntScarry
+            | IntSborrow
+            | BoolNegate
+            | BoolXor
+            | BoolAnd
+            | BoolOr
+            | FloatEqual
+            | FloatNotequal
+            | FloatLess
+            | FloatLessequal
+            | FloatNan
+    )
 }
 
 struct Inference<'a> {
@@ -386,27 +415,7 @@ impl Inference<'_> {
             self.copy(id, src);
             return;
         }
-        if matches!(
-            op,
-            IntEqual
-                | IntNotequal
-                | IntSless
-                | IntSlessequal
-                | IntLess
-                | IntLessequal
-                | IntCarry
-                | IntScarry
-                | IntSborrow
-                | BoolNegate
-                | BoolXor
-                | BoolAnd
-                | BoolOr
-                | FloatEqual
-                | FloatNotequal
-                | FloatLess
-                | FloatLessequal
-                | FloatNan
-        ) {
+        if predicate_op(op) {
             self.facts[id].range = Range::Predicate;
         }
         match (op, args) {
@@ -435,6 +444,20 @@ impl Inference<'_> {
                 self.address_pair(id, base);
             }
             (IntAdd | IntSub, &[a, b]) if v.stack_offset.is_none() => {
+                // Ghidra defaults unconstrained sums and differences to
+                // signed integers. An address displacement or a dead flags
+                // computation is not evidence about the parameter types.
+                if live
+                    && v.constant.is_none()
+                    && args.iter().all(|&src| {
+                        let value = &self.ssa.values[src];
+                        value.constant.is_none() && value.stack_offset.is_none()
+                    })
+                {
+                    for i in [id, a, b] {
+                        self.facts[i].default_signed = true;
+                    }
+                }
                 // Distinct known stack offsets have independent access widths.
                 // Propagate an address through a displacement, never into
                 // an index or both inputs of an ambiguous sum.

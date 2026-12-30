@@ -83,16 +83,14 @@ public class FlowFacts extends GhidraScript {
         return false;
     }
 
-    public void run() throws Exception {
-        try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
-            var entryAddr = toAddr(getScriptArgs().length > 3 ? Long.decode(getScriptArgs()[3]) : 0x401000L);
-            if (getFunctionAt(entryAddr) == null) {
-                disassemble(entryAddr);
-                createFunction(entryAddr, null);
-            }
-            var function = getFunctionAt(entryAddr);
+    private void writeFlow(PrintWriter out, BasicBlockModel model, boolean matrix,
+            java.util.Collection<Address> roots) throws Exception {
+        for (var root : roots) {
+            var function = getFunctionAt(root);
             var body = function.getBody();
-            out.printf("entry=%x%n", function.getEntryPoint().getOffset());
+            long entry = function.getEntryPoint().getOffset();
+            if (matrix) out.printf("entry:%x=%x%n", entry, entry);
+            else out.printf("entry=%x%n", entry);
             for (var range : body)
                 out.printf("range:%x=%x%n", range.getMinAddress().getOffset(), range.getMaxAddress().getOffset());
             for (var ins : currentProgram.getListing().getInstructions(body, true)) {
@@ -150,7 +148,6 @@ public class FlowFacts extends GhidraScript {
                         out.printf("call:%x=%x%n", pc, ref.getToAddress().getOffset());
                 }
             }
-            var model = new BasicBlockModel(currentProgram);
             var blocks = model.getCodeBlocksContaining(body, monitor);
             while (blocks.hasNext()) {
                 var block = blocks.next();
@@ -177,6 +174,17 @@ public class FlowFacts extends GhidraScript {
                     out.printf("edge:%x:switch=%s%n", start, list);
                 }
             }
+        }
+    }
+
+    public void run() throws Exception {
+        try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
+            var entryAddr = toAddr(getScriptArgs().length > 3 ? Long.decode(getScriptArgs()[3]) : 0x401000L);
+            if (getFunctionAt(entryAddr) == null) {
+                disassemble(entryAddr);
+                createFunction(entryAddr, null);
+            }
+            var function = getFunctionAt(entryAddr);
             // Multiple addresses pin a subset of methods in a mixed fixture.
             var methods = new java.util.HashSet<Long>();
             if (getScriptArgs().length > 4)
@@ -189,6 +197,14 @@ public class FlowFacts extends GhidraScript {
                         createFunction(mAddr, null);
                     }
                 }
+            var model = new BasicBlockModel(currentProgram);
+            // Compiler fixtures contain disjoint leaf functions. Export the
+            // full flow of every pinned entry, including on stripped imports.
+            boolean matrix = getScriptArgs()[2].startsWith("matrix-");
+            var roots = new java.util.TreeSet<Address>();
+            roots.add(entryAddr);
+            if (matrix) for (long m : methods) roots.add(toAddr(m));
+            writeFlow(out, model, matrix, roots);
             String convention = getScriptArgs()[1];
             // Inference cases keep the results of automatic analysis intact.
             if (!convention.equals("infer")) {

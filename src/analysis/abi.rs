@@ -4240,6 +4240,71 @@ impl Abi {
         }
     }
 
+    // A SETcc into AL leaves the rest of RAX undefined as an ABI
+    // result. Keep the full register for arbitrary partial writes and
+    // mixed exits. Clang can also mask the predicate with one at -O0.
+    pub(super) fn predicate_return(&self, ssa: &mut Ssa) -> Option<NamedRegister> {
+        if self.model() != CallingConvention::SysVAmd64 || ssa.returns.is_empty() {
+            return None;
+        }
+        let al = reg(0, 1, "AL");
+        let mut returns = BTreeMap::new();
+        for (&pc, &id) in &ssa.returns {
+            let wide = &ssa.values[id];
+            let (Definition::Clobber { .. }, &[mut byte]) =
+                (&wide.definition, wide.inputs.as_slice())
+            else {
+                return None;
+            };
+            let value = &ssa.values[byte];
+            if value.storage != Some(al.varnode) {
+                return None;
+            }
+            if let Definition::Op {
+                opcode: Opcode::IntAnd,
+                ..
+            } = value.definition
+                && ssa.values[value.inputs[1]].constant == Some(1)
+            {
+                byte = value.inputs[0];
+            }
+            let copy = &ssa.values[byte];
+            if !matches!(
+                copy.definition,
+                Definition::Op {
+                    opcode: Opcode::Copy,
+                    ..
+                }
+            ) || copy.storage != Some(al.varnode)
+                || !matches!(ssa.values[copy.inputs[0]].definition,
+                    Definition::Op { opcode, .. } if super::types::predicate_op(opcode))
+            {
+                return None;
+            }
+            returns.insert(pc, byte);
+        }
+        // An independent write above AL could be part of a wider result.
+        // Allow EAX/RAX scratch writes only if they feed the predicate.
+        let upper = reg(1, 7, "upper RAX").varnode;
+        let mut work: Vec<_> = returns.values().copied().collect();
+        let mut used = vec![false; ssa.values.len()];
+        while let Some(id) = work.pop() {
+            if !std::mem::replace(&mut used[id], true) {
+                work.extend(&ssa.values[id].inputs);
+            }
+        }
+        if ssa.operations.values().any(|&id| {
+            !used[id]
+                && ssa.values[id]
+                    .storage
+                    .is_some_and(|v| reg_overlaps(v, upper))
+        }) {
+            return None;
+        }
+        ssa.returns = returns;
+        Some(al)
+    }
+
     /// Dedicated pointer return register for split address/data ABIs.
     pub fn ptr_return_register(&self) -> Option<NamedRegister> {
         match self.model() {
@@ -4757,7 +4822,30 @@ impl FunctionSignature {
             });
         }
 
-        let has_return_value = !results.is_empty();
+        // In unoptimized SysV leaf setters RAX often reloads a spilled
+        // pointer solely to address a store. A fresh reload after the store
+        // (or a separate copy for the result) is a real return candidate.
+        let store_address = abi.model() == CallingConvention::SysVAmd64
+            && ssa.predecessors.len() == 1
+            && ssa.call_inputs.is_empty()
+            && results.iter().all(|&id| {
+                let [user] = ssa.values[id].users.as_slice() else {
+                    return false;
+                };
+                let store = &ssa.values[*user];
+                matches!(
+                    store.definition,
+                    Definition::Op {
+                        opcode: Opcode::Store,
+                        ..
+                    }
+                ) && store.inputs[1] == id
+                    && abi
+                        .param_registers
+                        .iter()
+                        .any(|reg| matches!(traces_to_input(ssa, id, reg.varnode), (true, Some(_))))
+            });
+        let has_return_value = !results.is_empty() && !store_address;
 
         let mut preserved = Vec::new();
         let mut saved_registers = Vec::new();

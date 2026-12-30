@@ -17,6 +17,39 @@ class DecompilerParity(unittest.TestCase):
                 changed[addr] = changed[addr].replace(old, new, 1)
                 self.assertNotEqual(expected, c_facts(kind, changed))
 
+    def test_matrix_xor_preserves_order_operands_and_width(self):
+        params = ','.join(f'ulong a{i}' for i in range(8))
+        header = f'ulong mix({params})'
+        chain = 'a4 ^ a5 ^ a2 ^ a3 ^ a0 ^ a1 ^ a6 ^ a7'
+        reference = {ENTRY: header + ' { return ' + chain + '; }'}
+
+        def xor(a, b):
+            return f'((ulong)((ulong){a} ^ {b}))'
+
+        tree = xor(xor('a4', 'a5'), xor(xor('a2', 'a3'), xor('a0', 'a1')))
+        emitted = {ENTRY: header + ' { return ' + xor(xor(tree, 'a6'), 'a7') + '; }'}
+        self.check_changes('matrix-clang-O2', reference, emitted, [
+            ('a4 ^ a5', 'a5 ^ a4'), ('a4 ^ a5', 'a4 ^ a6'), ('^', '|'),
+            ('(ulong)', '(uint)'), ('return ', 'a2++; return '),
+        ])
+
+    def test_matrix_signed_arithmetic_keeps_operator_and_cast_width(self):
+        for op in '+-':
+            header = 'long arithmetic(long a,long b)'
+            reference = {ENTRY: header + f' {{ return a {op} b; }}'}
+            emitted = {ENTRY: header + ' { return ((ulong)((ulong)(ulong)a ' + op + ' (ulong)b)); }'}
+            self.check_changes('matrix-gcc-Os', reference, emitted, [
+                (op, '^'), ('(ulong)a', '(ulong)b'), ('(ulong)b', '(uint)b'),
+                ('long a', 'ulong a'), ('(ulong)((ulong)', '(uint)((ulong)'),
+            ])
+
+    def test_matrix_predicate_keeps_direction_and_signedness(self):
+        reference = {ENTRY: 'bool below(uint a,uint b) { return a < b; }'}
+        emitted = {ENTRY: '_Bool below(uint a,uint b) { return (a < b); }'}
+        self.check_changes('matrix-gcc-O0', reference, emitted, [
+            ('a < b', 'b < a'), ('<', '<='), ('uint a', 'int a'), ('_Bool', 'uint'),
+        ])
+
     def test_countdown_checks_step_exit_and_back_edge(self):
         ghidra = {ENTRY: '''undefined8 countdown(int counter) {
             do { counter = counter + -1; } while (counter != 0);

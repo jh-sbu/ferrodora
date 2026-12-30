@@ -207,6 +207,33 @@ XOR_ROOTS = {
 }
 
 
+def matrix_body(result, args, body):
+    """Normalize only the compiler suite's full-width, side-effect-free returns."""
+    if result == 'u64' and args == ['u64'] * 8:
+        # Each leaf is a uint64_t parameter. Reduce exactly seven typed
+        # XOR nodes from the inside out, preserving operand order.
+        term = r'(arg[0-7](?: \^ arg[0-7])*)'
+        node = rf'\( \( u64 \) \( \( u64 \) {term} \^ {term} \) \)'
+        expr = body
+        for _ in range(7):
+            expr, count = re.subn(node, r'\1 ^ \2', expr, count=1)
+            if not count:
+                break
+        if re.fullmatch(r'return arg[0-7](?: \^ arg[0-7]){7} ;', expr):
+            return expr
+    if result == 'i64' and args == ['i64', 'i64']:
+        # Both casts preserve the 64-bit machine operands, including their
+        # order for subtraction. Interpret Ghidra arithmetic with wrapping.
+        arithmetic = re.fullmatch(
+            r'return \( \( u64 \) \( \( u64 \) \( u64 \) (arg[01]) ([+-]) \( u64 \) (arg[01]) \) \) ;',
+            body)
+        if arithmetic:
+            return 'return ' + ' '.join(arithmetic.groups()) + ' ;'
+    if result == 'bool' and args == ['u32', 'u32'] and body == 'return ( arg0 < arg1 ) ;':
+        return 'return arg0 < arg1 ;'
+    return typed_body(result, args, body)
+
+
 def msp_body(body, width):
     # Keep the exact order, address masks and widths on these word accesses.
     address = rf'\( \( {width} \) \( \( u64 \) (arg\d+) & (\d+) \) \)'
@@ -385,6 +412,8 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                 body = '* arg0 = ' + ' ^ '.join(f'arg{i}' for i in range(1, 8)) + ' ; return ;'
         if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32', 'm68k', 'tricore', 'avr32', 'aapcs64-ret', 'arm-v4', 'arm-v4-le', 'arm-v4-be', 'arm-v4only', 'arm-v4only-le', 'arm-v4only-be', 'thumb', 'thumb-le', 'thumb-be', 'mips', 'mips-le', 'mips-be', 'mips-r6', 'mips-r6-le', 'mips-r6-be', 'mips16e', 'mips16e-be', 'mips16e-le'))):
             body = typed_body(result, args, body)
+        if kind.startswith('matrix-'):
+            body = matrix_body(result, args, body)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body
     return facts

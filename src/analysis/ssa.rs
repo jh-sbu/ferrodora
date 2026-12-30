@@ -985,6 +985,9 @@ impl Builder {
         );
         let active_return_register =
             self.abi.as_ref().and_then(|abi| {
+                if let Some(reg) = abi.predicate_return(&mut self.graph) {
+                    return Some(reg);
+                }
                 if let Some(wide) = abi.wide_return_register()
                     && let Some(narrow) = abi.return_register
                     && wide.varnode.size > narrow.varnode.size

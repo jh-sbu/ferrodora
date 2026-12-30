@@ -252,3 +252,55 @@ fn deep_conditionals_fall_back_to_referenced_labels() {
         assert!(c.contains(&format!("{}:", label.trim_end_matches(';'))));
     }
 }
+
+#[test]
+fn sysv_leaf_spills_are_implicit_only_for_private_forwarded_slots() {
+    // mov [rsp-8],rdi / mov rax,[rsp-8] / ret
+    let spill = [0x48, 0x89, 0x7c, 0x24, 0xf8];
+    let reload = [0x48, 0x8b, 0x44, 0x24, 0xf8];
+    let leaf = raw(&[&spill[..], &reload, &[0xc3]].concat());
+    assert_eq!(
+        render(&leaf),
+        "uint64_t sub_0(uint64_t arg0) {\n    return arg0;\n}\n"
+    );
+    assert!(leaf.frame.slots.iter().any(|slot| slot.offset == -8));
+    // Returning the slot address exposes its contents to the caller.
+    let escaped = raw(&[&spill[..], &reload, &[0x48, 0x8d, 0x44, 0x24, 0xf8, 0xc3]].concat());
+    assert!(escaped.frame.escaped);
+    assert!(render(&escaped).contains("store64((sp - 0x8), arg0);"));
+    // A read before the spill, a narrower overlapping read and a store
+    // outside the red zone.
+    for code in [
+        [&reload[..], &spill, &[0xc3]].concat(),
+        [&spill[..], &[0x8b, 0x44, 0x24, 0xfc, 0xc3]].concat(),
+        vec![
+            0x48, 0x89, 0xbc, 0x24, 0x78, 0xff, 0xff, 0xff, 0x48, 0x8b, 0x84, 0x24, 0x78, 0xff,
+            0xff, 0xff, 0xc3,
+        ],
+    ] {
+        let c = render(&raw(&code));
+        assert!(c.contains("store64(") && c.contains("load"), "{c}");
+    }
+}
+
+#[test]
+fn sysv_spilled_store_address_and_pointer_result_are_distinct() {
+    // Spill rdi, reload into rax, then mov [rax],esi.
+    let mut code = vec![
+        0x48, 0x89, 0x7c, 0x24, 0xf8, 0x48, 0x8b, 0x44, 0x24, 0xf8, 0x89, 0x30,
+    ];
+    code.push(0xc3);
+    let setter = raw(&code);
+    assert!(setter.signature.as_ref().unwrap().return_register.is_none());
+    assert_eq!(
+        render(&setter),
+        "void sub_0(uint32_t *arg0, uint32_t arg1) {\n    store32(arg0, arg1);\n    return;\n}\n"
+    );
+    code.pop();
+    code.extend([0x48, 0x8b, 0x44, 0x24, 0xf8, 0xc3]);
+    let pointer = raw(&code);
+    assert_eq!(
+        render(&pointer),
+        "uint32_t *sub_0(uint32_t *arg0, uint32_t arg1) {\n    store32(arg0, arg1);\n    return arg0;\n}\n"
+    );
+}

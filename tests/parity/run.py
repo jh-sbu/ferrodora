@@ -2,6 +2,7 @@
 """Run the pinned corpus against the selected headless Ghidra and Ferrodora."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -10,6 +11,7 @@ import struct
 import tempfile
 from typing import NamedTuple
 
+import compiler_matrix
 from decompiler import ENTRY, EXTRA_ENTRIES, entry_for, c_facts, split_function
 
 HERE = Path(__file__).resolve().parent
@@ -804,6 +806,14 @@ for name, model in list(ANALYSIS.items()):
         ANALYSIS[name + '-thiscall'] = model._replace(
             abi='thiscall', prototype='__thiscall', automatic=False, sample=sample, members=members)
 
+MATRIX = {}
+manifest = json.loads(compiler_matrix.MANIFEST.read_text())
+HASHES[manifest['source']] = manifest['source_sha256']
+for name, entries, digest in compiler_matrix.cases(manifest):
+    MATRIX[name] = entries
+    HASHES[name + '.elf'] = digest
+    ANALYSIS[name] = SYSV._replace(members=tuple(entries))
+
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
     'ppc': ('ram', None),
@@ -974,6 +984,18 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
         ghidra['statement'] = final.group()
 
 
+def matrix_flow(command, entries):
+    facts = {}
+    for addr, size in entries.items():
+        flow = parse_facts(repeat([*command, hex(addr)]).splitlines())
+        flow[f'entry:{addr:x}'] = flow.pop('entry')
+        ranges = {k: v for k, v in flow.items() if k.startswith('range:')}
+        if ranges != {f'range:{addr:x}': f'{addr + size - 1:x}'} or facts.keys() & flow.keys():
+            raise ValueError(f'unexpected function boundaries at {addr:#x}')
+        facts.update(flow)
+    return facts
+
+
 def case_facts(kind, addresses, headless, ferrodora, tmp, env):
     fixture = HERE / 'fixtures' / fixture_for(kind)
     imported = fixture
@@ -1028,14 +1050,15 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
         raise RuntimeError('Ghidra did not export facts:\n' + log)
     ghidra = parse_facts(lines[:-1])
     ferro = {}
-    if kind in ANALYSIS or kind in CALL_GRAPHS:
-        if kind in CALL_GRAPHS:
-            command = [ferrodora, 'callgraph', fixture]
+    if kind in CALL_GRAPHS:
+        ferro = parse_facts(repeat([ferrodora, 'callgraph', fixture]).splitlines())
+    elif kind in ANALYSIS:
+        command = [ferrodora, 'analyze', *target.language_options(), fixture]
+        if kind in MATRIX:
+            ferro = matrix_flow(command, MATRIX[kind])
         else:
-            command = [ferrodora, 'analyze', *target.language_options(), fixture, hex(roots[0])]
-        ferro = parse_facts(repeat(command).splitlines())
-        if kind in ANALYSIS:
-            compare_decompilation(kind, ferrodora, fixture, ghidra, ferro)
+            ferro = parse_facts(repeat([*command, hex(roots[0])]).splitlines())
+        compare_decompilation(kind, ferrodora, fixture, ghidra, ferro)
     for address, length in addresses:
         opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
         if kind == 'fixups':
@@ -1122,15 +1145,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--headless', default=os.environ.get('GHIDRA_HEADLESS', '/opt/ghidra/support/analyzeHeadless'))
     parser.add_argument('--ferrodora', default=str(ROOT / 'target/debug/ferrodora'))
-    parser.add_argument('--case', action='append', choices=CASES, help='run only selected cases (repeatable)')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--matrix', action='store_true', help='run all pinned compiler builds')
+    selection.add_argument('--case', action='append', choices=CASES, help='run only selected cases (repeatable)')
     parser.add_argument('--keep-going', action='store_true',
                         help='continue after case failures and summarize passed and failed cases')
     args = parser.parse_args()
+    if args.matrix:
+        args.case = MATRIX
     headless = Path(args.headless).resolve()
     properties = headless.parent.parent / 'Ghidra/application.properties'
     print('Ghidra installation:', headless, flush=True)
     for line in properties.read_text().splitlines():
-        if line.startswith(('application.version=', 'application.release.name=', 'application.build.date=')):
+        if line.startswith(('application.version=', 'application.release.name=', 'application.build.date=',
+                            'application.revision.ghidra=')):
             print(' ', line, flush=True)
     for filename, expected in HASHES.items():
         actual = hashlib.sha256((HERE / 'fixtures' / filename).read_bytes()).hexdigest()

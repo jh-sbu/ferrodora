@@ -52,6 +52,7 @@ impl Emitter<'_> {
                 self.switches.insert(pc, dispatch);
             }
         }
+        let omit_spills = private_spills(f, s);
         for (&start, statements) in &s.blocks {
             let mut block = Block::default();
             for stmt in statements {
@@ -105,6 +106,10 @@ impl Emitter<'_> {
                             }
                         }
                         Opcode::Branchind => block.indirect = Some(e.inputs[0]),
+                        Opcode::Load | Opcode::Store
+                            if omit_spills
+                                && matches!(s.values[&e.inputs[1]].kind,
+                                ExpressionKind::StackAddress(off) if off < 0) => {}
                         Opcode::Load if e.result.is_some_and(|id| self.omitted.contains(&id)) => {}
                         // An exact read of an incoming stack argument is already
                         // represented by its C parameter. Keep other reads,
@@ -138,6 +143,69 @@ impl Emitter<'_> {
             self.blocks.insert(start, block);
         }
     }
+}
+
+// Hide register spills only in straight-line SysV leaves. Memory SSA
+// has already substituted the saved values into expressions. Require
+// disjoint, single-write slots with fully forwarded reads, and reject
+// indirect frame accesses, calls and any observable frame pointer.
+fn private_spills(f: &Function, s: &Statements) -> bool {
+    if !f
+        .signature
+        .as_ref()
+        .is_some_and(|sig| sig.convention == CallingConvention::SysVAmd64)
+        || s.blocks.len() != 1
+        || f.frame.escaped
+        || !f.frame.balanced()
+        || !f.frame.slots.iter().any(|slot| slot.offset < 0)
+    {
+        return false;
+    }
+    let mut end = f.frame.min_offset.saturating_sub(128); // SysV red zone
+    for slot in f.frame.slots.iter().filter(|slot| slot.offset < 0) {
+        if slot.offset < end || slot.writes.len() != 1 || slot.reads.is_empty() {
+            return false;
+        }
+        end = slot.offset + i64::from(slot.size);
+        if end > 0 {
+            return false;
+        }
+    }
+    let mut stored = BTreeMap::new();
+    for stmt in &s.blocks[&f.entry] {
+        let effect = match &stmt.kind {
+            StatementKind::Effect(e) if matches!(e.opcode, Opcode::Store | Opcode::Load) => e,
+            StatementKind::Assign(_) | StatementKind::Return { .. } => continue,
+            _ => return false,
+        };
+        if !effect.direct_reads.is_empty()
+            || s.values[&effect.inputs[0]].kind != ExpressionKind::Constant(u64::from(RAM))
+        {
+            return false;
+        }
+        match s.values[&effect.inputs[1]].kind {
+            ExpressionKind::StackAddress(off) if off < 0 => {
+                let op = &f.ssa.values[f.ssa.operations[&(stmt.pc, stmt.index)]];
+                if effect.opcode == Opcode::Load {
+                    if effect.result.is_some()
+                        || !matches!(op.inputs.get(2),
+                        Some(id) if stored.get(&off) == Some(id))
+                    {
+                        return false;
+                    }
+                } else if !matches!(
+                    s.values[&effect.inputs[2]].kind,
+                    ExpressionKind::Parameter(_) | ExpressionKind::Input
+                ) || stored.insert(off, op.inputs[2]).is_some()
+                {
+                    return false;
+                }
+            }
+            ExpressionKind::StackAddress(_) | ExpressionKind::Parameter(_) => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 fn result_shift(arch: Architecture, v: Varnode) -> u64 {
