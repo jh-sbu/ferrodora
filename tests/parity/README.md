@@ -4,7 +4,8 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The runner has 846 cases, including 20 [compiler builds](#system-v-amd64-compiler-matrix).
+The runner has 866 cases, including 20 [AMD64](#system-v-amd64-compiler-matrix)
+and 20 [x86-32](#x86-32-cdecl-compiler-matrix) compiler builds.
 The December 13, 2026 build from the local mirror records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
@@ -910,8 +911,8 @@ default RAM.
 ### Decompiled C
 
 The runner compares normalized C signatures and complete bodies across
-815 analysis cases. Counting repeated builds, targets and aliases gives
-1,479 function comparisons. For each
+835 analysis cases. Counting repeated builds, targets and aliases gives
+1,639 function comparisons. For each
 function it runs `decompile` and `analyze --storage` twice. Explicit checks
 of default models also require byte-identical output with automatic selection.
 The independent `analyze` constant-return checks still run for the
@@ -961,22 +962,47 @@ It also checks each contiguous range against the symbol size recorded before
 stripping. This measures analysis at known entries. Automatic discovery of
 stripped functions is a separate call graph check.
 
+#### x86-32 cdecl compiler matrix
+
+[cdecl.c](fixtures/cdecl.c) contains eight freestanding ILP32 leaf functions.
+The same GCC and Clang versions, optimization levels and symbol modes as
+AMD64 produce 20 ELF32 builds with `-m32`. The runner selects
+`x86:LE:32:default` / `gcc` / `__cdecl` and checks Ferrodora's automatic
+ABI selection against explicit `x86-cdecl` at each pinned entry.
+
+The pinned Ghidra 12.3 DEV run matched **7,526 facts in 20 cases**, including
+1,840 ABI facts and 160 complete C comparisons. The XOR reads eight 32-bit
+stack arguments at entry ESP +4 through +32. The other functions exercise
+16-to-32-bit sign extension, an unsigned comparison returning a Boolean in AL,
+a 32-bit load, two stores, addition and subtraction.
+
+Both tools recover the pointer return of `store_and_return` at `-O0`, where
+a separate load writes EAX after the store. In the optimized builds, EAX
+already holds the store address. Both tools infer `void` for that function
+and for `write_word`. GCC emits identical instructions for the pair at
+`-O2`. These comparisons measure agreement with Ghidra at known entries.
+Only the unoptimized cases distinguish the two source return types.
+
+#### Running both compiler matrices
+
 With the [headless setup](#run-against-ghidra-123-dev) above, use the committed
-binaries directly. The full corpus includes these cases by default.
+binaries directly. Both `--matrix` and the full corpus include all 40 builds.
 
 ```sh
 cargo build --release --offline
 python3 tests/parity/run.py --matrix --keep-going --ferrodora target/release/ferrodora
-python3 tests/parity/run.py --case matrix-gcc-O0 --case matrix-clang-O2-stripped
+python3 tests/parity/run.py --case matrix-gcc-O0 --case matrix-cdecl-clang-O2-stripped
 ```
 
-[The manifest](fixtures/matrix.json) pins compiler and binutils versions,
-common flags, SHA-256 hashes of the source and both outputs of each build,
+The [AMD64](fixtures/matrix.json) and [x86-32](fixtures/matrix-cdecl.json)
+manifests pin compiler and binutils versions, common flags, SHA-256 hashes
+of the source and both outputs of each build,
 and each function's entry and size in bytes. The build names supply the
 compiler and optimization flag. To verify reproducibility on x86-64 Linux
-with the pinned tools on PATH, run `python3 tests/parity/compiler_matrix.py`.
-It rebuilds in a temporary directory and fails on any difference. Use
-`--write` only to regenerate the committed fixtures and manifest together.
+with the pinned tools on PATH and support for both ELF classes, run
+`python3 tests/parity/compiler_matrix.py`. It rebuilds in a temporary
+directory and fails on any difference. Use
+`--write` only to regenerate the committed fixtures and manifests together.
 Run `python3 -m unittest discover -s tests/parity` for the offline runner,
 manifest and normalization tests.
 
@@ -1269,12 +1295,14 @@ fixture-specific.
   with every operand and operator in order.
 - For the compiler matrix, apply the typed load, store and sign-extension
   rules and allow parentheses around the exact unsigned comparison. Flatten
-  nested 64-bit XORs of eight unsigned arguments in their emitted order.
-  For two signed 64-bit arguments and a signed 64-bit result, compare the
-  explicit unsigned casts on addition and subtraction as wrapping machine
-  arithmetic. Preserve the operator and operand order. Both decompilers
-  infer signed `long` for these operations even though the source declares
-  unsigned words. The comparison checks recovered types against Ghidra.
+  nested XORs of eight unsigned words in their emitted order. For addition
+  and subtraction, require two signed words and a signed word result.
+  Compare explicit unsigned casts as wrapping machine arithmetic. In both
+  rules the left operand widens to 64 bits and each result is cast back to
+  the target word width (32 bits for cdecl, 64 for AMD64). Preserve the
+  operator and operand order. Both decompilers infer signed arithmetic
+  even though the sources declare unsigned words. The comparison checks
+  recovered types against Ghidra.
 - For the shared aliases, strip the matching `__thiscall` keyword after
   checking the model separately. A cast of a `void *` receiver to a typed
   pointer matches a typed parameter only for the exact single load or store

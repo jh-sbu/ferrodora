@@ -9,21 +9,31 @@ import run
 
 class CompilerMatrixTests(unittest.TestCase):
     def setUp(self):
-        self.manifest = json.loads(matrix.MANIFEST.read_text())
+        self.manifest = json.loads(matrix.AMD64.manifest.read_text())
 
     def test_all_builds_are_runnable_with_pinned_entries_and_hashes(self):
-        self.assertEqual(len(run.MATRIX), 20)
-        self.assertEqual(run.HASHES[matrix.SOURCE], matrix.digest(matrix.FIXTURES / matrix.SOURCE))
-        for case, entries, digest in matrix.cases(self.manifest):
-            with self.subTest(case=case):
-                self.assertIn(case, run.CASES)
-                self.assertEqual(run.ANALYSIS[case], run.SYSV._replace(members=tuple(entries)))
-                self.assertEqual(len(entries), 8)
-                self.assertEqual(run.MATRIX[case.removesuffix('-stripped')], entries)
-                filename = run.fixture_for(case)
-                self.assertEqual(filename, case + '.elf')
-                self.assertEqual(run.HASHES[filename], digest)
-                self.assertEqual(matrix.digest(matrix.FIXTURES / filename), digest)
+        self.assertEqual(len(run.MATRIX), 40)
+        for suite, target, elf_class in ((matrix.AMD64, run.SYSV, 2), (matrix.I386, run.CDECL, 1)):
+            manifest = json.loads(suite.manifest.read_text())
+            self.assertEqual(run.HASHES[suite.source], matrix.digest(matrix.FIXTURES / suite.source))
+            builds = list(matrix.cases(manifest, suite))
+            self.assertEqual(len(builds), 20)
+            for case, entries, digest in builds:
+                with self.subTest(case=case):
+                    self.assertIn(case, run.CASES)
+                    self.assertEqual(run.ANALYSIS[case], target._replace(members=tuple(entries)))
+                    self.assertEqual(len(entries), 8)
+                    self.assertEqual(run.MATRIX[case.removesuffix('-stripped')], entries)
+                    filename = run.fixture_for(case)
+                    self.assertEqual(filename, case + '.elf')
+                    self.assertEqual(run.HASHES[filename], digest)
+                    path = matrix.FIXTURES / filename
+                    self.assertEqual(matrix.digest(path), digest)
+                    self.assertEqual(path.read_bytes()[4], elf_class)
+
+    def test_manifests_cannot_be_swapped_between_targets(self):
+        with self.assertRaisesRegex(ValueError, 'wrong source'):
+            list(matrix.cases(self.manifest, matrix.I386))
 
     def test_flow_covers_all_entries_and_rejects_bad_boundaries(self):
         first = 'entry=1000\nrange:1000=1003\nblock:1000=1003\n'
@@ -43,16 +53,16 @@ class CompilerMatrixTests(unittest.TestCase):
     def test_missing_configuration_is_an_error(self):
         del self.manifest['builds']['matrix-clang-Os']
         with self.assertRaisesRegex(ValueError, 'incomplete compiler matrix'):
-            list(matrix.cases(self.manifest))
+            list(matrix.cases(self.manifest, matrix.AMD64))
 
     def test_lost_or_duplicate_entry_is_an_error(self):
         functions = self.manifest['builds']['matrix-gcc-O0']['entries']
         functions['write_word'] = functions['read_quad']
         with self.assertRaisesRegex(ValueError, 'invalid pinned functions'):
-            list(matrix.cases(self.manifest))
+            list(matrix.cases(self.manifest, matrix.AMD64))
         del functions['write_word']
         with self.assertRaisesRegex(ValueError, 'invalid pinned functions'):
-            list(matrix.cases(self.manifest))
+            list(matrix.cases(self.manifest, matrix.AMD64))
 
 
 if __name__ == '__main__':

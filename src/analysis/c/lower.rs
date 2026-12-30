@@ -150,18 +150,19 @@ impl Emitter<'_> {
 // disjoint, single-write slots with fully forwarded reads, and reject
 // indirect frame accesses, calls and any observable frame pointer.
 fn private_spills(f: &Function, s: &Statements) -> bool {
-    if !f
-        .signature
-        .as_ref()
-        .is_some_and(|sig| sig.convention == CallingConvention::SysVAmd64)
-        || s.blocks.len() != 1
+    let red_zone = match f.signature.as_ref().map(|sig| sig.convention) {
+        Some(CallingConvention::SysVAmd64) => 128,
+        Some(CallingConvention::X86Cdecl) => 0,
+        _ => return false,
+    };
+    if s.blocks.len() != 1
         || f.frame.escaped
         || !f.frame.balanced()
         || !f.frame.slots.iter().any(|slot| slot.offset < 0)
     {
         return false;
     }
-    let mut end = f.frame.min_offset.saturating_sub(128); // SysV red zone
+    let mut end = f.frame.min_offset.saturating_sub(red_zone);
     for slot in f.frame.slots.iter().filter(|slot| slot.offset < 0) {
         if slot.offset < end || slot.writes.len() != 1 || slot.reads.is_empty() {
             return false;

@@ -1,4 +1,4 @@
-"""Rebuild the pinned x86-64 System V compiler fixtures in isolation."""
+"""Rebuild the pinned x86 System V compiler fixtures in isolation."""
 import argparse
 import hashlib
 import json
@@ -7,15 +7,31 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from typing import NamedTuple
 
 FIXTURES = Path(__file__).resolve().parent / 'fixtures'
-MANIFEST = FIXTURES / 'matrix.json'
-SOURCE = 'sysv.c'
 COMPILERS = ('gcc', 'clang')
 LEVELS = ('O0', 'O1', 'O2', 'O3', 'Os')
-FUNCTIONS = ('mix_eight', 'extend_signed', 'is_below', 'read_quad', 'write_word',
-             'store_and_return', 'add_words', 'difference')
-FLAGS = ['-std=c11', '-m64', '-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
+
+
+class Suite(NamedTuple):
+    prefix: str
+    source: str
+    mode: str
+    functions: tuple
+
+    @property
+    def manifest(self):
+        return FIXTURES / (self.prefix + '.json')
+
+
+AMD64 = Suite('matrix', 'sysv.c', '-m64',
+              ('mix_eight', 'extend_signed', 'is_below', 'read_quad', 'write_word',
+               'store_and_return', 'add_words', 'difference'))
+I386 = Suite('matrix-cdecl', 'cdecl.c', '-m32',
+             ('mix_eight', 'extend_signed', 'is_below', 'read_word', 'write_word',
+              'store_and_return', 'add_words', 'difference'))
+FLAGS = ['-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
          '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-nostdlib', '-fuse-ld=bfd',
          '-Wl,--build-id=none,-e,mix_eight,-Ttext=0x401000']
 
@@ -24,21 +40,23 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(directory):
+def build(directory, suite):
+    flags = ['-std=c11', suite.mode, *FLAGS]
+
     def run(*args):
         return subprocess.check_output(args, cwd=directory, text=True,
                                        env={**os.environ, 'LC_ALL': 'C', 'SOURCE_DATE_EPOCH': '0'})
 
-    shutil.copyfile(FIXTURES / SOURCE, directory / SOURCE)
+    shutil.copyfile(FIXTURES / suite.source, directory / suite.source)
     versions = {tool: run(tool, '--version').splitlines()[0]
                 for tool in (*COMPILERS, 'ld.bfd', 'nm', 'strip')}
     builds = {}
     for compiler in COMPILERS:
         for level in LEVELS:
-            name = f'matrix-{compiler}-{level}'
+            name = f'{suite.prefix}-{compiler}-{level}'
             binary = name + '.elf'
             stripped = name + '-stripped.elf'
-            run(compiler, '-' + level, *FLAGS, SOURCE, '-o', binary)
+            run(compiler, '-' + level, *flags, suite.source, '-o', binary)
             # Extract entries and lengths before stripping. Ignore linker-defined
             # boundary symbols, which have no size and may also be marked T.
             entries = {}
@@ -47,23 +65,25 @@ def build(directory):
                 if len(fields) == 4 and fields[2] in ('T', 't'):
                     address, size, _, symbol = fields
                     entries[symbol] = [hex(int(address, 16)), int(size, 16)]
-            if set(entries) != set(FUNCTIONS):
+            if set(entries) != set(suite.functions):
                 raise ValueError(f'{binary}: unexpected functions {entries}')
             run('strip', '--strip-all', '-o', stripped, binary)
             builds[name] = {'entries': entries, 'sha256': digest(directory / binary),
                             'stripped_sha256': digest(directory / stripped)}
-    return {'versions': versions, 'flags': FLAGS, 'strip': ['--strip-all'],
-            'source': SOURCE, 'source_sha256': digest(directory / SOURCE), 'builds': builds}
+    return {'versions': versions, 'flags': flags, 'strip': ['--strip-all'],
+            'source': suite.source, 'source_sha256': digest(directory / suite.source), 'builds': builds}
 
 
-def cases(manifest):
+def cases(manifest, suite):
+    if manifest['source'] != suite.source:
+        raise ValueError(f'wrong source for {suite.prefix}')
     builds = manifest['builds']
-    if set(builds) != {f'matrix-{cc}-{opt}' for cc in COMPILERS for opt in LEVELS}:
+    if set(builds) != {f'{suite.prefix}-{cc}-{opt}' for cc in COMPILERS for opt in LEVELS}:
         raise ValueError('incomplete compiler matrix')
     for name, build_info in builds.items():
         functions = build_info['entries']
         entries = {int(addr, 16): size for addr, size in functions.values()}
-        if (set(functions) != set(FUNCTIONS) or len(entries) != len(FUNCTIONS)
+        if (set(functions) != set(suite.functions) or len(entries) != len(suite.functions)
                 or any(size <= 0 for size in entries.values())):
             raise ValueError(f'{name}: invalid pinned functions')
         yield name, entries, build_info['sha256']
@@ -74,20 +94,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true', help='replace the pinned binaries and manifest')
     args = parser.parse_args()
+    for suite in (AMD64, I386):
+        rebuild(suite, args.write)
+
+
+def rebuild(suite, write):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        data = build(directory)
-        if not args.write and data != json.loads(MANIFEST.read_text()):
-            raise SystemExit(f'Rebuild differs from {MANIFEST}. Check tool versions, flags and inputs.')
-        for name, _, expected in cases(data):
+        data = build(directory, suite)
+        if not write and data != json.loads(suite.manifest.read_text()):
+            raise SystemExit(f'Rebuild differs from {suite.manifest}. Check tool versions, flags and inputs.')
+        for name, _, expected in cases(data, suite):
             filename = name + '.elf'
-            if args.write:
+            if write:
                 shutil.copyfile(directory / filename, FIXTURES / filename)
             elif digest(FIXTURES / filename) != expected:
                 raise SystemExit('Fixture hash mismatch: ' + filename)
-        if args.write:
-            MANIFEST.write_text(json.dumps(data, indent=2) + '\n')
-        print(f'{len(data["builds"]) * 2} compiler fixtures {"written" if args.write else "verified"}.')
+        if write:
+            suite.manifest.write_text(json.dumps(data, indent=2) + '\n')
+        print(f'{suite.prefix}: {len(data["builds"]) * 2} compiler fixtures {"written" if write else "verified"}.')
 
 
 if __name__ == '__main__':

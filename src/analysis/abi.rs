@@ -4240,11 +4240,20 @@ impl Abi {
         }
     }
 
-    // A SETcc into AL leaves the rest of RAX undefined as an ABI
+    // A SETcc into AL leaves the rest of EAX or RAX undefined as an ABI
     // result. Keep the full register for arbitrary partial writes and
     // mixed exits. Clang can also mask the predicate with one at -O0.
     pub(super) fn predicate_return(&self, ssa: &mut Ssa) -> Option<NamedRegister> {
-        if self.model() != CallingConvention::SysVAmd64 || ssa.returns.is_empty() {
+        if !matches!(
+            self.model(),
+            // Automatic GCC selection starts with the widest register model.
+            CallingConvention::SysVAmd64
+                | CallingConvention::X86Cdecl
+                | CallingConvention::X86Regparm1
+                | CallingConvention::X86Regparm2
+                | CallingConvention::X86Regparm3
+        ) || ssa.returns.is_empty()
+        {
             return None;
         }
         let al = reg(0, 1, "AL");
@@ -4285,7 +4294,8 @@ impl Abi {
         }
         // An independent write above AL could be part of a wider result.
         // Allow EAX/RAX scratch writes only if they feed the predicate.
-        let upper = reg(1, 7, "upper RAX").varnode;
+        let full = self.return_register?.varnode;
+        let upper = reg(1, full.size - 1, "upper result").varnode;
         let mut work: Vec<_> = returns.values().copied().collect();
         let mut used = vec![false; ssa.values.len()];
         while let Some(id) = work.pop() {
@@ -4293,13 +4303,21 @@ impl Abi {
                 work.extend(&ssa.values[id].inputs);
             }
         }
-        if ssa.operations.values().any(|&id| {
-            !used[id]
-                && ssa.values[id]
-                    .storage
-                    .is_some_and(|v| reg_overlaps(v, upper))
-        }) {
-            return None;
+        for &id in ssa.operations.values().rev() {
+            let Some(storage) = ssa.values[id].storage else {
+                continue;
+            };
+            if !reg_overlaps(storage, upper) {
+                continue;
+            }
+            if !used[id] {
+                return None;
+            }
+            // In a straight-line leaf a full write kills earlier scratch
+            // loads, including Clang's unused -O0 parameter reads.
+            if storage == full && ssa.predecessors.len() == 1 && ssa.call_inputs.is_empty() {
+                break;
+            }
         }
         ssa.returns = returns;
         Some(al)
@@ -4822,30 +4840,16 @@ impl FunctionSignature {
             });
         }
 
-        // In unoptimized SysV leaf setters RAX often reloads a spilled
-        // pointer solely to address a store. A fresh reload after the store
-        // (or a separate copy for the result) is a real return candidate.
-        let store_address = abi.model() == CallingConvention::SysVAmd64
-            && ssa.predecessors.len() == 1
+        // A reload or separate copy after the store is a new result.
+        let store_temporary = matches!(
+            convention,
+            CallingConvention::SysVAmd64 | CallingConvention::X86Cdecl
+        ) && ssa.predecessors.len() == 1
             && ssa.call_inputs.is_empty()
-            && results.iter().all(|&id| {
-                let [user] = ssa.values[id].users.as_slice() else {
-                    return false;
-                };
-                let store = &ssa.values[*user];
-                matches!(
-                    store.definition,
-                    Definition::Op {
-                        opcode: Opcode::Store,
-                        ..
-                    }
-                ) && store.inputs[1] == id
-                    && abi
-                        .param_registers
-                        .iter()
-                        .any(|reg| matches!(traces_to_input(ssa, id, reg.varnode), (true, Some(_))))
-            });
-        let has_return_value = !results.is_empty() && !store_address;
+            && results
+                .iter()
+                .all(|&id| is_store_temporary(ssa, id, convention, &parameters));
+        let has_return_value = !results.is_empty() && !store_temporary;
 
         let mut preserved = Vec::new();
         let mut saved_registers = Vec::new();
@@ -5188,6 +5192,56 @@ fn is_value_independent_use(ssa: &Ssa, opcode: Opcode, inputs: &[ValueId], cur: 
 pub(super) fn is_unmodified_input(ssa: &Ssa, id: ValueId, target: Varnode) -> bool {
     let (ok, slot) = traces_to_input(ssa, id, target);
     ok && slot.is_none()
+}
+
+// RAX may reload a spilled address solely for a store. In cdecl setters,
+// either the address or the value can be loaded from the stack into EAX.
+// Follow a single use through an optional p-code temporary.
+fn is_store_temporary(
+    ssa: &Ssa,
+    id: ValueId,
+    convention: CallingConvention,
+    parameters: &[Parameter],
+) -> bool {
+    let &[mut user] = ssa.values[id].users.as_slice() else {
+        return false;
+    };
+    let mut operand = id;
+    let temp = &ssa.values[user];
+    if matches!(
+        temp.definition,
+        Definition::Op {
+            opcode: Opcode::Copy,
+            ..
+        }
+    ) && temp.storage.is_some_and(|v| v.space == super::UNIQUE)
+    {
+        let &[store] = temp.users.as_slice() else {
+            return false;
+        };
+        operand = user;
+        user = store;
+    }
+    let store = &ssa.values[user];
+    if !matches!(
+        store.definition,
+        Definition::Op {
+            opcode: Opcode::Store,
+            ..
+        }
+    ) || ssa.values[store.inputs[0]].constant != Some(u64::from(RAM))
+        || !store.inputs[1..=2].contains(&operand)
+    {
+        return false;
+    }
+    let cdecl = convention == CallingConvention::X86Cdecl;
+    let from_argument = |value| {
+        parameters.iter().any(|p| {
+            matches!(p.location, ParameterLocation::Stack { .. }) == cdecl
+                && matches!(traces_to_input(ssa, value, p.storage()), (true, Some(_)))
+        })
+    };
+    from_argument(id) && (store.inputs[1] == operand || (cdecl && from_argument(store.inputs[1])))
 }
 
 /// Returns `(true, saved_stack_offset)` when `id` is guaranteed to hold the

@@ -43,6 +43,27 @@ class DecompilerParity(unittest.TestCase):
                 ('long a', 'ulong a'), ('(ulong)((ulong)', '(uint)((ulong)'),
             ])
 
+    def test_cdecl_matrix_uses_32_bit_words_and_preserves_widening(self):
+        kind = 'matrix-cdecl-clang-O2'
+        params = ','.join(f'ulong a{i}' for i in range(8))
+        header = f'ulong mix({params})'
+        reference = {ENTRY: header + ' { return a0 ^ a1 ^ a2 ^ a3 ^ a4 ^ a5 ^ a6 ^ a7; }'}
+        tree = 'a0'
+        for i in range(1, 8):
+            tree = f'((uint32_t)((uint64_t){tree} ^ a{i}))'
+        emitted = {ENTRY: header.replace('ulong', 'uint32_t') + ' { return ' + tree + '; }'}
+        self.check_changes(kind, reference, emitted, [
+            ('a0 ^ a1', 'a1 ^ a0'), ('^ a4', '^ a5'), ('^', '|'),
+            ('(uint32_t)', '(uint16_t)'), ('(uint64_t)', '(uint16_t)'),
+        ])
+        for op in '+-':
+            reference = {ENTRY: 'long f(long a,long b) { return a ' + op + ' b; }'}
+            emitted = {ENTRY: 'int f(int a,int b) { return ((uint)((uint64_t)(uint)a ' + op + ' (uint)b)); }'}
+            self.check_changes(kind, reference, emitted, [
+                (op, '^'), ('(uint)a', '(uint)b'), ('(uint)b', '(ushort)b'),
+                ('(uint64_t)', '(uint16_t)'), ('int a', 'uint a'), ('(uint)', '(uint64_t)'),
+            ])
+
     def test_matrix_predicate_keeps_direction_and_signedness(self):
         reference = {ENTRY: 'bool below(uint a,uint b) { return a < b; }'}
         emitted = {ENTRY: '_Bool below(uint a,uint b) { return (a < b); }'}

@@ -746,7 +746,7 @@ stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-The corpus currently contains **846 comparison cases** against the local
+The corpus currently contains **866 comparison cases** against the local
 Ghidra 12.3 DEV build from December 13, 2026 (including loader, lifting,
 control-flow, call-graph and decompiler checks). The distribution records the
 exact source commit above. See the
@@ -788,9 +788,10 @@ TriCore (all four variants), Xtensa (LE/BE `__stdcall` and `__call0`), NDS32
 Toy (all 13 variants), Dalvik (all 13 variants) and JVM, including all applicable
 shared `__thiscall` aliases. The initial checks cover integer, Boolean and
 pointer values. Step 1 covers all 38 decompilable processor modules.
-Step 2 now includes an [x86-64 System V compiler matrix](tests/parity/README.md#system-v-amd64-compiler-matrix).
-All 20 GCC and Clang builds of eight C functions matched Ghidra at five
-optimization levels with and without symbols. Other compiler targets,
+Step 2 covers [System V AMD64](tests/parity/README.md#system-v-amd64-compiler-matrix)
+and [x86-32 cdecl](tests/parity/README.md#x86-32-cdecl-compiler-matrix).
+All 40 GCC and Clang builds matched Ghidra across eight C functions per
+target at five optimization levels with and without symbols. Other compiler targets,
 the broader language and machine feature suite and real-program scaling
 remain open. Track decompiler coverage separately by function and target. The target inventories record all 15
 [x86](tests/parity/targets/x86.md), 11
@@ -941,7 +942,7 @@ Structured C emission covers conditional regions, loops, switches and
 labeled jumps. Local type recovery covers integer signedness, predicates
 and pointers. The pinned corpus checks normalized C bodies and signatures for the ABI
 fixtures listed above. Compiler-generated C coverage currently focuses on
-x86-64 System V.
+System V x86-64 and x86-32.
 Single-function snapshots and terminal navigation are initial implementations.
 Multi-program projects, desktop UI and plugin compatibility
 remain open. Run

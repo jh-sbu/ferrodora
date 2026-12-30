@@ -807,12 +807,13 @@ for name, model in list(ANALYSIS.items()):
             abi='thiscall', prototype='__thiscall', automatic=False, sample=sample, members=members)
 
 MATRIX = {}
-manifest = json.loads(compiler_matrix.MANIFEST.read_text())
-HASHES[manifest['source']] = manifest['source_sha256']
-for name, entries, digest in compiler_matrix.cases(manifest):
-    MATRIX[name] = entries
-    HASHES[name + '.elf'] = digest
-    ANALYSIS[name] = SYSV._replace(members=tuple(entries))
+for suite, model in ((compiler_matrix.AMD64, SYSV), (compiler_matrix.I386, CDECL)):
+    manifest = json.loads(suite.manifest.read_text())
+    HASHES[suite.source] = manifest['source_sha256']
+    for name, entries, digest in compiler_matrix.cases(manifest, suite):
+        MATRIX[name] = entries
+        HASHES[name + '.elf'] = digest
+        ANALYSIS[name] = model._replace(members=tuple(entries))
 
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {

@@ -207,13 +207,13 @@ XOR_ROOTS = {
 }
 
 
-def matrix_body(result, args, body):
+def matrix_body(result, args, body, word):
     """Normalize only the compiler suite's full-width, side-effect-free returns."""
-    if result == 'u64' and args == ['u64'] * 8:
-        # Each leaf is a uint64_t parameter. Reduce exactly seven typed
+    if result == word and args == [word] * 8:
+        # Each leaf is a full-width parameter. Reduce exactly seven typed
         # XOR nodes from the inside out, preserving operand order.
         term = r'(arg[0-7](?: \^ arg[0-7])*)'
-        node = rf'\( \( u64 \) \( \( u64 \) {term} \^ {term} \) \)'
+        node = rf'\( \( {word} \) \( \( u64 \) {term} \^ {term} \) \)'
         expr = body
         for _ in range(7):
             expr, count = re.subn(node, r'\1 ^ \2', expr, count=1)
@@ -221,11 +221,12 @@ def matrix_body(result, args, body):
                 break
         if re.fullmatch(r'return arg[0-7](?: \^ arg[0-7]){7} ;', expr):
             return expr
-    if result == 'i64' and args == ['i64', 'i64']:
-        # Both casts preserve the 64-bit machine operands, including their
-        # order for subtraction. Interpret Ghidra arithmetic with wrapping.
+    signed = 'i32' if word == 'u32' else 'i64'
+    if result == signed and args == [signed, signed]:
+        # Ferrodora widens the left operand to u64 then truncates the
+        # result to the machine word. Keep the order and wrapping width.
         arithmetic = re.fullmatch(
-            r'return \( \( u64 \) \( \( u64 \) \( u64 \) (arg[01]) ([+-]) \( u64 \) (arg[01]) \) \) ;',
+            rf'return \( \( {word} \) \( \( u64 \) \( {word} \) (arg[01]) ([+-]) \( {word} \) (arg[01]) \) \) ;',
             body)
         if arithmetic:
             return 'return ' + ' '.join(arithmetic.groups()) + ' ;'
@@ -279,7 +280,8 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         # which Ghidra emits as an initial assignment to mem-mapped R1.
         functions = {addr: code.replace('R1 = 0;\n', '').replace('R1 = 0; ', '')
                      for addr, code in functions.items()}
-    types = LONG32_TYPES if (kind in (
+    cdecl_matrix = kind.startswith('matrix-cdecl-')
+    types = LONG32_TYPES if cdecl_matrix or (kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
         'mips32-eabi', 'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',
@@ -413,7 +415,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32', 'm68k', 'tricore', 'avr32', 'aapcs64-ret', 'arm-v4', 'arm-v4-le', 'arm-v4-be', 'arm-v4only', 'arm-v4only-le', 'arm-v4only-be', 'thumb', 'thumb-le', 'thumb-be', 'mips', 'mips-le', 'mips-be', 'mips-r6', 'mips-r6-le', 'mips-r6-be', 'mips16e', 'mips16e-be', 'mips16e-le'))):
             body = typed_body(result, args, body)
         if kind.startswith('matrix-'):
-            body = matrix_body(result, args, body)
+            body = matrix_body(result, args, body, types['ulong'])
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body
     return facts

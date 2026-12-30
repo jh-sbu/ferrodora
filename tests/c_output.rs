@@ -304,3 +304,68 @@ fn sysv_spilled_store_address_and_pointer_result_are_distinct() {
         "uint32_t *sub_0(uint32_t *arg0, uint32_t arg1) {\n    store32(arg0, arg1);\n    return arg0;\n}\n"
     );
 }
+
+fn cdecl(code: &[u8]) -> Function {
+    let program = Program::from_raw(code, 0).unwrap();
+    ferrodora::analysis::analyze_with_language(&program, 0, "x86:LE:32:default", None).unwrap()
+}
+
+#[test]
+fn cdecl_predicate_uses_al_only_when_upper_bytes_are_scratch() {
+    // Two loads into EAX, cmp eax,[esp+8], setb al, and al,1.
+    let f = cdecl(&[
+        0x8b, 0x44, 0x24, 8, 0x8b, 0x44, 0x24, 4, 0x3b, 0x44, 0x24, 8, 0x0f, 0x92, 0xc0, 0x24, 1,
+        0xc3,
+    ]);
+    assert_eq!(
+        f.signature.as_ref().unwrap().return_register.unwrap().name,
+        "AL"
+    );
+    assert_eq!(
+        render(&f),
+        "_Bool sub_0(uint32_t arg0, uint32_t arg1) {\n    return (arg0 < arg1);\n}\n"
+    );
+    // mov ah,1 after the comparison contributes to a wider result.
+    let wide = cdecl(&[
+        0x8b, 0x44, 0x24, 4, 0x3b, 0x44, 0x24, 8, 0xb4, 1, 0x0f, 0x92, 0xc0, 0xc3,
+    ]);
+    assert_eq!(wide.signature.unwrap().return_register.unwrap().name, "EAX");
+}
+
+#[test]
+fn cdecl_frame_save_is_implicit_but_memory_below_esp_is_visible() {
+    // push ebp / mov ebp,esp / mov eax,[ebp+8] / pop ebp / ret
+    let f = cdecl(&[0x55, 0x89, 0xe5, 0x8b, 0x45, 8, 0x5d, 0xc3]);
+    assert_eq!(
+        render(&f),
+        "uint32_t sub_0(uint32_t arg0) {\n    return arg0;\n}\n"
+    );
+    assert_eq!(f.signature.unwrap().saved_registers[0].name, "EBP");
+    // mov [esp-4],ebp / mov ebp,[esp-4] / ret. i386 has no red zone.
+    let unallocated = cdecl(&[0x89, 0x6c, 0x24, 0xfc, 0x8b, 0x6c, 0x24, 0xfc, 0xc3]);
+    let c = render(&unallocated);
+    assert!(c.contains("store32(") && c.contains("load32("), "{c}");
+}
+
+#[test]
+fn cdecl_store_operands_are_temporaries_until_reloaded() {
+    // EAX holds the address for GCC or the stored value for Clang.
+    for code in [
+        [0x8b, 0x44, 0x24, 4, 0x8b, 0x54, 0x24, 8, 0x89, 0x10],
+        [0x8b, 0x44, 0x24, 8, 0x8b, 0x4c, 0x24, 4, 0x89, 0x01],
+    ] {
+        let setter = cdecl(&[&code[..], &[0xc3]].concat());
+        assert_eq!(
+            render(&setter),
+            "void sub_0(uint32_t *arg0, uint32_t arg1) {\n    store32(arg0, arg1);\n    return;\n}\n"
+        );
+        let reloaded = cdecl(&[&code[..], &[0x8b, 0x44, 0x24, 4, 0xc3]].concat());
+        assert_eq!(
+            render(&reloaded),
+            "uint32_t *sub_0(uint32_t *arg0, uint32_t arg1) {\n    store32(arg0, arg1);\n    return arg0;\n}\n"
+        );
+    }
+    // A spill into a local slot leaves the return candidate intact.
+    let spill = cdecl(&[0x8b, 0x44, 0x24, 4, 0x50, 0x59, 0xc3]);
+    assert!(spill.signature.unwrap().has_return_value);
+}
