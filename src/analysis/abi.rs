@@ -4843,7 +4843,7 @@ impl FunctionSignature {
         // A reload or separate copy after the store is a new result.
         let store_temporary = matches!(
             convention,
-            CallingConvention::SysVAmd64 | CallingConvention::X86Cdecl
+            CallingConvention::SysVAmd64 | CallingConvention::X86Cdecl | CallingConvention::Aapcs64
         ) && ssa.predecessors.len() == 1
             && ssa.call_inputs.is_empty()
             && results

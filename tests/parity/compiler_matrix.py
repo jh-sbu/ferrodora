@@ -1,4 +1,4 @@
-"""Rebuild the pinned x86 System V compiler fixtures in isolation."""
+"""Rebuild the pinned compiler fixtures in isolation."""
 import argparse
 import hashlib
 import json
@@ -19,6 +19,9 @@ class Suite(NamedTuple):
     source: str
     mode: str
     functions: tuple
+    triple: str = ''
+    options: tuple = ()
+    linker_options: tuple = ()
 
     @property
     def manifest(self):
@@ -31,6 +34,17 @@ AMD64 = Suite('matrix', 'sysv.c', '-m64',
 I386 = Suite('matrix-cdecl', 'cdecl.c', '-m32',
              ('mix_eight', 'extend_signed', 'is_below', 'read_word', 'write_word',
               'store_and_return', 'add_words', 'difference'))
+CROSS_FUNCTIONS = ('mix_ten', 'extend_signed', 'is_below', 'read_word', 'write_word',
+                   'store_and_return', 'add_words', 'difference')
+
+
+def cross(name, triple, options=(), linker_options=()):
+    return Suite('matrix-' + name, 'cross.c', '', CROSS_FUNCTIONS, triple, options, linker_options)
+
+
+AAPCS64 = cross('aapcs64', 'aarch64-linux-gnu')
+SUITES = (AMD64, I386, AAPCS64)
+
 FLAGS = ['-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
          '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-nostdlib', '-fuse-ld=bfd',
          '-Wl,--build-id=none,-e,mix_eight,-Ttext=0x401000']
@@ -41,7 +55,16 @@ def digest(path):
 
 
 def build(directory, suite):
-    flags = ['-std=c11', suite.mode, *FLAGS]
+    prefix = suite.triple + '-' if suite.triple else ''
+    gcc = prefix + 'gcc-12' if prefix else 'gcc'
+    ld, nm, strip = (prefix + tool for tool in ('ld.bfd', 'nm', 'strip'))
+    if prefix:
+        common = ['-std=c11', '-ffreestanding', '-fno-pie', '-fno-stack-protector',
+                  '-fno-asynchronous-unwind-tables', *suite.options, '-c']
+        flags = {'gcc': common, 'clang': ['--target=' + suite.triple, *common],
+                 'ld': ['--build-id=none', '-e', 'mix_ten', '-Ttext=0x401000', *suite.linker_options]}
+    else:
+        flags = ['-std=c11', suite.mode, *FLAGS]
 
     def run(*args):
         return subprocess.check_output(args, cwd=directory, text=True,
@@ -49,25 +72,30 @@ def build(directory, suite):
 
     shutil.copyfile(FIXTURES / suite.source, directory / suite.source)
     versions = {tool: run(tool, '--version').splitlines()[0]
-                for tool in (*COMPILERS, 'ld.bfd', 'nm', 'strip')}
+                for tool in (gcc, 'clang', ld, nm, strip)}
     builds = {}
     for compiler in COMPILERS:
         for level in LEVELS:
             name = f'{suite.prefix}-{compiler}-{level}'
             binary = name + '.elf'
             stripped = name + '-stripped.elf'
-            run(compiler, '-' + level, *flags, suite.source, '-o', binary)
+            if prefix:
+                cc = gcc if compiler == 'gcc' else compiler
+                run(cc, '-' + level, *flags[compiler], suite.source, '-o', 'leaf.o')
+                run(ld, *flags['ld'], 'leaf.o', '-o', binary)
+            else:
+                run(compiler, '-' + level, *flags, suite.source, '-o', binary)
             # Extract entries and lengths before stripping. Ignore linker-defined
             # boundary symbols, which have no size and may also be marked T.
             entries = {}
-            for line in run('nm', '-nS', '--defined-only', binary).splitlines():
+            for line in run(nm, '-nS', '--defined-only', binary).splitlines():
                 fields = line.split()
                 if len(fields) == 4 and fields[2] in ('T', 't'):
                     address, size, _, symbol = fields
                     entries[symbol] = [hex(int(address, 16)), int(size, 16)]
             if set(entries) != set(suite.functions):
                 raise ValueError(f'{binary}: unexpected functions {entries}')
-            run('strip', '--strip-all', '-o', stripped, binary)
+            run(strip, '--strip-all', '-o', stripped, binary)
             builds[name] = {'entries': entries, 'sha256': digest(directory / binary),
                             'stripped_sha256': digest(directory / stripped)}
     return {'versions': versions, 'flags': flags, 'strip': ['--strip-all'],
@@ -93,8 +121,12 @@ def cases(manifest, suite):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true', help='replace the pinned binaries and manifest')
+    parser.add_argument('--suite', action='append', choices=[s.prefix for s in SUITES],
+                        help='limit rebuild to this matrix (repeatable)')
     args = parser.parse_args()
-    for suite in (AMD64, I386):
+    for suite in SUITES:
+        if args.suite and suite.prefix not in args.suite:
+            continue
         rebuild(suite, args.write)
 
 

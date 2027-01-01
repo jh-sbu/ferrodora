@@ -4,8 +4,7 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The runner has 866 cases, including 20 [AMD64](#system-v-amd64-compiler-matrix)
-and 20 [x86-32](#x86-32-cdecl-compiler-matrix) compiler builds.
+The runner has 886 cases, including 60 [compiler builds](#running-the-compiler-matrices).
 The December 13, 2026 build from the local mirror records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
@@ -983,10 +982,29 @@ and for `write_word`. GCC emits identical instructions for the pair at
 `-O2`. These comparisons measure agreement with Ghidra at known entries.
 Only the unoptimized cases distinguish the two source return types.
 
-#### Running both compiler matrices
+#### Cross-compiled matrices
+
+[The shared C source](fixtures/cross.c) uses pointer-sized words. Each target
+has 20 builds and 160 complete C comparisons with the same optimization levels
+and symbol modes as AMD64. GCC 12.2 and Clang 23.1.4 compile freestanding
+objects. The target's GNU binutils link them at a fixed address, record
+function ranges and strip a second copy. The manifests pin the exact tools,
+flags, hashes and ranges. As on x86, the runner supplies the entries and
+checks flow, storage, C and deterministic output for every function.
+
+| Target and manifest | Ghidra facts matched | ABI facts included |
+| --- | ---: | ---: |
+| [AArch64 AAPCS64](fixtures/matrix-aapcs64.json) | 7,606 | 4,280 |
+
+The ten-way XOR on AArch64 reads x0–x7 and two stack arguments at entry
+SP and SP + 8. GCC masks the comparison with 0xff at `-O0`. Both tools
+recover a Boolean. Optimized stores that leave the address in x0 have
+no separate write to the return register. Both tools infer a void result.
+
+#### Running the compiler matrices
 
 With the [headless setup](#run-against-ghidra-123-dev) above, use the committed
-binaries directly. Both `--matrix` and the full corpus include all 40 builds.
+binaries directly. Both `--matrix` and the full corpus include all 60 builds.
 
 ```sh
 cargo build --release --offline
@@ -999,8 +1017,10 @@ manifests pin compiler and binutils versions, common flags, SHA-256 hashes
 of the source and both outputs of each build,
 and each function's entry and size in bytes. The build names supply the
 compiler and optimization flag. To verify reproducibility on x86-64 Linux
-with the pinned tools on PATH and support for both ELF classes, run
-`python3 tests/parity/compiler_matrix.py`. It rebuilds in a temporary
+with the pinned tools on PATH, run `python3 tests/parity/compiler_matrix.py`.
+Install the corresponding Debian 12 cross GCC and binutils for each target
+(e.g. `gcc-12-aarch64-linux-gnu` and `binutils-aarch64-linux-gnu`).
+Use `--suite matrix-aapcs64` to rebuild only one target. It rebuilds in a temporary
 directory and fails on any difference. Use
 `--write` only to regenerate the committed fixtures and manifests together.
 Run `python3 -m unittest discover -s tests/parity` for the offline runner,
@@ -1295,11 +1315,11 @@ fixture-specific.
   with every operand and operator in order.
 - For the compiler matrix, apply the typed load, store and sign-extension
   rules and allow parentheses around the exact unsigned comparison. Flatten
-  nested XORs of eight unsigned words in their emitted order. For addition
+  nested XORs of eight or ten unsigned words in their emitted order. For addition
   and subtraction, require two signed words and a signed word result.
   Compare explicit unsigned casts as wrapping machine arithmetic. In both
   rules the left operand widens to 64 bits and each result is cast back to
-  the target word width (32 bits for cdecl, 64 for AMD64). Preserve the
+  the target word width. Preserve the
   operator and operand order. Both decompilers infer signed arithmetic
   even though the sources declare unsigned words. The comparison checks
   recovered types against Ghidra.

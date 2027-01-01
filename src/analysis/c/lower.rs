@@ -145,14 +145,14 @@ impl Emitter<'_> {
     }
 }
 
-// Hide register spills only in straight-line SysV leaves. Memory SSA
+// Hide register spills only in straight-line leaves. Memory SSA
 // has already substituted the saved values into expressions. Require
 // disjoint, single-write slots with fully forwarded reads, and reject
 // indirect frame accesses, calls and any observable frame pointer.
 fn private_spills(f: &Function, s: &Statements) -> bool {
     let red_zone = match f.signature.as_ref().map(|sig| sig.convention) {
         Some(CallingConvention::SysVAmd64) => 128,
-        Some(CallingConvention::X86Cdecl) => 0,
+        Some(CallingConvention::X86Cdecl | CallingConvention::Aapcs64) => 0,
         _ => return false,
     };
     if s.blocks.len() != 1

@@ -33,6 +33,18 @@ class DecompilerParity(unittest.TestCase):
             ('(ulong)', '(uint)'), ('return ', 'a2++; return '),
         ])
 
+    def test_matrix_xor_includes_both_stack_words(self):
+        params = ','.join(f'ulong a{i}' for i in range(10))
+        header = f'ulong mix({params})'
+        chain = ' ^ '.join(f'a{i}' for i in range(10))
+        expr = 'a0'
+        for i in range(1, 10):
+            expr = f'((ulong)((ulong){expr} ^ a{i}))'
+        self.check_changes('matrix-aapcs64-gcc-O0',
+                           {ENTRY: header + ' { return ' + chain + '; }'},
+                           {ENTRY: header + ' { return ' + expr + '; }'},
+                           [('^ a9', '^ a8'), ('^ a8', '| a8'), ('(ulong)', '(uint)')])
+
     def test_matrix_signed_arithmetic_keeps_operator_and_cast_width(self):
         for op in '+-':
             header = 'long arithmetic(long a,long b)'

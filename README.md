@@ -746,7 +746,7 @@ stack passing. Call graph checks cover the caller and helper,
 an indirect call through a register and a stripped x86-64 program containing
 shared callees, self-recursion and mutual recursion.
 
-The corpus currently contains **866 comparison cases** against the local
+The corpus currently contains **886 comparison cases** against the local
 Ghidra 12.3 DEV build from December 13, 2026 (including loader, lifting,
 control-flow, call-graph and decompiler checks). The distribution records the
 exact source commit above. See the
@@ -788,9 +788,10 @@ TriCore (all four variants), Xtensa (LE/BE `__stdcall` and `__call0`), NDS32
 Toy (all 13 variants), Dalvik (all 13 variants) and JVM, including all applicable
 shared `__thiscall` aliases. The initial checks cover integer, Boolean and
 pointer values. Step 1 covers all 38 decompilable processor modules.
-Step 2 covers [System V AMD64](tests/parity/README.md#system-v-amd64-compiler-matrix)
-and [x86-32 cdecl](tests/parity/README.md#x86-32-cdecl-compiler-matrix).
-All 40 GCC and Clang builds matched Ghidra across eight C functions per
+Step 2 covers [System V AMD64](tests/parity/README.md#system-v-amd64-compiler-matrix),
+[x86-32 cdecl](tests/parity/README.md#x86-32-cdecl-compiler-matrix) and
+[the cross-compiled targets](tests/parity/README.md#cross-compiled-matrices).
+All 60 GCC and Clang builds matched Ghidra across eight C functions per
 target at five optimization levels with and without symbols. Other compiler targets,
 the broader language and machine feature suite and real-program scaling
 remain open. Track decompiler coverage separately by function and target. The target inventories record all 15

@@ -104,12 +104,26 @@ pub(super) fn rewrite(
             }
         }
         (Op(IntAnd), &[a, b]) => {
-            if constant(b) == Some(1) && is_bool_op(nodes, a) && same(a) {
+            if constant(b).is_some_and(|n| n & 1 != 0) && is_bool_op(nodes, a) && same(a) {
                 return Some(a);
             }
-            if constant(a) == Some(1) && is_bool_op(nodes, b) && same(b) {
+            if constant(a).is_some_and(|n| n & 1 != 0) && is_bool_op(nodes, b) && same(b) {
                 return Some(b);
             }
+        }
+        // CSET followed by a masked subregister read and zero extension.
+        // The mask and truncation preserve a zero-extended comparison.
+        (Op(IntZext), &[x])
+            if let Op(IntAnd) = get(x).kind
+                && let &[low, mask] = get(x).inputs.as_slice()
+                && constant(mask).is_some_and(|n| n & 1 != 0)
+                && let Extract { shift: 0 } = get(low).kind
+                && let &[wide] = get(low).inputs.as_slice()
+                && same(wide)
+                && let Op(IntZext) = get(wide).kind
+                && is_bool_op(nodes, get(wide).inputs[0]) =>
+        {
+            return Some(wide);
         }
         (Op(BoolNegate), &[x]) if same(x) => {
             let child = get(x);

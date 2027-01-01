@@ -807,7 +807,12 @@ for name, model in list(ANALYSIS.items()):
             abi='thiscall', prototype='__thiscall', automatic=False, sample=sample, members=members)
 
 MATRIX = {}
-for suite, model in ((compiler_matrix.AMD64, SYSV), (compiler_matrix.I386, CDECL)):
+MATRIX_TARGETS = {
+    compiler_matrix.AMD64: SYSV,
+    compiler_matrix.I386: CDECL,
+    compiler_matrix.AAPCS64: AAPCS64,
+}
+for suite, model in MATRIX_TARGETS.items():
     manifest = json.loads(suite.manifest.read_text())
     HASHES[suite.source] = manifest['source_sha256']
     for name, entries, digest in compiler_matrix.cases(manifest, suite):

@@ -209,17 +209,18 @@ XOR_ROOTS = {
 
 def matrix_body(result, args, body, word):
     """Normalize only the compiler suite's full-width, side-effect-free returns."""
-    if result == word and args == [word] * 8:
-        # Each leaf is a full-width parameter. Reduce exactly seven typed
+    if result == word and len(args) in (8, 10) and args == [word] * len(args):
+        # Each leaf is a full-width parameter. Reduce the typed
         # XOR nodes from the inside out, preserving operand order.
-        term = r'(arg[0-7](?: \^ arg[0-7])*)'
+        arg = f'arg[0-{len(args) - 1}]'
+        term = rf'({arg}(?: \^ {arg})*)'
         node = rf'\( \( {word} \) \( \( u64 \) {term} \^ {term} \) \)'
         expr = body
-        for _ in range(7):
+        for _ in range(len(args) - 1):
             expr, count = re.subn(node, r'\1 ^ \2', expr, count=1)
             if not count:
                 break
-        if re.fullmatch(r'return arg[0-7](?: \^ arg[0-7]){7} ;', expr):
+        if re.fullmatch(rf'return {arg}(?: \^ {arg}){{{len(args) - 1}}} ;', expr):
             return expr
     signed = 'i32' if word == 'u32' else 'i64'
     if result == signed and args == [signed, signed]:

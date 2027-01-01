@@ -479,6 +479,13 @@ impl Inference<'_> {
                 }
             }
             (IntEqual | IntNotequal, &[a, b]) if live => self.address_pair(a, b),
+            // An odd mask preserves both possible values of a predicate.
+            (IntAnd, &[src, mask])
+                if self.ssa.values[mask].constant.is_some_and(|n| n & 1 != 0) =>
+            {
+                self.facts[id].range = Range::Pending;
+                self.edges[src].push((id, Edge::Range));
+            }
             (IntZext | IntSext, &[src]) => {
                 self.facts[id].range = Range::Pending;
                 self.edges[src].push((id, Edge::Range));

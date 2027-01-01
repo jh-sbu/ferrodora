@@ -12,8 +12,10 @@ class CompilerMatrixTests(unittest.TestCase):
         self.manifest = json.loads(matrix.AMD64.manifest.read_text())
 
     def test_all_builds_are_runnable_with_pinned_entries_and_hashes(self):
-        self.assertEqual(len(run.MATRIX), 40)
-        for suite, target, elf_class in ((matrix.AMD64, run.SYSV, 2), (matrix.I386, run.CDECL, 1)):
+        self.assertEqual(set(matrix.SUITES), set(run.MATRIX_TARGETS))
+        self.assertEqual(len(run.MATRIX), 60)
+        for suite, target, elf_class in ((matrix.AMD64, run.SYSV, 2), (matrix.I386, run.CDECL, 1),
+                                         (matrix.AAPCS64, run.AAPCS64, 2)):
             manifest = json.loads(suite.manifest.read_text())
             self.assertEqual(run.HASHES[suite.source], matrix.digest(matrix.FIXTURES / suite.source))
             builds = list(matrix.cases(manifest, suite))

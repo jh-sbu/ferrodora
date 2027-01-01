@@ -369,3 +369,18 @@ fn cdecl_store_operands_are_temporaries_until_reloaded() {
     let spill = cdecl(&[0x8b, 0x44, 0x24, 4, 0x50, 0x59, 0xc3]);
     assert!(spill.signature.unwrap().has_return_value);
 }
+
+fn matrix_function(image: &[u8], entry: u64) -> String {
+    render(&analyze(&Program::from_bytes(image).unwrap(), entry).unwrap())
+}
+
+#[test]
+fn aapcs64_masked_predicate_and_spilled_store_operands() {
+    let image = include_bytes!("parity/fixtures/matrix-aapcs64-gcc-O0.elf");
+    let predicate = matrix_function(image, 0x40108c);
+    assert!(predicate.starts_with("_Bool ") && predicate.contains("(arg0 < arg1)"));
+    assert!(!predicate.contains("sp"));
+    let setter = matrix_function(image, 0x4010cc);
+    assert!(setter.starts_with("void ") && setter.contains("store32(arg0, arg1);"));
+    assert!(matrix_function(image, 0x4010f0).contains("return arg0;"));
+}

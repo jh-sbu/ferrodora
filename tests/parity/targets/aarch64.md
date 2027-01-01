@@ -124,6 +124,9 @@ compiler and calling-convention combinations:
   all six `AARCH64_golang.cspec` prototypes (`--abi go-abi-internal`, `go-abi0`,
   `go-gcwrite-batch`, `go-gcwrite-buffered`, `go-duffzero`, `go-duffcopy`).
 
+The [compiler matrix](../README.md#cross-compiled-matrices) adds 20 builds
+for little-endian v8A using the default AAPCS64 specification.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)
