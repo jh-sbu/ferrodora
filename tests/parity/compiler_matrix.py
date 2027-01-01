@@ -75,7 +75,14 @@ ARITH_FUNCTIONS = (
 )
 ARITH64 = Suite('matrix-arith', 'arith.c', '-m64', ARITH_FUNCTIONS)
 ARITH32 = Suite('matrix-arith32', 'arith.c', '-m32', ARITH_FUNCTIONS)
-FEATURE_SUITES = (ARITH64, ARITH32)
+CONTROL_FUNCTIONS = (
+    'classify_nested', 'clamp_cmov', 'short_circuit',
+    'sum_while', 'loop_break_continue', 'do_while_bits', 'nested_loops',
+    'switch_dense', 'switch_offset', 'irreducible_loop',
+)
+CONTROL64 = Suite('matrix-control', 'control.c', '-m64', CONTROL_FUNCTIONS)
+CONTROL32 = Suite('matrix-control32', 'control.c', '-m32', CONTROL_FUNCTIONS)
+FEATURE_SUITES = (ARITH64, ARITH32, CONTROL64, CONTROL32)
 SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64, WIN32, WIN64, O32, MIPS64, PPC32, PPC64,
           *FEATURE_SUITES)
 

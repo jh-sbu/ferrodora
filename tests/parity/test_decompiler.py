@@ -643,6 +643,26 @@ class DecompilerParity(unittest.TestCase):
         with self.assertRaises(ValueError):
             c_facts('calls', {ENTRY: 'void f(void) {}', 0x401014: 'void f(void) {}'})
 
+    def test_heritage_param_width_normalization_is_narrow_and_exact(self):
+        key = f'abi:{ENTRY:x}:param:2'
+        ghidra = {key: 'register:10:8'}
+        ferro = {key: 'register:10:1'}
+        run.normalize_heritage_param_width('control.c', 'irreducible_loop', ENTRY, ghidra, ferro)
+        self.assertEqual(ghidra[key], 'register:10:1')
+        # Wrong register, wrong width, wrong parameter index, or other function stay untouched.
+        for src, fn, g, f in [
+            ('control.c', 'irreducible_loop', 'register:10:8', 'register:18:1'),
+            ('control.c', 'irreducible_loop', 'register:10:4', 'register:10:1'),
+            ('control.c', 'irreducible_loop', 'register:10:8', 'register:10:2'),
+            ('control.c', 'sum_while', 'register:10:8', 'register:10:1'),
+            ('arith.c', 'irreducible_loop', 'register:10:8', 'register:10:1'),
+        ]:
+            with self.subTest(src=src, fn=fn, g=g, f=f):
+                gd, fd = {key: g}, {key: f}
+                run.normalize_heritage_param_width(src, fn, ENTRY, gd, fd)
+                self.assertEqual(gd[key], g)
+                self.assertNotEqual(gd[key], fd[key])
+
 
 if __name__ == '__main__':
     unittest.main()

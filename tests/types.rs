@@ -172,7 +172,7 @@ fn memory_phi_reaches_both_stored_inputs_and_the_load_is_signed() {
     let c = f.decompile();
     assert!(c.contains(&format!("uint32_t *v{id};")), "{c}");
     assert!(
-        c.contains("int32_t v") && c.contains("store64((sp - 0x8), (uintptr_t)arg1)"),
+        c.contains("int32_t v") && c.contains(&format!("v{id} = arg1;")),
         "{c}"
     );
 }

@@ -722,7 +722,8 @@ impl Function {
                         table.targets.len()
                     )?;
                     for (index, target) in table.targets.iter().enumerate() {
-                        writeln!(out, "case:{pc:x}:{index}={target:x}")?;
+                        let label = table.case_base.wrapping_add(index as u64);
+                        writeln!(out, "case:{pc:x}:{label}={target:x}")?;
                     }
                 }
                 Indirect::Unknown => writeln!(out, "{kind}:{pc:x}=?")?,

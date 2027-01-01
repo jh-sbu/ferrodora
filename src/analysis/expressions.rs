@@ -43,6 +43,8 @@ pub enum ExpressionKind {
     StackAdjust {
         delta: i64,
     },
+    /// Conditional select (`inputs[0] ? inputs[1] : inputs[2]`).
+    Select,
     Phi {
         block: u64,
         predecessors: Vec<Option<u64>>,
@@ -705,6 +707,7 @@ impl Expressions {
                     }
                     Definition::Extract { shift } => ExpressionKind::Extract { shift },
                     Definition::StackAdjust { delta, .. } => ExpressionKind::StackAdjust { delta },
+                    Definition::Select { .. } => ExpressionKind::Select,
                     Definition::Clobber { pc } => ExpressionKind::Clobber { pc },
                     Definition::Phi {
                         block,

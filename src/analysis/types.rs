@@ -526,6 +526,25 @@ impl Inference<'_> {
                 }
                 return;
             }
+            Definition::Select { .. } => {
+                if let &[_, t, f] = args {
+                    let mut has_zero = false;
+                    let mut has_one = false;
+                    let mut all_bool_const = true;
+                    for src in [t, f] {
+                        match self.ssa.values[src].constant {
+                            Some(0) => has_zero = true,
+                            Some(1) => has_one = true,
+                            _ => all_bool_const = false,
+                        }
+                        self.copy(id, src);
+                    }
+                    if all_bool_const && has_zero && has_one {
+                        self.facts[id].range = Range::Predicate;
+                    }
+                }
+                return;
+            }
             Definition::Op { opcode, .. } => opcode,
             Definition::Extract { shift: 0 } => {
                 if let Some(src) = original_view(self.ssa, id) {

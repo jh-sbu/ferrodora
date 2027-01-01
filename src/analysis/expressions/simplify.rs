@@ -132,7 +132,8 @@ pub(super) fn rewrite(
                     && let &[e0, e1] = get(eq_id).inputs.as_slice()
                     && let Op(lt_op @ (IntLess | IntSless)) = get(lt_id).kind
                     && let &[l0, l1] = get(lt_id).inputs.as_slice()
-                    && ((e0 == l0 && e1 == l1) || (e0 == l1 && e1 == l0))
+                    && ((same_operand(nodes, e0, l0) && same_operand(nodes, e1, l1))
+                        || (same_operand(nodes, e0, l1) && same_operand(nodes, e1, l0)))
                 {
                     expr.kind = Op(if lt_op == IntSless {
                         IntSlessequal
@@ -151,7 +152,8 @@ pub(super) fn rewrite(
                     && let &[e0, e1] = get(ne_id).inputs.as_slice()
                     && let Op(le_op @ (IntLessequal | IntSlessequal)) = get(le_id).kind
                     && let &[l0, l1] = get(le_id).inputs.as_slice()
-                    && ((e0 == l0 && e1 == l1) || (e0 == l1 && e1 == l0))
+                    && ((same_operand(nodes, e0, l0) && same_operand(nodes, e1, l1))
+                        || (same_operand(nodes, e0, l1) && same_operand(nodes, e1, l0)))
                 {
                     expr.kind = Op(if le_op == IntSlessequal {
                         IntSless
@@ -161,6 +163,23 @@ pub(super) fn rewrite(
                     expr.inputs = vec![l0, l1];
                     return None;
                 }
+            }
+        }
+        (Select, &[cond, when_true, when_false]) => {
+            if same_operand(nodes, when_true, when_false) && same(when_true) {
+                return Some(when_true);
+            }
+            if constant(cond) == Some(1) && same(when_true) {
+                return Some(when_true);
+            }
+            if constant(cond) == Some(0) && same(when_false) {
+                return Some(when_false);
+            }
+            if get(cond).kind == Op(BoolNegate)
+                && let &[inner] = get(cond).inputs.as_slice()
+            {
+                expr.inputs = vec![inner, when_false, when_true];
+                return None;
             }
         }
         (Op(IntRight), &[x, shift])
@@ -319,6 +338,16 @@ fn unwrap_ext(nodes: &[Option<Expression>], id: ValueId, width: u32) -> Option<V
     None
 }
 
+fn same_operand(nodes: &[Option<Expression>], a: ValueId, b: ValueId) -> bool {
+    if a == b {
+        return true;
+    }
+    let (Some(na), Some(nb)) = (nodes[a].as_ref(), nodes[b].as_ref()) else {
+        return false;
+    };
+    matches!((&na.kind, &nb.kind), (Constant(ca), Constant(cb)) if ca == cb && na.storage.size == nb.storage.size)
+}
+
 fn signed_flag_cmp(
     nodes: &[Option<Expression>],
     a: ValueId,
@@ -332,7 +361,9 @@ fn signed_flag_cmp(
             && let &[diff, zero] = get(sf_id).inputs.as_slice()
             && get(zero).kind == Constant(0)
             && get(diff).kind == Op(IntSub)
-            && get(diff).inputs.as_slice() == [x, y]
+            && let &[dx, dy] = get(diff).inputs.as_slice()
+            && same_operand(nodes, dx, x)
+            && same_operand(nodes, dy, y)
         {
             return Some((x, y));
         }
@@ -468,6 +499,62 @@ pub(super) fn phis(nodes: &[Option<Expression>], aliases: &mut [ValueId]) {
                     .is_some_and(|v| v.storage.size == storage.size)
             {
                 aliases[id] = first;
+            }
+        }
+    }
+    // Collapse multi-node invariant phi cycles (e.g. nested loops or irreducible
+    // two-entry cycles carrying an unmodified value or return address).
+    for root in 0..nodes.len() {
+        let root_id = resolve(aliases, root);
+        let Some(Expression {
+            kind: Phi { .. },
+            storage,
+            ..
+        }) = &nodes[root_id]
+        else {
+            continue;
+        };
+        let width = storage.size;
+        let mut group = Vec::new();
+        let mut in_group = std::collections::HashSet::new();
+        let mut stack = vec![root_id];
+        let mut external: Option<ValueId> = None;
+        let mut ok = true;
+        while let Some(cur) = stack.pop() {
+            let cur = resolve(aliases, cur);
+            if !in_group.insert(cur) {
+                continue;
+            }
+            if let Some(Expression {
+                kind: Phi { .. },
+                inputs,
+                storage,
+            }) = &nodes[cur]
+                && storage.size == width
+            {
+                group.push(cur);
+                for &inp in inputs {
+                    stack.push(inp);
+                }
+            } else {
+                in_group.remove(&cur);
+                if nodes[cur].as_ref().is_none_or(|v| v.storage.size != width) {
+                    ok = false;
+                    break;
+                }
+                match external {
+                    None => external = Some(cur),
+                    Some(prev) if prev == cur => {}
+                    Some(_) => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+        }
+        if ok && let Some(ext) = external {
+            for pid in group {
+                aliases[pid] = ext;
             }
         }
     }

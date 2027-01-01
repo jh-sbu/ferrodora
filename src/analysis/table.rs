@@ -12,6 +12,8 @@ pub struct JumpTable {
     pub entry_size: u32,
     /// Base added to sign-extended entries, absent for absolute pointers.
     pub relative_base: Option<u64>,
+    /// Case label offset when the selector was biased by `sel - case_base`.
+    pub case_base: u64,
     /// Destinations in zero-based slot order, including duplicates.
     pub targets: Vec<u64>,
 }
@@ -42,6 +44,19 @@ impl Ssa {
             // x86 SIB addressing can multiply an already scaled index by one.
             if let Some((input, 1)) = self.with_constant(id, IntMult) {
                 id = input;
+                continue;
+            }
+            // Forwarded stack-slot reloads preserve the spilled index across -O0 blocks.
+            if let Some(&[_, addr, forwarded]) = self.args(id, Load)
+                && self.values[addr].stack_offset.is_some()
+                && !matches!(
+                    self.values[forwarded].definition,
+                    Definition::Clobber { .. }
+                )
+                && self.values[forwarded].storage.map(|s| s.size)
+                    == self.values[id].storage.map(|s| s.size)
+            {
+                id = forwarded;
                 continue;
             }
             // After an EAX write, CMP EAX reads the low half of zero-extended
@@ -102,7 +117,7 @@ impl Ssa {
             let (diff, 0) = self.with_constant(eq, IntEqual)? else {
                 return None;
             };
-            let &[a, b] = self.args(diff, IntSub)? else {
+            let &[a, b] = self.args(self.unsigned(diff), IntSub)? else {
                 return None;
             };
             if self.unsigned(a) != index || self.values[b].constant != Some(limit) {
@@ -248,10 +263,30 @@ impl Function {
             }
             targets.push(dest);
         }
+        let base_id = ssa.unsigned(index);
+        let case_base = if let Some(&[_, rhs]) = ssa.args(base_id, IntSub)
+            && let Some(k) = ssa.values[rhs].constant
+        {
+            k
+        } else if let Some((_, k)) = ssa.with_constant(base_id, IntAdd)
+            && let Some(w) = ssa.values[base_id].storage.map(|s| s.size)
+            && (1..=8).contains(&w)
+        {
+            let wmask = u64::MAX >> (64 - 8 * w);
+            let signed = ((k << (64 - 8 * w)) as i64) >> (64 - 8 * w);
+            if signed < 0 {
+                0u64.wrapping_sub(k) & wmask
+            } else {
+                0
+            }
+        } else {
+            0
+        };
         Some(JumpTable {
             address,
             entry_size: size,
             relative_base,
+            case_base,
             targets,
         })
     }

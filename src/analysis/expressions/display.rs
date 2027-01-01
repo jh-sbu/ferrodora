@@ -141,6 +141,7 @@ impl Renderer<'_> {
                 Op(op) => write!(out, "{op}")?,
                 Extract { shift } => write!(out, "extract[{shift}]")?,
                 StackAdjust { delta } => write!(out, "adjust[{}]", displacement(delta))?,
+                Select => write!(out, "select")?,
                 Phi { block, .. } => write!(out, "phi@{block:#x}")?,
                 Result { .. } => unreachable!(),
             }

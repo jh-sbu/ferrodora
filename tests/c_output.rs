@@ -550,3 +550,53 @@ fn arith_matrix_recovers_division_shifts_widen_and_signed_comparisons() {
         "{fast_div}"
     );
 }
+
+#[test]
+fn control_matrix_recovers_cmov_offset_switches_spills_and_irreducible_flow() {
+    let gcc_o2 = include_bytes!("parity/fixtures/matrix-control-gcc-O2.elf");
+    let clamp = matrix_function(gcc_o2, 0x401060);
+    assert!(
+        clamp.starts_with("int32_t sub_401060(int32_t arg0, int32_t arg1, int32_t arg2)")
+            && clamp.contains(" ? ")
+            && !clamp.contains("pcode_cbranch")
+            && !clamp.contains("unknown_"),
+        "{clamp}"
+    );
+    let offset_sw = matrix_function(gcc_o2, 0x401250);
+    assert!(
+        offset_sw.contains("switch (")
+            && offset_sw.contains("default:")
+            && !offset_sw.contains("jump_indirect"),
+        "{offset_sw}"
+    );
+    let nested = matrix_function(gcc_o2, 0x401160);
+    assert!(
+        nested.starts_with("uint32_t sub_401160(uint32_t arg0, uint32_t arg1, int32_t arg2)")
+            && !nested.contains("in_stack_"),
+        "{nested}"
+    );
+
+    let clang_o0 = include_bytes!("parity/fixtures/matrix-control-clang-O0.elf");
+    let spilled_sw = matrix_function(clang_o0, 0x4013d0);
+    assert!(
+        spilled_sw.contains("switch (")
+            && !spilled_sw.contains("jump_indirect")
+            && !spilled_sw.contains("sp"),
+        "{spilled_sw}"
+    );
+    let irred = matrix_function(clang_o0, 0x4014b0);
+    assert!(
+        irred.contains("goto L_") && !irred.contains("sp") && !irred.contains("in_stack_"),
+        "{irred}"
+    );
+
+    // Mutated by-value cdecl stack parameter at -O0 hides private stack traffic.
+    let gcc32_o0 = include_bytes!("parity/fixtures/matrix-control32-gcc-O0.elf");
+    let do_while = matrix_function(gcc32_o0, 0x4011bb);
+    assert!(
+        do_while.starts_with("uint32_t sub_4011bb(uint32_t arg0)")
+            && do_while.contains("do {")
+            && !do_while.contains("sp"),
+        "{do_while}"
+    );
+}

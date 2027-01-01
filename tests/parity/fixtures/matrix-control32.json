@@ -1,0 +1,489 @@
+{
+  "versions": {
+    "gcc": "gcc (GCC) 16.2.1 20260810",
+    "clang": "clang version 23.1.4",
+    "ld.bfd": "GNU ld (GNU Binutils) 2.47",
+    "nm": "GNU nm (GNU Binutils) 2.47",
+    "strip": "GNU strip (GNU Binutils) 2.47"
+  },
+  "flags": [
+    "-std=c11",
+    "-m32",
+    "-ffreestanding",
+    "-fno-pie",
+    "-no-pie",
+    "-fno-stack-protector",
+    "-fno-asynchronous-unwind-tables",
+    "-fcf-protection=none",
+    "-nostdlib",
+    "-fuse-ld=bfd",
+    "-Wl,--build-id=none,-e,classify_nested,-Ttext=0x401000"
+  ],
+  "strip": [
+    "--strip-all"
+  ],
+  "source": "control.c",
+  "source_sha256": "39197bbbd7a7518d10b9b856d587cd7cb3f641bdabb9af46518cd69ef75cf466",
+  "builds": {
+    "matrix-control32-gcc-O0": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          123
+        ],
+        "clamp_cmov": [
+          "0x40107b",
+          33
+        ],
+        "short_circuit": [
+          "0x40109c",
+          102
+        ],
+        "sum_while": [
+          "0x401102",
+          74
+        ],
+        "loop_break_continue": [
+          "0x40114c",
+          111
+        ],
+        "do_while_bits": [
+          "0x4011bb",
+          61
+        ],
+        "nested_loops": [
+          "0x4011f8",
+          135
+        ],
+        "switch_dense": [
+          "0x40127f",
+          307
+        ],
+        "switch_offset": [
+          "0x4013b2",
+          294
+        ],
+        "irreducible_loop": [
+          "0x4014d8",
+          156
+        ]
+      },
+      "sha256": "64d9e623f7e88fad43863d5c07bbf3c6877fffb447bcdd00ad2ed6cce14f247c",
+      "stripped_sha256": "c33fcaa0927000533ce64ceed641edfb5544fac788580cfd5d208fe98ee3f302"
+    },
+    "matrix-control32-gcc-O1": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          85
+        ],
+        "clamp_cmov": [
+          "0x401055",
+          23
+        ],
+        "short_circuit": [
+          "0x40106c",
+          106
+        ],
+        "sum_while": [
+          "0x4010d6",
+          68
+        ],
+        "loop_break_continue": [
+          "0x40111a",
+          88
+        ],
+        "do_while_bits": [
+          "0x401172",
+          41
+        ],
+        "nested_loops": [
+          "0x40119b",
+          117
+        ],
+        "switch_dense": [
+          "0x401210",
+          163
+        ],
+        "switch_offset": [
+          "0x4012b3",
+          139
+        ],
+        "irreducible_loop": [
+          "0x40133e",
+          92
+        ]
+      },
+      "sha256": "a28d4ac3dd0bcc327861d22e10aaa31af0fe66d3758e3da9ba35ff12ad8986f1",
+      "stripped_sha256": "b907d0e1ee8bd1ac473eafa7ff331eaed72738022db286c5683c051387cb6854"
+    },
+    "matrix-control32-gcc-O2": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          103
+        ],
+        "clamp_cmov": [
+          "0x401070",
+          23
+        ],
+        "short_circuit": [
+          "0x401090",
+          109
+        ],
+        "sum_while": [
+          "0x401100",
+          70
+        ],
+        "loop_break_continue": [
+          "0x401150",
+          82
+        ],
+        "do_while_bits": [
+          "0x4011b0",
+          43
+        ],
+        "nested_loops": [
+          "0x4011e0",
+          111
+        ],
+        "switch_dense": [
+          "0x401250",
+          192
+        ],
+        "switch_offset": [
+          "0x401310",
+          172
+        ],
+        "irreducible_loop": [
+          "0x4013c0",
+          121
+        ]
+      },
+      "sha256": "8428704dd555d1bc08b426dd3253cf2ffcf6603b372e2cd2fd1e868a61496e72",
+      "stripped_sha256": "67c368e25dfcd2b7c9cdc714c22a37dd320666d7956724e592172b1dfd616e3e"
+    },
+    "matrix-control32-gcc-O3": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          103
+        ],
+        "clamp_cmov": [
+          "0x401070",
+          23
+        ],
+        "short_circuit": [
+          "0x401090",
+          109
+        ],
+        "sum_while": [
+          "0x401100",
+          70
+        ],
+        "loop_break_continue": [
+          "0x401150",
+          82
+        ],
+        "do_while_bits": [
+          "0x4011b0",
+          43
+        ],
+        "nested_loops": [
+          "0x4011e0",
+          481
+        ],
+        "switch_dense": [
+          "0x4013d0",
+          192
+        ],
+        "switch_offset": [
+          "0x401490",
+          172
+        ],
+        "irreducible_loop": [
+          "0x401540",
+          121
+        ]
+      },
+      "sha256": "0547ffd47588236f3566c887265181fc1c0de028a6f88fe7dc3648ba7a75de65",
+      "stripped_sha256": "191a25583ede54482a8ef5c695e499a7cfaa14b36d851e9feebcdf4c3b8e6f81"
+    },
+    "matrix-control32-gcc-Os": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          85
+        ],
+        "clamp_cmov": [
+          "0x401055",
+          24
+        ],
+        "short_circuit": [
+          "0x40106d",
+          73
+        ],
+        "sum_while": [
+          "0x4010b6",
+          46
+        ],
+        "loop_break_continue": [
+          "0x4010e4",
+          61
+        ],
+        "do_while_bits": [
+          "0x401121",
+          40
+        ],
+        "nested_loops": [
+          "0x401149",
+          71
+        ],
+        "switch_dense": [
+          "0x401190",
+          134
+        ],
+        "switch_offset": [
+          "0x401216",
+          117
+        ],
+        "irreducible_loop": [
+          "0x40128b",
+          78
+        ]
+      },
+      "sha256": "841637a1e1148520bc54d841416dfd50936d7f9f0f213ded4e588e1b4317582b",
+      "stripped_sha256": "639bbdf1740995eda56a42f465b888c2eae5c0c1a9e87655dacddc14cf9141c1"
+    },
+    "matrix-control32-clang-O0": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          146
+        ],
+        "clamp_cmov": [
+          "0x4010a0",
+          73
+        ],
+        "short_circuit": [
+          "0x4010f0",
+          101
+        ],
+        "sum_while": [
+          "0x401160",
+          83
+        ],
+        "loop_break_continue": [
+          "0x4011c0",
+          131
+        ],
+        "do_while_bits": [
+          "0x401250",
+          65
+        ],
+        "nested_loops": [
+          "0x4012a0",
+          141
+        ],
+        "switch_dense": [
+          "0x401330",
+          218
+        ],
+        "switch_offset": [
+          "0x401410",
+          210
+        ],
+        "irreducible_loop": [
+          "0x4014f0",
+          153
+        ]
+      },
+      "sha256": "56748b2fd09c1bdf7f8a2b1b3ac19346e1273a5874f52aa5c8f26f724cd317c3",
+      "stripped_sha256": "f467a38cd60fa8f268ddddbf6787a80790362e7c7bcbadd372cd2e47ec9024c5"
+    },
+    "matrix-control32-clang-O1": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          78
+        ],
+        "clamp_cmov": [
+          "0x401050",
+          23
+        ],
+        "short_circuit": [
+          "0x401070",
+          74
+        ],
+        "sum_while": [
+          "0x4010c0",
+          59
+        ],
+        "loop_break_continue": [
+          "0x401100",
+          78
+        ],
+        "do_while_bits": [
+          "0x401150",
+          43
+        ],
+        "nested_loops": [
+          "0x401180",
+          103
+        ],
+        "switch_dense": [
+          "0x4011f0",
+          136
+        ],
+        "switch_offset": [
+          "0x401280",
+          116
+        ],
+        "irreducible_loop": [
+          "0x401300",
+          84
+        ]
+      },
+      "sha256": "35d551cf21bdbfe776506f4f2bb1b6c6245f82f73831a89626e115a47507ae01",
+      "stripped_sha256": "5c25f4e8f794090636581007fb877ea4a42df609663c5b2580095631d519ef60"
+    },
+    "matrix-control32-clang-O2": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          78
+        ],
+        "clamp_cmov": [
+          "0x401050",
+          23
+        ],
+        "short_circuit": [
+          "0x401070",
+          74
+        ],
+        "sum_while": [
+          "0x4010c0",
+          137
+        ],
+        "loop_break_continue": [
+          "0x401150",
+          78
+        ],
+        "do_while_bits": [
+          "0x4011a0",
+          43
+        ],
+        "nested_loops": [
+          "0x4011d0",
+          221
+        ],
+        "switch_dense": [
+          "0x4012b0",
+          136
+        ],
+        "switch_offset": [
+          "0x401340",
+          116
+        ],
+        "irreducible_loop": [
+          "0x4013c0",
+          84
+        ]
+      },
+      "sha256": "debd4cabf71267fb6597a317ed37427420aaf86d9cfe016ce781ed442d46766b",
+      "stripped_sha256": "f81c5823e383bd437a8353d16e92b75310e638f4e8a91bb4df5f44f4dd63b6e6"
+    },
+    "matrix-control32-clang-O3": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          78
+        ],
+        "clamp_cmov": [
+          "0x401050",
+          23
+        ],
+        "short_circuit": [
+          "0x401070",
+          76
+        ],
+        "sum_while": [
+          "0x4010c0",
+          155
+        ],
+        "loop_break_continue": [
+          "0x401160",
+          80
+        ],
+        "do_while_bits": [
+          "0x4011b0",
+          43
+        ],
+        "nested_loops": [
+          "0x4011e0",
+          345
+        ],
+        "switch_dense": [
+          "0x401340",
+          138
+        ],
+        "switch_offset": [
+          "0x4013d0",
+          118
+        ],
+        "irreducible_loop": [
+          "0x401450",
+          84
+        ]
+      },
+      "sha256": "5f39ba80cbb5a0fdf109be8d10f1e1eb8fc290aa703eb1f93587e0c546f9ff47",
+      "stripped_sha256": "d83d59e61450f460713fd3aa409fe06b155dc7cbe1367e34bca6dce68782e9b8"
+    },
+    "matrix-control32-clang-Os": {
+      "entries": {
+        "classify_nested": [
+          "0x401000",
+          77
+        ],
+        "clamp_cmov": [
+          "0x40104d",
+          23
+        ],
+        "short_circuit": [
+          "0x401064",
+          74
+        ],
+        "sum_while": [
+          "0x4010ae",
+          48
+        ],
+        "loop_break_continue": [
+          "0x4010de",
+          73
+        ],
+        "do_while_bits": [
+          "0x401127",
+          37
+        ],
+        "nested_loops": [
+          "0x40114c",
+          77
+        ],
+        "switch_dense": [
+          "0x401199",
+          138
+        ],
+        "switch_offset": [
+          "0x401223",
+          116
+        ],
+        "irreducible_loop": [
+          "0x401297",
+          84
+        ]
+      },
+      "sha256": "4f45a8fca66f3799e05034e6d7eb534a525e80f22d2805c7d6299c1f27ee1364",
+      "stripped_sha256": "5a34154bb29aba09686bc38b6b49dcad46fe4ae75b016507df2ab29e7c7d50ee"
+    }
+  }
+}

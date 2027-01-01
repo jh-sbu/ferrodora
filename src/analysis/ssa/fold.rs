@@ -120,6 +120,25 @@ fn evaluate(
                 other => other,
             };
         }
+        Definition::Select { .. } => {
+            let [cond, when_true, when_false] = v.inputs[..] else {
+                return Unknown;
+            };
+            return match facts[cond] {
+                Known(1) => facts[when_true],
+                Known(0) => facts[when_false],
+                Pending => Pending,
+                _ => {
+                    if facts[when_true] == facts[when_false]
+                        && matches!(facts[when_true], Known(_) | Stack(_))
+                    {
+                        facts[when_true]
+                    } else {
+                        Unknown
+                    }
+                }
+            };
+        }
         Definition::Op { opcode, .. } => opcode,
         _ => return Unknown,
     };

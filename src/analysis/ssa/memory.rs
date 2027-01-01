@@ -589,6 +589,9 @@ fn compute_stack_derived(graph: &Ssa) -> Vec<bool> {
                 | Definition::Clobber { .. }
                 | Definition::Extract { .. }
                 | Definition::StackAdjust { .. } => true,
+                Definition::Select { .. } => {
+                    u.inputs.get(1) == Some(&id) || u.inputs.get(2) == Some(&id)
+                }
                 Definition::Op { opcode, .. } => match opcode {
                     Opcode::Copy
                     | Opcode::Cast

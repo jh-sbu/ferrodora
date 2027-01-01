@@ -3,13 +3,13 @@ use super::*;
 use ExpressionKind::{Constant, Op};
 use Opcode::{
     BoolNegate, BoolOr, Branchind, IntAdd, IntEqual, IntLeft, IntLess, IntLessequal, IntMult,
-    IntSext, IntZext,
+    IntSext, IntSub, IntZext,
 };
 
 #[derive(Clone, Copy)]
 pub(super) struct Dispatch {
     pub load: ValueId,
-    selector: ValueId,
+    pub selector: ValueId,
 }
 
 pub(super) struct Switch {
@@ -36,7 +36,7 @@ fn unscale(s: &Statements, id: ValueId, op: Opcode, constant: u64) -> Option<Val
     }
     if s.values[&b].kind == Constant(constant) {
         Some(a)
-    } else if op != IntLeft && s.values[&a].kind == Constant(constant) {
+    } else if !matches!(op, IntLeft | IntSub) && s.values[&a].kind == Constant(constant) {
         Some(b)
     } else {
         None
@@ -140,7 +140,9 @@ impl Emitter<'_> {
                 && !self.seen.contains(&site)
                 && self.blocks[&site].code.is_empty()
                 && f.ssa.predecessors[&site] == [prev]
-                && self.statements.edges[&(Some(prev), site)].is_empty()
+                && self.statements.edges[&(Some(prev), site)]
+                    .iter()
+                    .all(|a| self.omitted.contains(&a.local))
             {
                 chain.push(site);
                 if let Some(d) = self.switches.get(&site) {
@@ -181,7 +183,26 @@ impl Emitter<'_> {
             unreachable!()
         };
         let join = self.structure.post_dominators.parent(head);
-        self.line(depth, format!("switch ({}) {{", self.expr(sw.selector)));
+        let (selector, case_base) = if sw.slots && table.case_base != 0 {
+            let s = &self.statements;
+            let sel = unsigned(s, sw.selector);
+            let w = s.values[&sel].storage.size;
+            let neg = if (1..=8).contains(&w) {
+                0u64.wrapping_sub(table.case_base) & (u64::MAX >> (64 - 8 * w))
+            } else {
+                0
+            };
+            if let Some(orig) = unscale(s, sel, IntSub, table.case_base)
+                .or_else(|| (neg != 0).then(|| unscale(s, sel, IntAdd, neg)).flatten())
+            {
+                (orig, table.case_base)
+            } else {
+                (sw.selector, 0)
+            }
+        } else {
+            (sw.selector, 0)
+        };
+        self.line(depth, format!("switch ({}) {{", self.expr(selector)));
         let mut groups = BTreeMap::<u64, Vec<usize>>::new();
         for (slot, &target) in table.targets.iter().enumerate() {
             groups.entry(target).or_default().push(slot);
@@ -189,7 +210,8 @@ impl Emitter<'_> {
         for (target, slots) in groups {
             if sw.slots {
                 for slot in slots {
-                    self.line(depth + 1, format!("case {slot}:"));
+                    let label = case_base.wrapping_add(slot as u64);
+                    self.line(depth + 1, format!("case {label}:"));
                 }
             } else {
                 self.line(depth + 1, format!("case {target:#x}:"));

@@ -250,3 +250,26 @@ fn dot_uses_the_dispatch_instruction_even_in_a_longer_block() {
     assert!(dot.contains("b0 -> ba [label=\"case 0\"]"));
     assert!(!dot.contains("unknown jump"));
 }
+
+#[test]
+fn offset_base_and_spilled_index_switches_recover_case_labels() {
+    let gcc_o2 =
+        Program::from_bytes(include_bytes!("parity/fixtures/matrix-control-gcc-O2.elf")).unwrap();
+    let f = analyze(&gcc_o2, 0x401250).unwrap();
+    let Indirect::Table(table) = &f.indirect[&0x40125c] else {
+        panic!("expected recovered jump table");
+    };
+    assert_eq!(table.case_base, 10);
+    assert_eq!(table.targets.len(), 8);
+
+    let clang_o0 = Program::from_bytes(include_bytes!(
+        "parity/fixtures/matrix-control-clang-O0.elf"
+    ))
+    .unwrap();
+    let f = analyze(&clang_o0, 0x4013d0).unwrap();
+    let Indirect::Table(table) = &f.indirect[&0x4013fe] else {
+        panic!("expected recovered spilled-index jump table");
+    };
+    assert_eq!(table.case_base, 10);
+    assert_eq!(table.targets.len(), 8);
+}

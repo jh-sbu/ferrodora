@@ -214,15 +214,36 @@ fn cli_matches_api_and_recovery_does_not_mutate_ssa() {
 
 #[test]
 fn repeated_conditional_writes_do_not_duplicate_unknown_sources() {
-    // mov rax,rdi / cmovz rax,rax ... / ret
-    let mut code = vec![0x48, 0x89, 0xf8];
+    // Self-cmov folds completely without emitting CBRANCH or unknown@.
+    let mut same = vec![0x48, 0x89, 0xf8];
     for _ in 0..16 {
-        code.extend([0x48, 0x0f, 0x44, 0xc0]);
+        same.extend([0x48, 0x0f, 0x44, 0xc0]);
     }
-    code.push(0xc3);
-    let text = render(&raw(&code));
-    assert_eq!(text.matches("unknown@").count(), 16);
-    assert_eq!(text.matches("CBRANCH(").count(), 16);
+    same.push(0xc3);
+    let text = render(&raw(&same));
+    assert_eq!(text.matches("unknown@").count(), 0);
+    assert_eq!(text.matches("CBRANCH(").count(), 0);
+    assert!(text.contains("return arg0:8"), "{text}");
+
+    // Repeated distinct cmovz rax, rsi lowers linearly to select ops.
+    let mut distinct = vec![0x48, 0x89, 0xf8];
+    for _ in 0..16 {
+        distinct.extend([0x48, 0x0f, 0x44, 0xc6]);
+    }
+    distinct.push(0xc3);
+    let text = render(&raw(&distinct));
+    assert_eq!(text.matches("unknown@").count(), 0);
+    assert_eq!(text.matches("CBRANCH(").count(), 0);
+    assert_eq!(text.matches("select:8(").count(), 16, "{text}");
+
+    // Repeated partial-register updates still name each clobber once.
+    let mut partial = vec![0x48, 0x89, 0xf8];
+    for _ in 0..16 {
+        partial.extend([0x88, 0xf0]); // mov al, dh
+    }
+    partial.push(0xc3);
+    let text = render(&raw(&partial));
+    assert_eq!(text.matches("unknown@").count(), 1, "{text}");
 }
 
 #[test]

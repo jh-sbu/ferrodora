@@ -830,6 +830,18 @@ FEATURE_SPECS = {
         'scmp_gt': semantic.FunctionSpec('scmp_gt', 'bool', ('i32', 'i32')),
         'ucmp_le': semantic.FunctionSpec('ucmp_le', 'bool', ('u32', 'u32')),
     },
+    'control.c': {
+        'classify_nested': semantic.FunctionSpec('classify_nested', 'i32', ('i32', 'i32')),
+        'clamp_cmov': semantic.FunctionSpec('clamp_cmov', 'i32', ('i32', 'i32', 'i32')),
+        'short_circuit': semantic.FunctionSpec('short_circuit', 'u32', ('u32', 'u32', 'u32')),
+        'sum_while': semantic.FunctionSpec('sum_while', 'u32', ('u32', 'u32')),
+        'loop_break_continue': semantic.FunctionSpec('loop_break_continue', 'u32', ('u32', 'u32', 'u32')),
+        'do_while_bits': semantic.FunctionSpec('do_while_bits', 'u32', ('u32',)),
+        'nested_loops': semantic.FunctionSpec('nested_loops', 'u32', ('u32', 'u32', 'u32')),
+        'switch_dense': semantic.FunctionSpec('switch_dense', 'u32', ('u32', 'u32', 'u32')),
+        'switch_offset': semantic.FunctionSpec('switch_offset', 'u32', ('i32', 'u32', 'u32')),
+        'irreducible_loop': semantic.FunctionSpec('irreducible_loop', 'u32', ('u32', 'u32', 'u32')),
+    },
 }
 STRUCTURAL_EXPLANATIONS = {
     ('arith.c', 'div_const_s'): 'Ghidra folds signed magic-multiplier division via RuleDivOpt while Ferrodora preserves the exact high-half multiply and shift.',
@@ -842,6 +854,16 @@ STRUCTURAL_EXPLANATIONS = {
     ('arith.c', 'mul_neg_not'): 'Commutative/algebraic multiply operand ordering and negation spelling (~a vs a^-1) differ structurally.',
     ('arith.c', 'bit_ops'): 'Commutative bitwise OR/AND/XOR operand grouping differs structurally.',
     ('arith.c', 'narrow_sext_i16'): 'Explicit 16-bit narrowing cast before sign extension uses distinct cast spelling.',
+    ('control.c', 'classify_nested'): 'Nested branch structuring, early-return vs join-variable layout, and LEA strength-reduced arithmetic spelling differ structurally.',
+    ('control.c', 'clamp_cmov'): 'Ghidra lowers CMOVcc into conditional assignments while Ferrodora emits fixed-width ternary select expressions.',
+    ('control.c', 'short_circuit'): 'Short-circuit &&/|| branch ordering and guarded division expression grouping differ structurally.',
+    ('control.c', 'sum_while'): 'Loop structuring (do-while with repeat guard vs while/for), induction-variable naming, and LEA arithmetic spelling differ structurally.',
+    ('control.c', 'loop_break_continue'): 'Multi-exit continue/break structuring and repeat-flag edge lowering differ structurally from Ghidra.',
+    ('control.c', 'do_while_bits'): 'Post-test loop latch lowering (repeat guard and temporary copies) differs structurally from Ghidra.',
+    ('control.c', 'nested_loops'): 'Nested loop structuring, unrolled epilogue branches, and induction-variable updates differ structurally from Ghidra.',
+    ('control.c', 'switch_dense'): 'Switch case-body arithmetic spelling and -O0 branch-ladder vs jump-table structuring differ structurally.',
+    ('control.c', 'switch_offset'): 'Offset-base switch selector subtraction (x - 10 vs case 10..17 labels) and case-body arithmetic spelling differ structurally.',
+    ('control.c', 'irreducible_loop'): 'Two-entry irreducible loop label placement and edge-copy lowering differ structurally from Ghidra.',
 }
 MATRIX_TARGETS = {
     compiler_matrix.AMD64: SYSV,
@@ -859,6 +881,8 @@ MATRIX_TARGETS = {
     compiler_matrix.PPC64: PPC64,
     compiler_matrix.ARITH64: SYSV,
     compiler_matrix.ARITH32: CDECL,
+    compiler_matrix.CONTROL64: SYSV,
+    compiler_matrix.CONTROL32: CDECL,
 }
 for suite, model in MATRIX_TARGETS.items():
     manifest = json.loads(suite.manifest.read_text())
@@ -1001,6 +1025,25 @@ def storage_facts(target, addr, output, code):
     return {f'abi:{addr:x}:{key}': value for key, value in fields.items()}
 
 
+# Documented Ghidra Heritage subregister-widening cases: when a parameter is
+# only read as a 1-byte register (e.g. `test dl, 1`) and a later unrelated
+# write overwrites the 64-bit container (`RDX`), Ghidra's Heritage widens the
+# input to 8 bytes while Ferrodora keeps the exact 1-byte hardware width.
+HERITAGE_NARROW_PARAMS = {
+    ('control.c', 'irreducible_loop'): (2, 'register:10'),
+}
+
+
+def normalize_heritage_param_width(source, fn_name, addr, ghidra, ferro):
+    rule = HERITAGE_NARROW_PARAMS.get((source, fn_name))
+    if not rule:
+        return
+    idx, prefix = rule
+    key = f'abi:{addr:x}:param:{idx}'
+    if ghidra.get(key) == f'{prefix}:8' and ferro.get(key) == f'{prefix}:1':
+        ghidra[key] = ferro[key]
+
+
 def compare_decompilation(kind, binary, fixture, ghidra, ferro, *, verify_all_semantics=False):
     target = ANALYSIS[kind]
     # Both Windows compiler IDs decompile the same PE and have the same pinned entries.
@@ -1048,6 +1091,7 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro, *, verify_all_se
                     ferro.pop(body_key)
                     ghidra[f'c:{addr:x}:semantic'] = note
                     ferro[f'c:{addr:x}:semantic'] = note
+                    normalize_heritage_param_width(suite.source, fn_name, addr, ghidra, ferro)
                 else:
                     ghidra[f'c:{addr:x}:semantic'] = 'PASS'
                     ferro[f'c:{addr:x}:semantic'] = 'FAIL: ' + res.detail
@@ -1081,8 +1125,20 @@ def matrix_flow(command, entries):
     for addr, size in entries.items():
         flow = parse_facts(repeat([*command, hex(addr)]).splitlines())
         flow[f'entry:{addr:x}'] = flow.pop('entry')
-        ranges = {k: v for k, v in flow.items() if k.startswith('range:')}
-        if ranges != {f'range:{addr:x}': f'{addr + size - 1:x}'} or facts.keys() & flow.keys():
+        ranges = sorted(
+            (int(k.removeprefix('range:'), 16), int(v, 16))
+            for k, v in flow.items()
+            if k.startswith('range:')
+        )
+        end = addr + size - 1
+        valid = (
+            bool(ranges)
+            and ranges[0][0] == addr
+            and ranges[-1][1] == end
+            and all(addr <= s <= e <= end for s, e in ranges)
+            and all(a[1] < b[0] for a, b in zip(ranges, ranges[1:]))
+        )
+        if not valid or facts.keys() & flow.keys():
             raise ValueError(f'unexpected function boundaries at {addr:#x}')
         facts.update(flow)
     return facts

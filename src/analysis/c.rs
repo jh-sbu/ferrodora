@@ -156,7 +156,9 @@ impl Emitter<'_> {
             }
         }
         for a in &self.statements.edges[&(from, to)] {
-            self.lines.push(Line::Code(depth, self.assignment(a)));
+            if !self.omitted.contains(&a.local) {
+                self.lines.push(Line::Code(depth, self.assignment(a)));
+            }
         }
     }
 
@@ -168,7 +170,9 @@ impl Emitter<'_> {
     // Constant propagation can leave a diamond with no surviving work.
     // Skip only single-entry, straight-line arms with no edge copies.
     fn empty_arm(&self, head: u64, arm: u64, join: Option<u64>) -> bool {
-        if !self.statements.edges[&(Some(head), arm)].is_empty()
+        if self.statements.edges[&(Some(head), arm)]
+            .iter()
+            .any(|a| !self.omitted.contains(&a.local))
             || (self.function.blocks[&head].jump == Some(arm)
                 && !self.blocks[&head].taken.is_empty())
         {
@@ -181,7 +185,9 @@ impl Emitter<'_> {
         self.function.ssa.predecessors[&arm] == [head]
             && self.blocks[&arm].code.is_empty()
             && self.function.blocks[&arm].successors().eq([end])
-            && self.statements.edges[&(Some(arm), end)].is_empty()
+            && self.statements.edges[&(Some(arm), end)]
+                .iter()
+                .all(|a| self.omitted.contains(&a.local))
     }
 
     // True means execution can fall through to stop. Every other path
@@ -318,7 +324,9 @@ impl Emitter<'_> {
             self.path(inside, Some(head), depth + 1, false);
             self.line(depth, "}");
         } else if inside == head && self.structure.loops[&head].latches == [test] {
-            let copies = !self.statements.edges[&(Some(test), head)].is_empty()
+            let copies = self.statements.edges[&(Some(test), head)]
+                .iter()
+                .any(|a| !self.omitted.contains(&a.local))
                 || !self.blocks[&test].taken.is_empty();
             if copies {
                 self.declarations.push(format!("_Bool repeat_{head:x};"));

@@ -215,7 +215,9 @@ impl Function {
         loop {
             let value = &self.ssa.values[id];
             match value.definition {
-                Definition::Op { pc, index, .. } => return Some((pc, index)),
+                Definition::Op { pc, index, .. } | Definition::Select { pc, index } => {
+                    return Some((pc, index));
+                }
                 Definition::Extract { .. } => id = value.inputs[0],
                 // Predicated and partial writes can share both sources with
                 // the next write. Name the unknown value at the update to

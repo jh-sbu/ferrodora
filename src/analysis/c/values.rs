@@ -172,6 +172,20 @@ impl Emitter<'_> {
                     pending.push(Text(format!(" + ({delta})))")));
                     pending.push(Value(args[0]));
                 }
+                Select
+                    if let &[cond, when_true, when_false] = args.as_slice()
+                        && size <= 8
+                        && width(when_true) <= 8
+                        && width(when_false) <= 8 =>
+                {
+                    out.push_str("((");
+                    pending.push(Text(")".into()));
+                    pending.push(Value(when_false));
+                    pending.push(Text(" : ".into()));
+                    pending.push(Value(when_true));
+                    pending.push(Text(") ? ".into()));
+                    pending.push(Value(cond));
+                }
                 Op(IntZext | IntSext | Cast | Copy)
                     if args.len() == 1 && size <= 8 && width(args[0]) <= 8 =>
                 {
@@ -277,10 +291,11 @@ impl Emitter<'_> {
                     }));
                     pending.push(operand(a));
                 }
-                Op(_) | Extract { .. } => {
+                Op(_) | Extract { .. } | Select => {
                     let name = match node.kind {
                         Op(op) => helper(op, size),
                         Extract { shift } => format!("extract_{shift}_{size}"),
+                        Select => format!("pcode_select_{size}"),
                         _ => unreachable!(),
                     };
                     write!(out, "{name}(").unwrap();

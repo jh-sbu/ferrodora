@@ -44,6 +44,11 @@ pub enum Definition {
         pc: u64,
         delta: i64,
     },
+    /// Conditional register assignment (`cond ? when_true : when_false`).
+    Select {
+        pc: u64,
+        index: usize,
+    },
     /// A partial write, predicated assignment or unknown side effect.
     Clobber {
         pc: u64,
@@ -155,9 +160,8 @@ impl Ssa {
         None
     }
 
-    // Backward consumed-byte demand on a little-endian input value.
-    // Returns the narrowest power-of-two low-byte width required by all live
-    // uses (ignoring private stack spills when the frame has not escaped).
+    // Backward consumed-byte demand on a little-endian input value (iterative
+    // least fixed point so loop-carried phis preserve narrow downstream demand).
     pub(super) fn consumed_input_bytes(
         &self,
         id: ValueId,
@@ -171,127 +175,233 @@ impl Ssa {
         let mut pinned = HashSet::new();
         pinned.extend(self.returns.values().copied());
         pinned.extend(self.call_inputs.values().flatten().copied());
-        let mut memo = vec![None; self.values.len()];
-        let need = self.consumed_bytes(id, live, frame_escaped, &pinned, &mut memo);
-        (need > 0 && need < size).then_some(need)
-    }
-
-    fn consumed_bytes(
-        &self,
-        id: ValueId,
-        live: &[bool],
-        frame_escaped: bool,
-        pinned: &HashSet<ValueId>,
-        memo: &mut [Option<u32>],
-    ) -> u32 {
-        let size = self.values[id].storage.map_or(0, |s| s.size);
-        if size == 0 {
-            return 0;
-        }
-        if let Some(cached) = memo[id] {
-            return if cached == 0 { size } else { cached };
-        }
-        if pinned.contains(&id) {
-            memo[id] = Some(size);
-            return size;
-        }
-        // Mark as active (0) so cycles conservatively demand the full width.
-        memo[id] = Some(0);
-        let mut need = 0u32;
-        for &user in &self.values[id].users {
-            let u = &self.values[user];
-            // live_values skips INT_ZEXT/INT_SEXT bypassed by original_view;
-            // still walk through INT_ZEXT so live extracts on its output count.
-            if !live[user]
-                && !matches!(
-                    u.definition,
-                    Definition::Op {
-                        opcode: Opcode::IntZext,
-                        ..
-                    }
-                )
-            {
+        let mut cone = Vec::new();
+        let mut in_cone = HashSet::new();
+        let mut work = VecDeque::from([id]);
+        while let Some(v) = work.pop_front() {
+            if !in_cone.insert(v) {
                 continue;
             }
-            let demand = match u.definition {
-                Definition::Op {
-                    opcode: Opcode::Store,
-                    ..
-                } if !frame_escaped
-                    && u.inputs.get(2) == Some(&id)
-                    && u.inputs.get(1) != Some(&id)
-                    && u.inputs
-                        .get(1)
-                        .is_some_and(|&a| self.values[a].stack_offset.is_some_and(|o| o < 0)) =>
+            cone.push(v);
+            for &user in &self.values[v].users {
+                let u = &self.values[user];
+                if !live[user]
+                    && !matches!(
+                        u.definition,
+                        Definition::Op {
+                            opcode: Opcode::IntZext,
+                            ..
+                        }
+                    )
                 {
-                    0
+                    continue;
                 }
-                Definition::Extract { shift: 0 } => {
-                    let k = u.storage.map_or(size, |s| s.size);
-                    k.min(self.consumed_bytes(user, live, frame_escaped, pinned, memo))
-                }
-                Definition::Op {
-                    opcode: Opcode::Subpiece,
-                    ..
-                } if u.inputs.first() == Some(&id)
-                    && u.inputs.get(1).and_then(|&o| self.values[o].constant) == Some(0) =>
-                {
-                    let k = u.storage.map_or(size, |s| s.size);
-                    k.min(self.consumed_bytes(user, live, frame_escaped, pinned, memo))
-                }
-                Definition::Op {
-                    opcode: Opcode::IntZext,
-                    ..
-                } => size.min(self.consumed_bytes(user, live, frame_escaped, pinned, memo)),
-                Definition::Op {
-                    opcode: Opcode::Copy | Opcode::Cast,
-                    ..
-                } => self.consumed_bytes(user, live, frame_escaped, pinned, memo),
-                Definition::Op {
-                    opcode: Opcode::Load,
-                    ..
-                } if u.inputs.get(2) == Some(&id) && u.inputs.get(1) != Some(&id) => {
-                    self.consumed_bytes(user, live, frame_escaped, pinned, memo)
-                }
-                Definition::Op {
-                    opcode:
-                        Opcode::IntAdd
-                        | Opcode::IntSub
-                        | Opcode::IntAnd
-                        | Opcode::IntOr
-                        | Opcode::IntXor
-                        | Opcode::IntMult
-                        | Opcode::IntNegate
-                        | Opcode::Int2Comp,
-                    ..
-                } => self.consumed_bytes(user, live, frame_escaped, pinned, memo),
-                Definition::Op {
-                    opcode: Opcode::IntLeft,
-                    ..
-                } if u.inputs.first() == Some(&id) && u.inputs.get(1) != Some(&id) => {
-                    self.consumed_bytes(user, live, frame_escaped, pinned, memo)
-                }
-                _ => size,
-            };
-            need = need.max(demand.min(size));
-            if need == size {
-                break;
+                work.push_back(user);
             }
         }
-        let result = match need {
+        let mut demand = HashMap::<ValueId, u32>::with_capacity(cone.len());
+        for &v in &cone {
+            let v_size = self.values[v].storage.map_or(0, |s| s.size);
+            demand.insert(v, if pinned.contains(&v) { v_size } else { 0 });
+        }
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &v in &cone {
+                let v_size = self.values[v].storage.map_or(0, |s| s.size);
+                if v_size == 0 {
+                    continue;
+                }
+                let mut need = demand[&v];
+                if need >= v_size {
+                    continue;
+                }
+                for &user in &self.values[v].users {
+                    let u = &self.values[user];
+                    // Operations folded to a compile-time constant (e.g. `xor edx, edx` -> 0)
+                    // do not depend on any bytes of their operands.
+                    if u.constant.is_some() {
+                        continue;
+                    }
+                    if !live[user]
+                        && !matches!(
+                            u.definition,
+                            Definition::Op {
+                                opcode: Opcode::IntZext,
+                                ..
+                            }
+                        )
+                    {
+                        continue;
+                    }
+                    let u_size = u.storage.map_or(0, |s| s.size);
+                    let u_need = demand.get(&user).copied().unwrap_or(u_size);
+                    let edge = match u.definition {
+                        Definition::Op {
+                            opcode: Opcode::Store,
+                            ..
+                        } if !frame_escaped
+                            && u.inputs.get(2) == Some(&v)
+                            && u.inputs.get(1) != Some(&v)
+                            && u.inputs.get(1).is_some_and(|&a| {
+                                self.values[a].stack_offset.is_some_and(|o| o < 0)
+                            }) =>
+                        {
+                            0
+                        }
+                        Definition::Extract { shift: 0 } => {
+                            // `movzx eax, al; test eax, eax` (`zext(sub(x, 0))` consumed
+                            // at full width) is equivalent to `x & mask` at the wider width,
+                            // matching Ghidra's RuleSubZext / RuleSubvarAnd.
+                            let zext_mask = !u.users.is_empty()
+                                && u.users.iter().all(|&uz| {
+                                    !live[uz]
+                                        || (matches!(
+                                            self.values[uz].definition,
+                                            Definition::Op {
+                                                opcode: Opcode::IntZext,
+                                                ..
+                                            }
+                                        ) && demand.get(&uz).copied().unwrap_or(v_size)
+                                            > u_size)
+                                });
+                            // Sub-byte constant mask tests on a wider register op or copy
+                            // (e.g. `xor esi, r8d; test r8b, 3` or `mov eax, edx; test al, 1`)
+                            // keep the full width in Ghidra when testing via a unique temp,
+                            // whereas a 1-byte register write (`and bl, 3`) narrows to 1 byte.
+                            let mut base = v;
+                            while let Definition::Op {
+                                opcode: Opcode::IntZext,
+                                ..
+                            } = self.values[base].definition
+                                && let &[inner] = self.values[base].inputs.as_slice()
+                            {
+                                base = inner;
+                            }
+                            let partial_mask = u_size < v_size
+                                && matches!(
+                                    self.values[base].definition,
+                                    Definition::Op {
+                                        opcode: Opcode::Copy
+                                            | Opcode::IntXor
+                                            | Opcode::IntAnd
+                                            | Opcode::IntOr
+                                            | Opcode::IntAdd
+                                            | Opcode::IntSub,
+                                        ..
+                                    }
+                                )
+                                && !u.users.is_empty()
+                                && u.users.iter().all(|&uz| {
+                                    !live[uz]
+                                        || (matches!(
+                                            self.values[uz].definition,
+                                            Definition::Op {
+                                                opcode: Opcode::IntAnd,
+                                                ..
+                                            }
+                                        ) && (self.values[uz]
+                                            .storage
+                                            .is_some_and(|s| s.space == UNIQUE)
+                                            || base != v)
+                                            && self.values[uz].inputs.iter().any(|&mi| {
+                                                self.values[mi].constant.is_some_and(|m| {
+                                                    m >= 1 && m < (u64::MAX >> (64 - 8 * u_size))
+                                                })
+                                            })
+                                            && self.values[uz].users.iter().all(|&cmp| {
+                                                !live[cmp]
+                                                    || matches!(
+                                                        self.values[cmp].definition,
+                                                        Definition::Op {
+                                                            opcode: Opcode::IntEqual
+                                                                | Opcode::IntNotequal,
+                                                            ..
+                                                        }
+                                                    )
+                                            }))
+                                });
+                            if zext_mask || partial_mask {
+                                v_size
+                            } else {
+                                u_size.min(u_need)
+                            }
+                        }
+                        Definition::Op {
+                            opcode: Opcode::Subpiece,
+                            ..
+                        } if u.inputs.first() == Some(&v)
+                            && u.inputs.get(1).and_then(|&o| self.values[o].constant)
+                                == Some(0) =>
+                        {
+                            u_size.min(u_need)
+                        }
+                        Definition::Op {
+                            opcode: Opcode::IntZext,
+                            ..
+                        } => v_size.min(u_need),
+                        Definition::Op {
+                            opcode: Opcode::Copy | Opcode::Cast,
+                            ..
+                        }
+                        | Definition::Phi { .. } => u_need,
+                        Definition::Op {
+                            opcode: Opcode::Load,
+                            ..
+                        } if u.inputs.get(2) == Some(&v) && u.inputs.get(1) != Some(&v) => u_need,
+                        Definition::Op {
+                            opcode:
+                                Opcode::IntAdd
+                                | Opcode::IntSub
+                                | Opcode::IntAnd
+                                | Opcode::IntOr
+                                | Opcode::IntXor
+                                | Opcode::IntMult
+                                | Opcode::IntNegate
+                                | Opcode::Int2Comp,
+                            ..
+                        } => u_need,
+                        Definition::Op {
+                            opcode: Opcode::IntLeft,
+                            ..
+                        } if u.inputs.first() == Some(&v) && u.inputs.get(1) != Some(&v) => u_need,
+                        Definition::Select { .. }
+                            if u.inputs.first() != Some(&v)
+                                && (u.inputs.get(1) == Some(&v) || u.inputs.get(2) == Some(&v)) =>
+                        {
+                            u_need
+                        }
+                        _ => v_size,
+                    };
+                    need = need.max(edge.min(v_size));
+                    if need >= v_size {
+                        break;
+                    }
+                }
+                if need > demand[&v] {
+                    demand.insert(v, need);
+                    changed = true;
+                }
+            }
+        }
+        let result = match demand[&id] {
             0 => 0,
             1 => 1,
             2 => 2,
             3..=4 => 4,
             _ => size,
         };
-        memo[id] = Some(result);
-        result
+        (result > 0 && result < size).then_some(result)
     }
 
     // Rewrite strict subregister Inputs as Extracts of the widest live
     // containing register Input so mixed-width reads share one parameter.
-    fn unify_subregister_inputs(&mut self, big: bool, results: &HashSet<ValueId>) {
+    fn unify_subregister_inputs(
+        &mut self,
+        big: bool,
+        results: &HashSet<ValueId>,
+        frame_escaped: bool,
+    ) {
         let reg_inputs: Vec<(ValueId, Varnode)> = self
             .values
             .iter()
@@ -300,7 +410,7 @@ impl Ssa {
                 let storage = v.storage?;
                 (v.definition == Definition::Input
                     && storage.space == REGISTER
-                    && super::abi::has_effective_use(self, id, results))
+                    && super::abi::has_effective_use(self, id, results, frame_escaped))
                 .then_some((id, storage))
             })
             .collect();
@@ -334,7 +444,7 @@ impl Ssa {
         }
     }
 
-    fn rebuild_users(&mut self) {
+    pub(super) fn rebuild_users(&mut self) {
         for value in &mut self.values {
             value.users.clear();
         }
@@ -696,6 +806,7 @@ impl Builder {
         // The new write only covers part of the requested view.
         let pc = match source.definition {
             Definition::Op { pc, .. }
+            | Definition::Select { pc, .. }
             | Definition::Clobber { pc }
             | Definition::StackAdjust { pc, .. } => pc,
             _ => unreachable!("only writes are stored in the register map"),
@@ -1055,6 +1166,21 @@ impl Builder {
                             },
                             vec![cond],
                         )
+                    } else if let Some(skip_cond) = local_skip
+                        && let Some(old) = prev
+                        && !super::expressions::is_effect(op)
+                    {
+                        let merged = self.graph.add(
+                            Some(v),
+                            Definition::Select { pc, index },
+                            vec![skip_cond, old, id],
+                        );
+                        if op.opcode == Opcode::Copy
+                            && let Some(n) = literal_const(&self.graph, id)
+                        {
+                            self.guarded_literals.insert(merged, (skip_cond, n));
+                        }
+                        merged
                     } else {
                         let mut sources = vec![id];
                         match v.space {
@@ -1075,10 +1201,56 @@ impl Builder {
                 } else {
                     id
                 };
+                let wide_zext = (v.space == REGISTER && conditional).then(|| {
+                    let block = &self.blocks[&start];
+                    block
+                        .writes
+                        .iter()
+                        .filter(|&(&w, &wid)| {
+                            w.space == REGISTER
+                                && w.size > v.size
+                                && if self.big {
+                                    w.offset + u64::from(w.size) == v.offset + u64::from(v.size)
+                                } else {
+                                    w.offset == v.offset
+                                }
+                                && matches!(
+                                    self.graph.values[wid].definition,
+                                    Definition::Op {
+                                        opcode: Opcode::IntZext,
+                                        ..
+                                    }
+                                )
+                                && self.graph.values[wid]
+                                    .inputs
+                                    .first()
+                                    .and_then(|&src| self.graph.values[src].storage)
+                                    .is_some_and(|s| s.size <= v.size)
+                        })
+                        .max_by_key(|&(_, &wid)| wid)
+                        .map(|(&w, _)| w)
+                });
+                let wide_write = wide_zext.flatten().map(|w| {
+                    (
+                        w,
+                        self.graph.add(
+                            Some(w),
+                            Definition::Op {
+                                pc,
+                                index,
+                                opcode: Opcode::IntZext,
+                            },
+                            vec![write],
+                        ),
+                    )
+                });
                 let block = self.blocks.get_mut(&start).unwrap();
                 match v.space {
                     REGISTER => {
                         block.writes.insert(v, write);
+                        if let Some((w, wid)) = wide_write {
+                            block.writes.insert(w, wid);
+                        }
                     }
                     UNIQUE => {
                         temps.insert(v, write);
@@ -1289,7 +1461,8 @@ impl Builder {
                     .collect()
             })
             .unwrap_or_default();
-        self.graph.unify_subregister_inputs(self.big, &ret_results);
+        self.graph
+            .unify_subregister_inputs(self.big, &ret_results, frame.escaped);
         let signature = self.abi.as_ref().map(|abi| {
             let live = self.graph.live_values(function);
             FunctionSignature::recover(

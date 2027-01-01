@@ -4386,57 +4386,174 @@ impl Abi {
         }
         let mut reg = self.return_register?;
         let full = reg.varnode.size;
-        let mut unwrapped = BTreeMap::new();
         let mut common_size: Option<u32> = None;
-        for (&pc, &id) in &ssa.returns {
-            let mut cur = id;
-            let mut saw_zext = false;
-            loop {
-                let v = &ssa.values[cur];
-                if v.constant.is_some() {
-                    return None;
-                }
-                match v.definition {
-                    Definition::Op {
-                        opcode: Opcode::IntZext,
+        let mut saw_nonconst_zext = false;
+        let mut work: Vec<ValueId> = ssa.returns.values().copied().collect();
+        let mut visited = HashSet::new();
+        let mut constants = Vec::new();
+        let mut unwrap_map = HashMap::<ValueId, ValueId>::new();
+        let mut phis_to_narrow = Vec::<ValueId>::new();
+        let mut selects_to_narrow = Vec::<ValueId>::new();
+        while let Some(id) = work.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let v = &ssa.values[id];
+            if let Some(c) = v.constant {
+                constants.push((id, c));
+                continue;
+            }
+            match v.definition {
+                Definition::Op {
+                    opcode: Opcode::IntZext,
+                    ..
+                } => {
+                    let mut src = id;
+                    while let Definition::Op {
+                        opcode: Opcode::IntZext | Opcode::Copy,
                         ..
-                    } => {
-                        let &[src] = v.inputs.as_slice() else {
+                    } = ssa.values[src].definition
+                    {
+                        let &[inner] = ssa.values[src].inputs.as_slice() else {
                             return None;
                         };
-                        if ssa.values[src].constant.is_some() {
-                            return None;
-                        }
-                        saw_zext = true;
-                        cur = src;
+                        src = inner;
                     }
-                    Definition::Op {
-                        opcode: Opcode::Copy,
-                        ..
-                    } => {
-                        let &[src] = v.inputs.as_slice() else {
-                            return None;
-                        };
-                        cur = src;
+                    let size = ssa.values[src].storage?.size;
+                    if size >= full || !matches!(size, 1 | 2 | 4) {
+                        return None;
                     }
-                    _ => break,
+                    if common_size.replace(size).is_some_and(|prev| prev != size) {
+                        return None;
+                    }
+                    if ssa.values[src].constant.is_none() {
+                        saw_nonconst_zext = true;
+                    }
+                    unwrap_map.insert(id, src);
                 }
+                Definition::Op {
+                    opcode: Opcode::Copy,
+                    ..
+                } => {
+                    let &[src] = v.inputs.as_slice() else {
+                        return None;
+                    };
+                    work.push(src);
+                }
+                Definition::Phi { .. } => {
+                    if v.inputs.is_empty() {
+                        return None;
+                    }
+                    phis_to_narrow.push(id);
+                    work.extend(v.inputs.iter().copied());
+                }
+                Definition::Select { .. } => {
+                    let &[_, t, f] = v.inputs.as_slice() else {
+                        return None;
+                    };
+                    selects_to_narrow.push(id);
+                    work.push(t);
+                    work.push(f);
+                }
+                _ => return None,
             }
-            if !saw_zext {
-                return None;
-            }
-            let size = ssa.values[cur].storage?.size;
-            if size >= full || !matches!(size, 1 | 2 | 4) {
-                return None;
-            }
-            if common_size.replace(size).is_some_and(|prev| prev != size) {
-                return None;
-            }
-            unwrapped.insert(pc, cur);
         }
-        let size = common_size?;
+        let size = common_size.filter(|_| saw_nonconst_zext)?;
+        let mask = u64::MAX >> (64 - 8 * size);
+        if constants.iter().any(|&(_, c)| c > mask) {
+            return None;
+        }
+        let narrow_reg = low_bytes(reg.varnode, size, big);
+        let mut narrow_map = unwrap_map;
+        let rebuilt =
+            !phis_to_narrow.is_empty() || !selects_to_narrow.is_empty() || !constants.is_empty();
+        for (cid, c) in constants {
+            let lit = ssa.add(
+                Some(Varnode {
+                    space: super::CONSTANT,
+                    offset: c,
+                    size,
+                }),
+                Definition::Literal,
+                vec![],
+            );
+            ssa.values[lit].constant = Some(c);
+            narrow_map.insert(cid, lit);
+        }
+        for &pid in &phis_to_narrow {
+            let (block, predecessors, storage) = match &ssa.values[pid].definition {
+                Definition::Phi {
+                    block,
+                    predecessors,
+                } => (
+                    *block,
+                    predecessors.clone(),
+                    ssa.values[pid]
+                        .storage
+                        .map(|s| low_bytes(s, size, big))
+                        .unwrap_or(narrow_reg),
+                ),
+                _ => unreachable!(),
+            };
+            let new_pid = ssa.add(
+                Some(storage),
+                Definition::Phi {
+                    block,
+                    predecessors,
+                },
+                vec![],
+            );
+            narrow_map.insert(pid, new_pid);
+        }
+        for &sid in &selects_to_narrow {
+            let (pc, index, storage) = match ssa.values[sid].definition {
+                Definition::Select { pc, index } => (
+                    pc,
+                    index,
+                    ssa.values[sid]
+                        .storage
+                        .map(|s| low_bytes(s, size, big))
+                        .unwrap_or(narrow_reg),
+                ),
+                _ => unreachable!(),
+            };
+            let new_sid = ssa.add(Some(storage), Definition::Select { pc, index }, vec![]);
+            narrow_map.insert(sid, new_sid);
+        }
+        let resolve = |mut cur: ValueId, ssa: &Ssa| -> ValueId {
+            loop {
+                if let Some(&mapped) = narrow_map.get(&cur) {
+                    return mapped;
+                }
+                cur = ssa.values[cur].inputs[0];
+            }
+        };
+        for &pid in &phis_to_narrow {
+            let new_pid = narrow_map[&pid];
+            let inputs: Vec<ValueId> = ssa.values[pid]
+                .inputs
+                .iter()
+                .map(|&i| resolve(i, ssa))
+                .collect();
+            ssa.values[new_pid].inputs = inputs;
+        }
+        for &sid in &selects_to_narrow {
+            let new_sid = narrow_map[&sid];
+            let cond = ssa.values[sid].inputs[0];
+            let t = resolve(ssa.values[sid].inputs[1], ssa);
+            let f = resolve(ssa.values[sid].inputs[2], ssa);
+            ssa.values[new_sid].inputs = vec![cond, t, f];
+        }
+        let unwrapped: BTreeMap<u64, ValueId> = ssa
+            .returns
+            .iter()
+            .map(|(&pc, &id)| (pc, resolve(id, ssa)))
+            .collect();
         ssa.returns = unwrapped;
-        reg.varnode = low_bytes(reg.varnode, size, big);
+        if rebuilt {
+            ssa.rebuild_users();
+        }
+        reg.varnode = narrow_reg;
         reg.name = match size {
             1 => "AL",
             2 => "AX",
@@ -4741,7 +4858,7 @@ impl FunctionSignature {
         for (id, v) in ssa.values.iter().enumerate() {
             if v.definition != Definition::Input
                 || (resolver.is_some() && !live[id])
-                || !has_effective_use(ssa, id, &results)
+                || !has_effective_use(ssa, id, &results, frame.escaped)
             {
                 continue;
             }
@@ -5347,7 +5464,12 @@ fn reg_overlaps(a: Varnode, b: Varnode) -> bool {
         && b.offset <= a.offset.saturating_add(u64::from(a.size.saturating_sub(1)))
 }
 
-pub(super) fn has_effective_use(ssa: &Ssa, input_id: ValueId, results: &HashSet<ValueId>) -> bool {
+pub(super) fn has_effective_use(
+    ssa: &Ssa,
+    input_id: ValueId,
+    results: &HashSet<ValueId>,
+    frame_escaped: bool,
+) -> bool {
     let mut stack = vec![input_id];
     let mut visited = HashSet::new();
     while let Some(cur) = stack.pop() {
@@ -5360,7 +5482,20 @@ pub(super) fn has_effective_use(ssa: &Ssa, input_id: ValueId, results: &HashSet<
         for &user in &ssa.values[cur].users {
             let u = &ssa.values[user];
             match u.definition {
-                Definition::Extract { .. } | Definition::Phi { .. } => stack.push(user),
+                Definition::Extract { .. } | Definition::Phi { .. } | Definition::Select { .. } => {
+                    stack.push(user)
+                }
+                // Dead stack-allocation pushes (e.g. Clang `push eax`) store to
+                // an unescaped local slot without any memory-SSA load consumer.
+                Definition::Op {
+                    opcode: Opcode::Store,
+                    ..
+                } if !frame_escaped
+                    && u.inputs.get(2) == Some(&cur)
+                    && u.inputs.get(1) != Some(&cur)
+                    && u.inputs
+                        .get(1)
+                        .is_some_and(|&a| ssa.values[a].stack_offset.is_some_and(|o| o < 0)) => {}
                 Definition::Op {
                     opcode: Opcode::Copy | Opcode::Cast | Opcode::IntLeft,
                     ..

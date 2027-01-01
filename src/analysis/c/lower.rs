@@ -53,6 +53,116 @@ impl Emitter<'_> {
             }
         }
         let omit_spills = private_spills(f, s);
+        let is_omitted_effect = |stmt: &Statement, e: &Effect| -> bool {
+            let ins = &f.instructions[&stmt.pc];
+            let op = &ins.ops[stmt.index];
+            let arch = ins.context.architecture();
+            match e.opcode {
+                Opcode::Branch if op.inputs[0].space == RAM => true,
+                Opcode::Load | Opcode::Store
+                    if omit_spills
+                        && matches!(
+                            s.values[&e.inputs[1]].kind,
+                            ExpressionKind::StackAddress(off) if spill_offset(f, off)
+                        ) =>
+                {
+                    true
+                }
+                Opcode::Load if e.result.is_some_and(|id| self.omitted.contains(&id)) => true,
+                Opcode::Load
+                    if e.result.is_none()
+                        && let [_, _, input] = f.ssa.values
+                            [f.ssa.operations[&(stmt.pc, stmt.index)]]
+                            .inputs
+                            .as_slice()
+                        && stack_argument(f, s, *input, e.output) =>
+                {
+                    true
+                }
+                Opcode::Load
+                    if return_pop(ins, op)
+                        && e.result.is_none_or(|id| uses.get(&id) == Some(&1)) =>
+                {
+                    true
+                }
+                Opcode::Store if return_push(ins, e, s) => true,
+                _ if ins.flow == Flow::Return && (arch.is_hcs12() || arch.is_pic24()) => true,
+                _ => false,
+            }
+        };
+
+        // Prune merge/temporary locals that only fed omitted stack spills,
+        // return-address pops, or machine RETURN targets.
+        let mut live_roots = Vec::<ValueId>::new();
+        for statements in s.blocks.values() {
+            for stmt in statements {
+                match &stmt.kind {
+                    StatementKind::Return {
+                        value: Some(id), ..
+                    } => live_roots.push(*id),
+                    StatementKind::Return { value: None, .. } => {}
+                    StatementKind::Call { effect, results } => {
+                        live_roots.extend(effect.inputs.iter().copied());
+                        live_roots.extend(results.iter().copied());
+                    }
+                    StatementKind::Effect(e) => {
+                        if is_omitted_effect(stmt, e) {
+                            continue;
+                        }
+                        if e.opcode == Opcode::Cbranch
+                            && f.instructions[&stmt.pc].ops[stmt.index].inputs[0].space == RAM
+                            && matches!(f.instructions[&stmt.pc].flow, Flow::Conditional { .. })
+                        {
+                            live_roots.push(e.inputs[1]);
+                        } else if e.opcode == Opcode::Branchind {
+                            if let Some(dispatch) = self.switches.get(&stmt.pc) {
+                                live_roots.push(dispatch.selector);
+                            } else {
+                                live_roots.push(e.inputs[0]);
+                            }
+                        } else {
+                            live_roots.extend(e.inputs.iter().copied());
+                        }
+                    }
+                    StatementKind::Assign(_) => {}
+                }
+            }
+        }
+        let mut local_defs = BTreeMap::<ValueId, Vec<ValueId>>::new();
+        for statements in s.blocks.values() {
+            for stmt in statements {
+                if let StatementKind::Assign(a) = &stmt.kind {
+                    local_defs.entry(a.local).or_default().push(a.value);
+                }
+            }
+        }
+        for copies in s.edges.values() {
+            for a in copies {
+                local_defs.entry(a.local).or_default().push(a.value);
+            }
+        }
+        let mut emitted_live = BTreeSet::<ValueId>::new();
+        while let Some(id) = live_roots.pop() {
+            if !emitted_live.insert(id) {
+                continue;
+            }
+            if let Some(node) = s.values.get(&id) {
+                live_roots.extend(node.inputs.iter().copied());
+            }
+            if let Some(defs) = local_defs.get(&id) {
+                live_roots.extend(defs.iter().copied());
+            }
+        }
+        for (&id, &kind) in &s.locals {
+            if matches!(
+                kind,
+                LocalKind::Merge | LocalKind::Temporary | LocalKind::Scratch
+            ) && !emitted_live.contains(&id)
+            {
+                self.omitted.insert(id);
+            }
+        }
+
         for (&start, statements) in &s.blocks {
             let mut block = Block::default();
             for (pos, stmt) in statements.iter().enumerate() {
@@ -66,7 +176,11 @@ impl Emitter<'_> {
                     &mut block.code
                 };
                 match &stmt.kind {
-                    StatementKind::Assign(a) => code.push(self.assignment(a)),
+                    StatementKind::Assign(a) => {
+                        if !self.omitted.contains(&a.local) {
+                            code.push(self.assignment(a));
+                        }
+                    }
                     StatementKind::Return { value, .. } => code.push(match value {
                         Some(id) => {
                             format!("return {};", self.expr_as(*id, self.types.return_type))
@@ -216,15 +330,41 @@ fn stack_argument(f: &Function, s: &Statements, input: ValueId, output: Option<V
     if location.space != STACK || output.is_none_or(|v| v.size != location.size) {
         return false;
     }
-    let parameter = |id| {
-        s.values
-            .get(&id)
-            .is_some_and(|v| matches!(v.kind, ExpressionKind::Parameter(_)))
+    let is_param = |id: ValueId| {
+        let parameter = |v_id| {
+            s.values
+                .get(&v_id)
+                .is_some_and(|v| matches!(v.kind, ExpressionKind::Parameter(_)))
+        };
+        parameter(id)
+            || f.ssa
+                .low_input_view(id)
+                .is_some_and(|(view, _)| parameter(view))
     };
-    parameter(input)
-        || f.ssa
-            .low_input_view(input)
-            .is_some_and(|(view, _)| parameter(view))
+    if is_param(input) {
+        return true;
+    }
+    // After loops or joins, memory SSA may wrap an unmodified stack argument
+    // in an invariant phi cycle that expression simplification collapsed.
+    let mut stack = vec![input];
+    let mut seen = BTreeSet::new();
+    let mut found = false;
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let v = &f.ssa.values[id];
+        match v.definition {
+            ssa::Definition::Phi { .. } if !v.inputs.is_empty() => {
+                stack.extend(v.inputs.iter().copied());
+            }
+            ssa::Definition::Input if v.storage == Some(location) && is_param(id) => {
+                found = true;
+            }
+            _ => return false,
+        }
+    }
+    found
 }
 
 fn home_area(convention: CallingConvention) -> std::ops::Range<i64> {
@@ -236,17 +376,35 @@ fn home_area(convention: CallingConvention) -> std::ops::Range<i64> {
     }
 }
 
+fn stack_param_slot(f: &Function, off: i64) -> Option<i64> {
+    let slot = f
+        .frame
+        .slots
+        .iter()
+        .find(|s| s.offset == off && !s.writes.is_empty())?;
+    f.signature.as_ref()?.parameters.iter().find_map(|p| {
+        if let ParameterLocation::Stack { offset, .. } = p.location
+            && offset == off
+        {
+            Some(offset + i64::from(slot.size))
+        } else {
+            None
+        }
+    })
+}
+
 fn spill_offset(f: &Function, off: i64) -> bool {
     off < 0
         || f.signature
             .as_ref()
             .is_some_and(|s| home_area(s.convention).contains(&off))
+        || stack_param_slot(f, off).is_some()
 }
 
-// Hide register spills only in straight-line leaves. Memory SSA
-// has already substituted the saved values into expressions. Require
-// disjoint, single-write slots with fully forwarded reads, and reject
-// indirect frame accesses, calls and any observable frame pointer.
+// Hide private register spills and local frame slots when memory SSA
+// has already forwarded every read into expressions. Require disjoint,
+// allocated slots with initialized, fully forwarded reads, and reject
+// escaped frames, calls and any observable frame pointer.
 fn private_spills(f: &Function, s: &Statements) -> bool {
     let Some(convention) = f.signature.as_ref().map(|sig| sig.convention) else {
         return false;
@@ -265,8 +423,7 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
         | CallingConvention::Win64 => 0,
         _ => return false,
     };
-    if s.blocks.len() != 1
-        || f.frame.escaped
+    if f.frame.escaped
         || !f.frame.balanced()
         || !f
             .frame
@@ -280,6 +437,7 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
     // Clang sometimes uses PUSH RAX / POP RCX to allocate eight bytes.
     // Ignore the allocation pair only when the popped value is dead.
     let scratch = win64
+        && s.blocks.len() == 1
         && f.instructions[&f.entry].text == "PUSH RAX"
         && f.instructions
             .values()
@@ -299,12 +457,18 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
             && slot.offset == f.frame.min_offset
             && slot.size == 4
             && slot.writes == [f.entry];
-        if slot.offset < end || slot.writes.len() != 1 || (slot.reads.is_empty() && !back_chain) {
+        let param_end = stack_param_slot(f, slot.offset);
+        if slot.offset < end
+            || (slot.writes.is_empty() && param_end.is_none())
+            || (slot.reads.is_empty() && !back_chain)
+        {
             return false;
         }
         end = slot.offset + i64::from(slot.size);
         let limit = if slot.offset < 0 {
             0
+        } else if let Some(pe) = param_end {
+            pe
         } else {
             home_area(convention).end
         };
@@ -312,28 +476,35 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
             return false;
         }
     }
-    let mut stored = BTreeMap::new();
-    for stmt in &s.blocks[&f.entry] {
-        let effect = match &stmt.kind {
-            StatementKind::Effect(e) if matches!(e.opcode, Opcode::Store | Opcode::Load) => e,
-            StatementKind::Effect(e)
-                if matches!(
-                    e.opcode,
-                    Opcode::IntDiv | Opcode::IntRem | Opcode::IntSdiv | Opcode::IntSrem
-                ) =>
+    for statements in s.blocks.values() {
+        for stmt in statements {
+            let effect = match &stmt.kind {
+                StatementKind::Effect(e) if matches!(e.opcode, Opcode::Store | Opcode::Load) => e,
+                StatementKind::Effect(e)
+                    if matches!(
+                        e.opcode,
+                        Opcode::Branch
+                            | Opcode::Cbranch
+                            | Opcode::Branchind
+                            | Opcode::IntDiv
+                            | Opcode::IntRem
+                            | Opcode::IntSdiv
+                            | Opcode::IntSrem
+                    ) =>
+                {
+                    continue;
+                }
+                StatementKind::Assign(_) | StatementKind::Return { .. } => continue,
+                _ => return false,
+            };
+            if !effect.direct_reads.is_empty()
+                || s.values[&effect.inputs[0]].kind != ExpressionKind::Constant(u64::from(RAM))
             {
-                continue;
+                return false;
             }
-            StatementKind::Assign(_) | StatementKind::Return { .. } => continue,
-            _ => return false,
-        };
-        if !effect.direct_reads.is_empty()
-            || s.values[&effect.inputs[0]].kind != ExpressionKind::Constant(u64::from(RAM))
-        {
-            return false;
-        }
-        match s.values[&effect.inputs[1]].kind {
-            ExpressionKind::StackAddress(off) if spill_offset(f, off) => {
+            if let ExpressionKind::StackAddress(off) = s.values[&effect.inputs[1]].kind
+                && spill_offset(f, off)
+            {
                 if scratch
                     && off == -8
                     && (stmt.pc == f.entry
@@ -342,32 +513,59 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
                     continue;
                 }
                 let op = &f.ssa.values[f.ssa.operations[&(stmt.pc, stmt.index)]];
-                if effect.opcode == Opcode::Load {
-                    if effect.result.is_some()
-                        || !matches!(op.inputs.get(2),
-                        Some(id) if stored.get(&off) == Some(id))
-                    {
-                        return false;
-                    }
-                } else {
-                    let value = &s.values[&effect.inputs[2]].kind;
-                    let back_chain = convention == CallingConvention::PowerPc32
-                        && stmt.pc == f.entry
-                        && off == f.frame.min_offset
-                        && *value == ExpressionKind::StackAddress(0);
-                    if !(back_chain
-                        || matches!(value, ExpressionKind::Parameter(_) | ExpressionKind::Input))
-                        || stored.insert(off, op.inputs[2]).is_some()
-                    {
-                        return false;
-                    }
+                if effect.opcode == Opcode::Load
+                    && (effect.result.is_some()
+                        || !op
+                            .inputs
+                            .get(2)
+                            .is_some_and(|&id| !reaches_uninit_spill(f, id)))
+                {
+                    return false;
                 }
             }
-            ExpressionKind::StackAddress(_) | ExpressionKind::Parameter(_) => {}
-            _ => return false,
         }
     }
     true
+}
+
+fn reaches_uninit_spill(f: &Function, root: ValueId) -> bool {
+    let mut stack = vec![root];
+    let mut seen = BTreeSet::new();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let v = &f.ssa.values[id];
+        match v.definition {
+            ssa::Definition::Clobber { .. } => return true,
+            ssa::Definition::Input => {
+                if v.storage.is_some_and(|s| {
+                    let off = s.offset as i64;
+                    s.space == STACK
+                        && (off < 0
+                            || f.signature
+                                .as_ref()
+                                .is_some_and(|sig| home_area(sig.convention).contains(&off)))
+                }) {
+                    return true;
+                }
+            }
+            ssa::Definition::Phi { .. } => stack.extend(v.inputs.iter().copied()),
+            ssa::Definition::Select { .. } => {
+                if let &[_, t, fl] = v.inputs.as_slice() {
+                    stack.push(t);
+                    stack.push(fl);
+                }
+            }
+            ssa::Definition::Extract { .. } => stack.extend(v.inputs.iter().copied()),
+            ssa::Definition::Op {
+                opcode: Opcode::Copy | Opcode::Cast | Opcode::IntZext | Opcode::IntSext,
+                ..
+            } => stack.extend(v.inputs.iter().copied()),
+            _ => {}
+        }
+    }
+    false
 }
 
 fn result_shift(arch: Architecture, v: Varnode) -> u64 {

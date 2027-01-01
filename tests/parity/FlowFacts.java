@@ -179,10 +179,12 @@ public class FlowFacts extends GhidraScript {
 
     public void run() throws Exception {
         try (var out = new PrintWriter(getScriptArgs()[0], "UTF-8")) {
+            boolean created = false;
             var entryAddr = toAddr(getScriptArgs().length > 3 ? Long.decode(getScriptArgs()[3]) : 0x401000L);
             if (getFunctionAt(entryAddr) == null) {
                 disassemble(entryAddr);
                 createFunction(entryAddr, null);
+                created = true;
             }
             var function = getFunctionAt(entryAddr);
             // Multiple addresses pin a subset of methods in a mixed fixture.
@@ -195,8 +197,10 @@ public class FlowFacts extends GhidraScript {
                     if (getFunctionAt(mAddr) == null) {
                         disassemble(mAddr);
                         createFunction(mAddr, null);
+                        created = true;
                     }
                 }
+            if (created || getScriptArgs()[2].endsWith("-stripped")) analyzeAll(currentProgram);
             var model = new BasicBlockModel(currentProgram);
             // Compiler fixtures contain disjoint leaf functions. Export the
             // full flow of every pinned entry, including on stripped imports.
@@ -230,7 +234,7 @@ public class FlowFacts extends GhidraScript {
                     writeAbi(out, f.getEntryPoint().getOffset(), result.getHighFunction().getFunctionPrototype());
                     String code = result.getDecompiledFunction().getC();
                     out.printf("c:%x=%s%n", f.getEntryPoint().getOffset(), code.trim().replaceAll("\\s+", " "));
-                    if (!f.getEntryPoint().equals(function.getEntryPoint())) continue;
+                    if (!matrix && !f.getEntryPoint().equals(function.getEntryPoint())) continue;
                     var tables = result.getHighFunction().getJumpTables();
                     if (tables == null) continue;
                     for (var table : tables) {
