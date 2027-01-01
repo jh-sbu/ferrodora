@@ -286,7 +286,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         functions = {addr: code.replace('R1 = 0;\n', '').replace('R1 = 0; ', '')
                      for addr, code in functions.items()}
     long32_matrix = kind.startswith(('matrix-cdecl-', 'matrix-arm-', 'matrix-thumb-', 'matrix-rv32-',
-                                'matrix-win32-', 'matrix-win64-'))
+                                'matrix-win32-', 'matrix-win64-', 'matrix-o32-', 'matrix-ppc32-'))
     types = LONG32_TYPES if long32_matrix or (kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',

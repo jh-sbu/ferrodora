@@ -445,3 +445,43 @@ fn windows_compiler_leaves_recover_homes_and_narrow_stack_inputs() {
     let clang = include_bytes!("parity/fixtures/matrix-win64-clang-O0.pe");
     assert!(!matrix_function(clang, 0x401070).contains("sp"));
 }
+
+#[test]
+fn mips_home_slots_and_n64_word_reload() {
+    let o32 = include_bytes!("parity/fixtures/matrix-o32-gcc-O0.elf");
+    let setter = matrix_function(o32, 0x4010ac);
+    assert!(setter.starts_with("void ") && setter.contains("store32(arg0, arg1);"));
+    assert!(!setter.contains("sp"));
+    let n64 = include_bytes!("parity/fixtures/matrix-mips64-gcc-O0.elf");
+    let word = matrix_function(n64, 0x40107c);
+    assert!(word.starts_with("uint32_t ") && word.contains("(uint32_t arg0)"));
+    assert!(word.contains("return arg0;"));
+}
+
+#[test]
+fn powerpc_compiler_predicates_preserve_unsigned_comparisons() {
+    let gcc32 = include_bytes!("parity/fixtures/matrix-ppc32-gcc-O0.elf");
+    let gcc64 = include_bytes!("parity/fixtures/matrix-ppc64-gcc-O0.elf");
+    let clang = include_bytes!("parity/fixtures/matrix-ppc64-clang-O1.elf");
+    for (image, entry) in [
+        (&gcc32[..], 0x40109c),
+        (&gcc64[..], 0x4010a0),
+        (&clang[..], 0x401050),
+    ] {
+        let code = matrix_function(image, entry);
+        assert!(
+            code.starts_with("_Bool ") && code.contains("(arg0 < arg1)"),
+            "{code}"
+        );
+        assert!(!code.contains("sp"));
+    }
+}
+
+#[test]
+fn powerpc64_narrow_spill_distinguishes_setter_and_pointer_result() {
+    let image = include_bytes!("parity/fixtures/matrix-ppc64-clang-O0.elf");
+    let setter = matrix_function(image, 0x401110);
+    assert!(setter.starts_with("void ") && setter.contains("uint32_t arg1)"));
+    assert!(setter.contains("store32(arg0, arg1);") && !setter.contains("sp"));
+    assert!(matrix_function(image, 0x401140).contains("return arg0;"));
+}

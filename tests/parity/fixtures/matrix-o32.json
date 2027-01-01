@@ -1,0 +1,427 @@
+{
+  "versions": {
+    "mipsel-linux-gnu-gcc-12": "mipsel-linux-gnu-gcc-12 (Debian 12.2.0-14) 12.2.0",
+    "clang": "clang version 23.1.4",
+    "mipsel-linux-gnu-ld.bfd": "GNU ld (GNU Binutils for Debian) 2.40",
+    "mipsel-linux-gnu-nm": "GNU nm (GNU Binutils for Debian) 2.40",
+    "mipsel-linux-gnu-strip": "GNU strip (GNU Binutils for Debian) 2.40"
+  },
+  "flags": {
+    "gcc": [
+      "-std=c11",
+      "-ffreestanding",
+      "-fno-pie",
+      "-fno-stack-protector",
+      "-fno-asynchronous-unwind-tables",
+      "-mno-abicalls",
+      "-fno-pic",
+      "-fomit-frame-pointer",
+      "-c"
+    ],
+    "clang": [
+      "--target=mipsel-linux-gnu",
+      "-std=c11",
+      "-ffreestanding",
+      "-fno-pie",
+      "-fno-stack-protector",
+      "-fno-asynchronous-unwind-tables",
+      "-mno-abicalls",
+      "-fno-pic",
+      "-fomit-frame-pointer",
+      "-c"
+    ],
+    "ld": [
+      "--build-id=none",
+      "-e",
+      "mix_ten",
+      "-Ttext=0x401000"
+    ]
+  },
+  "strip": [
+    "--strip-all"
+  ],
+  "source": "cross.c",
+  "source_sha256": "5bc3145f3592ab20f8102bfb54b32e5f04c02f6754d181091af27bd2d40dae3f",
+  "builds": {
+    "matrix-o32-gcc-O0": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          100
+        ],
+        "extend_signed": [
+          "0x401064",
+          20
+        ],
+        "is_below": [
+          "0x401078",
+          32
+        ],
+        "read_word": [
+          "0x401098",
+          20
+        ],
+        "write_word": [
+          "0x4010ac",
+          32
+        ],
+        "store_and_return": [
+          "0x4010cc",
+          32
+        ],
+        "add_words": [
+          "0x4010ec",
+          28
+        ],
+        "difference": [
+          "0x401108",
+          28
+        ]
+      },
+      "sha256": "a8883f3ffa1e7cf992d3f059847f67737c8422343d186935e9bf16eb5130d0ee",
+      "stripped_sha256": "fc0f3abcf3194854a6aed78d32fbde3cd77d232c2ea7115d7ee221a65b5b6866"
+    },
+    "matrix-o32-gcc-O1": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          64
+        ],
+        "extend_signed": [
+          "0x401040",
+          8
+        ],
+        "is_below": [
+          "0x401048",
+          8
+        ],
+        "read_word": [
+          "0x401050",
+          8
+        ],
+        "write_word": [
+          "0x401058",
+          8
+        ],
+        "store_and_return": [
+          "0x401060",
+          12
+        ],
+        "add_words": [
+          "0x40106c",
+          8
+        ],
+        "difference": [
+          "0x401074",
+          8
+        ]
+      },
+      "sha256": "2255b4ac9bc923bcbb5cbdf381ce0dffd60fc437a2da8bf3cd2483a93f8746dd",
+      "stripped_sha256": "3f2cf2de2870c9def89ef4a0e4db8e5d6a23e562b1b6cecd46a877327b81fd87"
+    },
+    "matrix-o32-gcc-O2": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          64
+        ],
+        "extend_signed": [
+          "0x401040",
+          8
+        ],
+        "is_below": [
+          "0x401048",
+          8
+        ],
+        "read_word": [
+          "0x401050",
+          8
+        ],
+        "write_word": [
+          "0x401058",
+          8
+        ],
+        "store_and_return": [
+          "0x401060",
+          12
+        ],
+        "add_words": [
+          "0x40106c",
+          8
+        ],
+        "difference": [
+          "0x401074",
+          8
+        ]
+      },
+      "sha256": "d806b369bbaa108128d4ea3357dc7cdd84a4a0258333624e702dd83d9306ca40",
+      "stripped_sha256": "b86f09811bc2d6f099cb2b6cafcc0ef8251388bc1461c258c2ba12b98bdd95b4"
+    },
+    "matrix-o32-gcc-O3": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          64
+        ],
+        "extend_signed": [
+          "0x401040",
+          8
+        ],
+        "is_below": [
+          "0x401048",
+          8
+        ],
+        "read_word": [
+          "0x401050",
+          8
+        ],
+        "write_word": [
+          "0x401058",
+          8
+        ],
+        "store_and_return": [
+          "0x401060",
+          12
+        ],
+        "add_words": [
+          "0x40106c",
+          8
+        ],
+        "difference": [
+          "0x401074",
+          8
+        ]
+      },
+      "sha256": "d806b369bbaa108128d4ea3357dc7cdd84a4a0258333624e702dd83d9306ca40",
+      "stripped_sha256": "b86f09811bc2d6f099cb2b6cafcc0ef8251388bc1461c258c2ba12b98bdd95b4"
+    },
+    "matrix-o32-gcc-Os": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          64
+        ],
+        "extend_signed": [
+          "0x401040",
+          8
+        ],
+        "is_below": [
+          "0x401048",
+          8
+        ],
+        "read_word": [
+          "0x401050",
+          8
+        ],
+        "write_word": [
+          "0x401058",
+          8
+        ],
+        "store_and_return": [
+          "0x401060",
+          12
+        ],
+        "add_words": [
+          "0x40106c",
+          8
+        ],
+        "difference": [
+          "0x401074",
+          8
+        ]
+      },
+      "sha256": "d806b369bbaa108128d4ea3357dc7cdd84a4a0258333624e702dd83d9306ca40",
+      "stripped_sha256": "b86f09811bc2d6f099cb2b6cafcc0ef8251388bc1461c258c2ba12b98bdd95b4"
+    },
+    "matrix-o32-clang-O0": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          132
+        ],
+        "extend_signed": [
+          "0x401084",
+          24
+        ],
+        "is_below": [
+          "0x40109c",
+          36
+        ],
+        "read_word": [
+          "0x4010c0",
+          28
+        ],
+        "write_word": [
+          "0x4010dc",
+          36
+        ],
+        "store_and_return": [
+          "0x401100",
+          40
+        ],
+        "add_words": [
+          "0x401128",
+          36
+        ],
+        "difference": [
+          "0x40114c",
+          36
+        ]
+      },
+      "sha256": "ec76a884673f4dd6d22851df796459844b92a00c0e59b7a8d610b84098e1ebeb",
+      "stripped_sha256": "8413178e3d732ab57630a227dadb9149ce8f3fcd9b6b290b4cf17f710841a239"
+    },
+    "matrix-o32-clang-O1": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          64
+        ],
+        "extend_signed": [
+          "0x401040",
+          8
+        ],
+        "is_below": [
+          "0x401048",
+          8
+        ],
+        "read_word": [
+          "0x401050",
+          12
+        ],
+        "write_word": [
+          "0x40105c",
+          8
+        ],
+        "store_and_return": [
+          "0x401064",
+          12
+        ],
+        "add_words": [
+          "0x401070",
+          8
+        ],
+        "difference": [
+          "0x401078",
+          8
+        ]
+      },
+      "sha256": "75f4993cde1f4156eca9c0ba758afc08911ed84233e2b8fde5ca976a6959370e",
+      "stripped_sha256": "f0661c3708748fcd954c56124e64614aeec98fee6f0f30fe6ae4e25c0a071d4a"
+    },
+    "matrix-o32-clang-O2": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          64
+        ],
+        "extend_signed": [
+          "0x401040",
+          8
+        ],
+        "is_below": [
+          "0x401048",
+          8
+        ],
+        "read_word": [
+          "0x401050",
+          12
+        ],
+        "write_word": [
+          "0x40105c",
+          8
+        ],
+        "store_and_return": [
+          "0x401064",
+          12
+        ],
+        "add_words": [
+          "0x401070",
+          8
+        ],
+        "difference": [
+          "0x401078",
+          8
+        ]
+      },
+      "sha256": "75f4993cde1f4156eca9c0ba758afc08911ed84233e2b8fde5ca976a6959370e",
+      "stripped_sha256": "f0661c3708748fcd954c56124e64614aeec98fee6f0f30fe6ae4e25c0a071d4a"
+    },
+    "matrix-o32-clang-O3": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          64
+        ],
+        "extend_signed": [
+          "0x401040",
+          8
+        ],
+        "is_below": [
+          "0x401048",
+          8
+        ],
+        "read_word": [
+          "0x401050",
+          12
+        ],
+        "write_word": [
+          "0x40105c",
+          8
+        ],
+        "store_and_return": [
+          "0x401064",
+          12
+        ],
+        "add_words": [
+          "0x401070",
+          8
+        ],
+        "difference": [
+          "0x401078",
+          8
+        ]
+      },
+      "sha256": "24446b8a098f8c9da4161f939cce06a100c744e3665e3fa6e1bda855b264c955",
+      "stripped_sha256": "ec06322c7a05afa3557c4f13701be080957e8fa3ecb01c456fb78a5032de35c2"
+    },
+    "matrix-o32-clang-Os": {
+      "entries": {
+        "mix_ten": [
+          "0x401000",
+          64
+        ],
+        "extend_signed": [
+          "0x401040",
+          8
+        ],
+        "is_below": [
+          "0x401048",
+          8
+        ],
+        "read_word": [
+          "0x401050",
+          12
+        ],
+        "write_word": [
+          "0x40105c",
+          8
+        ],
+        "store_and_return": [
+          "0x401064",
+          12
+        ],
+        "add_words": [
+          "0x401070",
+          8
+        ],
+        "difference": [
+          "0x401078",
+          8
+        ]
+      },
+      "sha256": "75f4993cde1f4156eca9c0ba758afc08911ed84233e2b8fde5ca976a6959370e",
+      "stripped_sha256": "f0661c3708748fcd954c56124e64614aeec98fee6f0f30fe6ae4e25c0a071d4a"
+    }
+  }
+}

@@ -181,6 +181,14 @@ selectable conventions:
   `mips64-o32` (`--abi mips-o32`): all three `64-32addr` compiler specs
   (`mips64_32_o64.cspec`, `mips64_32_n32.cspec`, `mips64_32_o32.cspec`).
 
+## Compiler coverage
+
+The [compiler matrices](../README.md#cross-compiled-matrices) compare
+little-endian [O32](../fixtures/matrix-o32.json) and
+[N64](../fixtures/matrix-mips64.json). Each covers 20 GCC and Clang
+builds of eight known-entry leaves, including stripped binaries. The
+ten-input XOR crosses the register-to-stack boundary on both ABIs.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

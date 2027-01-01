@@ -322,7 +322,9 @@ impl Ssa {
         work.extend(ssa.call_inputs.values().flatten().copied());
         while let Some(id) = work.pop() {
             if !std::mem::replace(&mut live[id], true) {
-                if let Some(src) = original_view(ssa, id) {
+                if let Some(src) =
+                    original_view(ssa, id).or_else(|| expressions::arithmetic_alias(ssa, id))
+                {
                     work.push(src);
                 } else {
                     work.extend(&ssa.values[id].inputs);
@@ -421,6 +423,7 @@ impl Inference<'_> {
             _ => return,
         };
         if let Some(src) = expressions::identity(op, args, |i| self.ssa.values[i].constant)
+            .or_else(|| expressions::arithmetic_alias(self.ssa, id))
             && self.size(id) == self.size(src)
         {
             self.copy(id, src);

@@ -118,6 +118,25 @@ pub(super) fn rewrite(
             return Some(wide);
         }
         (Op(IntAnd), &[a, b]) => {
+            // A copied condition-register bit: isolate the inserted
+            // predicate only if the old bit was explicitly cleared.
+            if constant(b) == Some(1)
+                && let Op(IntRight) = get(a).kind
+                && let &[packed, shift] = get(a).inputs.as_slice()
+                && let Some(k) = constant(shift).filter(|&k| k < 64)
+                && let Op(IntOr) = get(packed).kind
+                && let &[rest, bit] = get(packed).inputs.as_slice()
+                && let Op(IntAnd) = get(rest).kind
+                && constant(get(rest).inputs[1]).is_some_and(|mask| mask & (1 << k) == 0)
+                && let Op(IntLeft) = get(bit).kind
+                && let &[predicate, pos] = get(bit).inputs.as_slice()
+                && constant(pos) == Some(k)
+                && k < u64::from(size) * 8
+                && same(predicate)
+                && is_bool_op(nodes, predicate)
+            {
+                return Some(predicate);
+            }
             if constant(b).is_some_and(|n| n & 1 != 0) && is_bool_op(nodes, a) && same(a) {
                 return Some(a);
             }

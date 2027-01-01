@@ -59,7 +59,13 @@ RV32 = cross('rv32', 'riscv64-linux-gnu', ('-march=rv32im', '-mabi=ilp32'), ('-m
 RV64 = cross('rv64', 'riscv64-linux-gnu', ('-march=rv64im', '-mabi=lp64'))
 WIN32 = cross('win32', 'i686-w64-mingw32')
 WIN64 = cross('win64', 'x86_64-w64-mingw32')
-SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64, WIN32, WIN64)
+MIPS_FLAGS = ('-mno-abicalls', '-fno-pic', '-fomit-frame-pointer')
+O32 = cross('o32', 'mipsel-linux-gnu', MIPS_FLAGS)
+MIPS64 = cross('mips64', 'mips64el-linux-gnuabi64', MIPS_FLAGS)
+PPC_FLAGS = ('-mcpu=power9', '-fomit-frame-pointer')
+PPC32 = cross('ppc32', 'powerpc-linux-gnu', PPC_FLAGS)
+PPC64 = cross('ppc64', 'powerpc64le-linux-gnu', (*PPC_FLAGS, '-mabi=elfv1'))
+SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64, WIN32, WIN64, O32, MIPS64, PPC32, PPC64)
 
 FLAGS = ['-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
          '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-nostdlib', '-fuse-ld=bfd',
@@ -70,24 +76,31 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def pe_entries(disassembly, functions):
-    # COFF does not supply ELF-style symbol sizes. The compiler fixtures
-    # are straight-line leaves with exactly one near RET and no callee pop.
+def leaf_entries(disassembly, suite):
+    # COFF lacks ELF symbol sizes. PPC64 ELFv1 symbols describe function
+    # descriptors and include traceback data in their sizes. Measure these
+    # straight-line leaves through the final return before padding or data.
+    functions = suite.functions
+    prefix = r'\.' if suite == PPC64 else '_?'
+    ret = r'20 00 80 4e\s+blr' if suite == PPC64 else r'c3\s+ret'
+    width = 4 if suite == PPC64 else 1
     entries = {}
     symbol = None
     for line in disassembly.splitlines():
-        label = re.fullmatch(r'([0-9a-f]+) <_?(\w+)>:', line)
+        label = re.fullmatch(rf'([0-9a-f]+) <{prefix}(\w+)>:', line)
         if label:
             if symbol:
-                raise ValueError('missing RET for ' + symbol)
+                raise ValueError('missing return for ' + symbol)
             name = label[2]
             if name in functions:
                 start = int(label[1], 16)
                 symbol = name
-        end = re.fullmatch(r'\s*([0-9a-f]+):\s+c3\s+ret\s*', line)
+        end = re.fullmatch(rf'\s*([0-9a-f]+):\s+{ret}\s*', line)
         if symbol and end:
-            entries[symbol] = [hex(start), int(end[1], 16) + 1 - start]
+            entries[symbol] = [hex(start), int(end[1], 16) + width - start]
             symbol = None
+    if symbol:
+        raise ValueError('missing return for ' + symbol)
     return entries
 
 
@@ -115,7 +128,7 @@ def build(directory, suite):
     shutil.copyfile(FIXTURES / suite.source, directory / suite.source)
     versions = {tool: run(tool, '--version').splitlines()[0]
                 for tool in (gcc, 'clang', ld, nm, strip)}
-    if suite.pe:
+    if suite.pe or suite == PPC64:
         objdump = prefix + 'objdump'
         versions[objdump] = run(objdump, '--version').splitlines()[0]
     builds = {}
@@ -130,8 +143,8 @@ def build(directory, suite):
                 run(ld, *flags['ld'], 'leaf.o', '-o', binary)
             else:
                 run(compiler, '-' + level, *flags, suite.source, '-o', binary)
-            if suite.pe:
-                entries = pe_entries(run(objdump, '-d', binary), suite.functions)
+            if suite.pe or suite == PPC64:
+                entries = leaf_entries(run(objdump, '-d', binary), suite)
             else:
                 # Extract entries and lengths before stripping. Ignore linker-defined
                 # boundary symbols, which have no size and may also be marked T.

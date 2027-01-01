@@ -172,6 +172,15 @@ variant families via `--language` and `--abi`:
 - `ppc32-win`, `ppc32-4xx`, `ppc32-quicc`, `ppc32-mpc8270` and `ppc64-a2alt`:
   Windows compiler ID and remaining PowerPC ISA profiles.
 
+## Compiler coverage
+
+The [compiler matrices](../README.md#cross-compiled-matrices) cover
+[big-endian PPC32](../fixtures/matrix-ppc32.json) and
+[little-endian PPC64 ELFv1](../fixtures/matrix-ppc64.json). Each covers
+20 GCC and Clang builds of eight known-entry leaves, including stripped
+binaries. The PPC64 stack layout follows the pinned compiler specification.
+ELFv2 remains outside this matrix.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

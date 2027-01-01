@@ -197,6 +197,85 @@ pub(super) fn identity(
     }
 }
 
+// Recognize width-preserving p-code sequences before both type inference
+// and expression recovery, so the discarded arithmetic supplies no type hints.
+pub(super) fn arithmetic_alias(ssa: &Ssa, id: ValueId) -> Option<ValueId> {
+    use Opcode::*;
+    let values = &ssa.values;
+    let Definition::Op {
+        opcode: op @ (IntAnd | Int2Comp),
+        ..
+    } = values[id].definition
+    else {
+        return None;
+    };
+    let width = values[id].storage?.size;
+    let args = |i: ValueId, expected| {
+        let v = &values[i];
+        (v.storage?.size == width
+            && matches!(v.definition, Definition::Op { opcode, .. } if opcode == expected))
+        .then_some(v.inputs.as_slice())
+    };
+    if op == Int2Comp {
+        // -(x - (x + y)) == y under wrapping arithmetic (e.g. subfe; neg).
+        let &[sub] = args(id, Int2Comp)? else {
+            return None;
+        };
+        let &[x, add] = args(sub, IntSub)? else {
+            return None;
+        };
+        let &[base, y] = args(add, IntAdd)? else {
+            return None;
+        };
+        return (x == base && values[y].storage?.size == width).then_some(y);
+    }
+
+    // A zero-bit word rotate followed by a byte mask preserves a
+    // zero-extended byte. PPC64 duplicates the low word before rotating.
+    let &[rotate, mask] = args(id, IntAnd)? else {
+        return None;
+    };
+    if values[mask].constant != Some(255) || !matches!(width, 4 | 8) {
+        return None;
+    }
+    let &[left, right] = args(rotate, IntOr)? else {
+        return None;
+    };
+    let &[mut x, zero] = args(left, IntLeft)? else {
+        return None;
+    };
+    let &[other, bits] = args(right, IntRight)? else {
+        return None;
+    };
+    if x != other
+        || values[zero].constant != Some(0)
+        || values[bits].constant != Some(u64::from(width) * 8)
+    {
+        return None;
+    }
+    if width == 8
+        && let Some(&[high, low]) = args(x, IntOr)
+    {
+        let &[a, shift] = args(high, IntLeft)? else {
+            return None;
+        };
+        let &[b, mask] = args(low, IntAnd)? else {
+            return None;
+        };
+        if a != b
+            || values[shift].constant != Some(32)
+            || values[mask].constant != Some(0xffff_ffff)
+        {
+            return None;
+        }
+        x = a;
+    }
+    let &[byte] = args(x, IntZext)? else {
+        return None;
+    };
+    (values[byte].storage?.size == 1).then_some(x)
+}
+
 pub(super) fn is_effect(op: &super::PcodeOp) -> bool {
     !op.output
         .is_some_and(|v| matches!(v.space, REGISTER | UNIQUE))
@@ -350,7 +429,11 @@ impl Expressions {
                     kind,
                     inputs,
                 };
-                if let Some(other) = simplify::rewrite(&mut node, &nodes, ssa, id) {
+                if matches!(node.kind, ExpressionKind::Op(_))
+                    && let Some(src) = arithmetic_alias(ssa, id)
+                {
+                    aliases[id] = aliases[src];
+                } else if let Some(other) = simplify::rewrite(&mut node, &nodes, ssa, id) {
                     aliases[id] = other;
                 } else {
                     if matches!(node.kind, ExpressionKind::Result { .. }) {

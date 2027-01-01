@@ -4240,6 +4240,46 @@ impl Abi {
         }
     }
 
+    // MIPS N64's aggressive sign-extension trim treats a bare LW of
+    // a spilled word as a word result. Keep the full width when the
+    // extended value participates in a computation.
+    pub(super) fn trim_word_return(&self, ssa: &mut Ssa, big: bool) -> Option<NamedRegister> {
+        if self.model() != CallingConvention::Mips64 || ssa.returns.len() != 1 {
+            return None;
+        }
+        let mut reg = self.return_register?;
+        let result = ssa.returns.values_mut().next()?;
+        let wide = &ssa.values[*result];
+        if !matches!(
+            wide.definition,
+            Definition::Op {
+                opcode: Opcode::IntSext,
+                ..
+            }
+        ) || !wide.users.is_empty()
+        {
+            return None;
+        }
+        let src = wide.inputs[0];
+        let word = &ssa.values[src];
+        if word.storage?.size != 4
+            || !matches!(
+                word.definition,
+                Definition::Op {
+                    opcode: Opcode::Load,
+                    ..
+                }
+            )
+            || word.inputs.len() != 3
+            || ssa.values[word.inputs[1]].stack_offset? >= 0
+        {
+            return None;
+        }
+        *result = src;
+        reg.varnode = low_bytes(reg.varnode, 4, big);
+        Some(reg)
+    }
+
     // A SETcc into AL leaves the rest of EAX or RAX undefined as an ABI
     // result. Keep the full register for arbitrary partial writes and
     // mixed exits. Clang can also mask the predicate with one at -O0.
@@ -4642,6 +4682,13 @@ impl FunctionSignature {
                 for (i, param) in abi.param_registers.iter().enumerate() {
                     if reg_overlaps(storage, param.varnode) {
                         let mut size = storage.size.min(param.varnode.size);
+                        if abi.model() == CallingConvention::PowerPc64
+                            && !big
+                            && !frame.escaped
+                            && let Some((_, narrow)) = ssa.low_input_view(id)
+                        {
+                            size = size.min(narrow);
+                        }
                         if size > pointer_size && is_ram_pointer_input(ssa, id) {
                             size = pointer_size;
                         }
@@ -4856,6 +4903,10 @@ impl FunctionSignature {
                 | CallingConvention::Aapcs
                 | CallingConvention::Riscv
                 | CallingConvention::Win64
+                | CallingConvention::MipsO32
+                | CallingConvention::Mips64
+                | CallingConvention::PowerPc32
+                | CallingConvention::PowerPc64
         ) && ssa.predecessors.len() == 1
             && ssa.call_inputs.is_empty()
             && results
@@ -5208,6 +5259,12 @@ fn has_effective_use(ssa: &Ssa, input_id: ValueId, results: &HashSet<ValueId>) -
                     opcode: Opcode::Copy | Opcode::Cast | Opcode::IntLeft,
                     ..
                 } if !u.storage.is_some_and(|v| v.space == RAM) => stack.push(user),
+                Definition::Op {
+                    opcode: Opcode::IntOr,
+                    ..
+                } if u.inputs[0] == u.inputs[1] || ssa.values[u.inputs[1]].constant == Some(0) => {
+                    stack.push(user)
+                }
                 Definition::Op { opcode, .. }
                     if is_value_independent_use(ssa, opcode, &u.inputs, cur) => {}
                 _ => return true,
@@ -5283,20 +5340,22 @@ fn is_store_temporary(
         operand = user;
         user = store;
     }
-    let temp = &ssa.values[user];
-    if matches!(
-        temp.definition,
-        Definition::Op {
-            opcode: Opcode::Copy,
-            ..
+    // Address generation can include both an add-zero and a copy.
+    while let Definition::Op { opcode, .. } = ssa.values[user].definition {
+        let temp = &ssa.values[user];
+        if !temp.storage.is_some_and(|v| {
+            v.space == super::UNIQUE
+                && Some(v.size) == ssa.values[operand].storage.map(|src| src.size)
+        }) || super::expressions::identity(opcode, &temp.inputs, |i| ssa.values[i].constant)
+            != Some(operand)
+        {
+            break;
         }
-    ) && temp.storage.is_some_and(|v| v.space == super::UNIQUE)
-    {
-        let &[store] = temp.users.as_slice() else {
+        let &[next] = temp.users.as_slice() else {
             return false;
         };
         operand = user;
-        user = store;
+        user = next;
     }
     let store = &ssa.values[user];
     if !matches!(
@@ -5322,6 +5381,29 @@ fn is_store_temporary(
         ) && ssa.values[v.inputs[1]].constant == Some(0)
         {
             value = v.inputs[0];
+        }
+        // A narrowed register parameter may be spilled again as a word.
+        // Require the exact memory-SSA source and the same exclusive view
+        // that established its parameter width.
+        let reload = &ssa.values[value];
+        if convention == CallingConvention::PowerPc64
+            && matches!(
+                reload.definition,
+                Definition::Op {
+                    opcode: Opcode::Load,
+                    ..
+                }
+            )
+            && let Some(&view) = reload.inputs.get(2)
+            && let Definition::Extract { shift: 0 } = ssa.values[view].definition
+            && let Some(&input) = ssa.values[ssa.values[view].inputs[0]].inputs.get(2)
+            && let Some((found, size)) = ssa.low_input_view(input)
+            && found == view
+            && let Some(reg) = ssa.values[input].storage
+            && reg.space == super::REGISTER
+        {
+            let narrow = Varnode { size, ..reg };
+            return parameters.iter().any(|p| p.storage() == narrow);
         }
         parameters.iter().any(|p| {
             matches!(p.location, ParameterLocation::Stack { .. }) == cdecl
@@ -5360,6 +5442,12 @@ fn traces_to_input(ssa: &Ssa, id: ValueId, target: Varnode) -> (bool, Option<i64
                         .is_some_and(|r| r.size == target.size) =>
             {
                 stack.push(v.inputs[0])
+            }
+            Definition::Op {
+                opcode: Opcode::IntOr,
+                ..
+            } if v.inputs[0] == v.inputs[1] || ssa.values[v.inputs[1]].constant == Some(0) => {
+                stack.push(v.inputs[0]);
             }
             Definition::Op {
                 opcode: Opcode::Copy | Opcode::Cast,

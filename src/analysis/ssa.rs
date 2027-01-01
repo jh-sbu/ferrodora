@@ -99,14 +99,33 @@ impl Ssa {
     // survive a load and register copy. Do not narrow any shared value.
     pub(super) fn low_input_view(&self, id: ValueId) -> Option<(ValueId, u32)> {
         let input = &self.values[id];
-        if input.storage?.space != STACK
+        if input.definition != Definition::Input
             || self.predecessors.len() != 1
             || !self.call_inputs.is_empty()
         {
             return None;
         }
-        let &[load] = input.users.as_slice() else {
-            return None;
+        let load = match (input.storage?.space, input.users.as_slice()) {
+            (STACK, &[load]) => load,
+            // An exact reload from a private spill has two uses of the
+            // entry value: the store itself and the forwarded load.
+            (REGISTER, &[store, load]) => {
+                let save = &self.values[store];
+                if !matches!(
+                    save.definition,
+                    Definition::Op {
+                        opcode: Opcode::Store,
+                        ..
+                    }
+                ) || save.inputs.get(2) != Some(&id)
+                    || self.values[save.inputs[1]].stack_offset? >= 0
+                    || self.returns.values().any(|&r| r == id)
+                {
+                    return None;
+                }
+                load
+            }
+            _ => return None,
         };
         if !matches!(
             self.values[load].definition,
@@ -1036,6 +1055,9 @@ impl Builder {
         );
         let active_return_register =
             self.abi.as_ref().and_then(|abi| {
+                if let Some(reg) = abi.trim_word_return(&mut self.graph, self.big) {
+                    return Some(reg);
+                }
                 if let Some(reg) = abi.predicate_return(&mut self.graph) {
                     return Some(reg);
                 }
@@ -1104,6 +1126,12 @@ fn copied_input(graph: &Ssa, mut id: ValueId) -> Option<Varnode> {
                 opcode: Opcode::Copy,
                 ..
             } => id = v.inputs[0],
+            Definition::Op {
+                opcode: Opcode::IntOr,
+                ..
+            } if v.inputs[0] == v.inputs[1] || literal_const(graph, v.inputs[1]) == Some(0) => {
+                id = v.inputs[0];
+            }
             _ => return None,
         }
     }

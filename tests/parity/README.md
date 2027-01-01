@@ -4,7 +4,7 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The runner has 1,006 cases, including 180 [compiler builds](#running-the-compiler-matrices).
+The runner has 1,086 cases, including 260 [compiler builds](#running-the-compiler-matrices).
 The December 13, 2026 build from the local mirror records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
@@ -1001,6 +1001,10 @@ checks flow, storage, C and deterministic output for every function.
 | [RISC-V RV64IM](fixtures/matrix-rv64.json) | 9,132 | 5,384 |
 | [Win64](fixtures/matrix-win64.json) | 9,836 | 4,440 |
 | [Windows x86-32 cdecl](fixtures/matrix-win32.json) | 8,416 | 2,200 |
+| [MIPS O32](fixtures/matrix-o32.json) | 8,822 | 4,600 |
+| [MIPS N64](fixtures/matrix-mips64.json) | 8,012 | 3,960 |
+| [PowerPC 32-bit](fixtures/matrix-ppc32.json) | 10,818 | 7,624 |
+| [PowerPC 64-bit ELFv1](fixtures/matrix-ppc64.json) | 10,596 | 7,624 |
 
 The ten-way XOR on AArch64 reads x0–x7 and two stack arguments at entry
 SP and SP + 8. GCC masks the comparison with 0xff at `-O0`. Both tools
@@ -1032,10 +1036,24 @@ for the XOR. Windows x86-32 uses ten stack arguments. The latter pins
 `__cdecl` explicitly because Windows automatic selection can choose
 `__stdcall` for the same body.
 
+Both MIPS targets use little-endian, non-PIC code without ABI calls.
+O32 reserves four argument home slots and passes six XOR operands on the
+stack. N64 passes eight in registers and two on the stack. At `-O0` both
+decompilers trim a bare sign-extending reload of a spilled N64 word to a
+32-bit result. The matrices omit frame pointers on MIPS and PowerPC.
+
+The POWER9 builds use big-endian PPC32 and little-endian PPC64. The
+64-bit matrix selects ELFv1 to match the pinned compiler specification's
+stack arguments at SP + 112 and SP + 120. ELFv2 places them at SP + 96
+and SP + 104. For ELFv1, target objdump supplies the code labels and
+the builder measures through `blr`, excluding descriptors and traceback
+data. The comparison exercises both condition-register moves and
+subtract-with-carry sequences.
+
 #### Running the compiler matrices
 
 With the [headless setup](#run-against-ghidra-123-dev) above, use the committed
-binaries directly. Both `--matrix` and the full corpus include all 180 builds.
+binaries directly. Both `--matrix` and the full corpus include all 260 builds.
 
 ```sh
 cargo build --release --offline

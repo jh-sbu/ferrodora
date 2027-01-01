@@ -817,6 +817,10 @@ MATRIX_TARGETS = {
     compiler_matrix.RV64: RISCV64,
     compiler_matrix.WIN32: ANALYSIS['win32-cdecl'],
     compiler_matrix.WIN64: WIN64,
+    compiler_matrix.O32: MIPS_O32,
+    compiler_matrix.MIPS64: MIPS64,
+    compiler_matrix.PPC32: PPC32._replace(language='PowerPC:BE:32:default'),
+    compiler_matrix.PPC64: PPC64,
 }
 for suite, model in MATRIX_TARGETS.items():
     manifest = json.loads(suite.manifest.read_text())

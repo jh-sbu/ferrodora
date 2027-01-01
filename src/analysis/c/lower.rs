@@ -160,12 +160,20 @@ fn stack_argument(f: &Function, s: &Statements, input: ValueId, output: Option<V
             .is_some_and(|(view, _)| parameter(view))
 }
 
+fn home_area(convention: CallingConvention) -> std::ops::Range<i64> {
+    match convention {
+        CallingConvention::Win64 => 8..40,
+        CallingConvention::MipsO32 => 0..16,
+        CallingConvention::PowerPc64 => 48..112,
+        _ => 0..0,
+    }
+}
+
 fn spill_offset(f: &Function, off: i64) -> bool {
     off < 0
-        || (8..40).contains(&off)
-            && f.signature
-                .as_ref()
-                .is_some_and(|s| s.convention == CallingConvention::Win64)
+        || f.signature
+            .as_ref()
+            .is_some_and(|s| home_area(s.convention).contains(&off))
 }
 
 // Hide register spills only in straight-line leaves. Memory SSA
@@ -173,17 +181,21 @@ fn spill_offset(f: &Function, off: i64) -> bool {
 // disjoint, single-write slots with fully forwarded reads, and reject
 // indirect frame accesses, calls and any observable frame pointer.
 fn private_spills(f: &Function, s: &Statements) -> bool {
-    let convention = f.signature.as_ref().map(|sig| sig.convention);
-    let win64 = convention == Some(CallingConvention::Win64);
+    let Some(convention) = f.signature.as_ref().map(|sig| sig.convention) else {
+        return false;
+    };
+    let win64 = convention == CallingConvention::Win64;
     let red_zone = match convention {
-        Some(CallingConvention::SysVAmd64) => 128,
-        Some(
-            CallingConvention::X86Cdecl
-            | CallingConvention::Aapcs64
-            | CallingConvention::Aapcs
-            | CallingConvention::Riscv
-            | CallingConvention::Win64,
-        ) => 0,
+        CallingConvention::SysVAmd64 => 128,
+        CallingConvention::PowerPc64 => 288,
+        CallingConvention::X86Cdecl
+        | CallingConvention::Aapcs64
+        | CallingConvention::Aapcs
+        | CallingConvention::Riscv
+        | CallingConvention::MipsO32
+        | CallingConvention::Mips64
+        | CallingConvention::PowerPc32
+        | CallingConvention::Win64 => 0,
         _ => return false,
     };
     if s.blocks.len() != 1
@@ -216,11 +228,19 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
         if scratch && slot.offset == -8 && slot.size == 8 {
             continue;
         }
-        if slot.offset < end || slot.writes.len() != 1 || slot.reads.is_empty() {
+        let back_chain = convention == CallingConvention::PowerPc32
+            && slot.offset == f.frame.min_offset
+            && slot.size == 4
+            && slot.writes == [f.entry];
+        if slot.offset < end || slot.writes.len() != 1 || (slot.reads.is_empty() && !back_chain) {
             return false;
         }
         end = slot.offset + i64::from(slot.size);
-        let limit = if slot.offset < 0 { 0 } else { 40 };
+        let limit = if slot.offset < 0 {
+            0
+        } else {
+            home_area(convention).end
+        };
         if end > limit {
             return false;
         }
@@ -254,12 +274,18 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
                     {
                         return false;
                     }
-                } else if !matches!(
-                    s.values[&effect.inputs[2]].kind,
-                    ExpressionKind::Parameter(_) | ExpressionKind::Input
-                ) || stored.insert(off, op.inputs[2]).is_some()
-                {
-                    return false;
+                } else {
+                    let value = &s.values[&effect.inputs[2]].kind;
+                    let back_chain = convention == CallingConvention::PowerPc32
+                        && stmt.pc == f.entry
+                        && off == f.frame.min_offset
+                        && *value == ExpressionKind::StackAddress(0);
+                    if !(back_chain
+                        || matches!(value, ExpressionKind::Parameter(_) | ExpressionKind::Input))
+                        || stored.insert(off, op.inputs[2]).is_some()
+                    {
+                        return false;
+                    }
                 }
             }
             ExpressionKind::StackAddress(_) | ExpressionKind::Parameter(_) => {}
