@@ -43,7 +43,10 @@ def cross(name, triple, options=(), linker_options=()):
 
 
 AAPCS64 = cross('aapcs64', 'aarch64-linux-gnu')
-SUITES = (AMD64, I386, AAPCS64)
+ARM_FLAGS = ('-march=armv7-a', '-mfpu=vfpv3-d16')
+ARM = cross('arm', 'arm-linux-gnueabihf', (*ARM_FLAGS, '-marm'))
+THUMB = cross('thumb', 'arm-linux-gnueabihf', (*ARM_FLAGS, '-mthumb'))
+SUITES = (AMD64, I386, AAPCS64, ARM, THUMB)
 
 FLAGS = ['-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
          '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-nostdlib', '-fuse-ld=bfd',

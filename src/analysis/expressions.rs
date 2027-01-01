@@ -93,6 +93,7 @@ impl Function {
         {
             result.returns.clone_from(&self.ssa.returns);
         }
+        let mut live_clobbers = None;
         for (&site, &id) in &self.ssa.operations {
             let value = &self.ssa.values[id];
             let ins = &self.instructions[&site.0];
@@ -110,7 +111,9 @@ impl Function {
                 && op.inputs[0].offset == ins.range.end().wrapping_add(1)
                 && site.1 + 1 < ins.ops.len()
                 && ins.ops[site.1 + 1..].iter().all(|later| !is_effect(later))
-                && !clobber_escapes(&self.ssa, site.0)
+                && !live_clobbers
+                    .get_or_insert_with(|| live_clobber_sites(self))
+                    .contains(&site.0)
             {
                 continue;
             }
@@ -136,7 +139,11 @@ impl Function {
             result.effects.insert(
                 site,
                 Effect {
-                    opcode: op.opcode,
+                    opcode: if op.opcode == Opcode::Branchind && ins.flow == super::Flow::Return {
+                        Opcode::Return
+                    } else {
+                        op.opcode
+                    },
                     // Memory SSA appends a reaching definition to LOAD. It is
                     // evidence for forwarding, not an operand of the machine read.
                     inputs: value.inputs[..op.inputs.len()].to_vec(),
@@ -152,31 +159,19 @@ impl Function {
     }
 }
 
-fn clobber_escapes(ssa: &Ssa, pc: u64) -> bool {
-    let mut stack: Vec<ValueId> = ssa
+// A flag implicitly read by another conditional move can be dead even
+// when it has users in a different instruction.
+fn live_clobber_sites(f: &Function) -> HashSet<u64> {
+    let live = f.ssa.live_values(f);
+    f.ssa
         .values
         .iter()
-        .enumerate()
-        .filter_map(|(id, v)| (v.definition == Definition::Clobber { pc }).then_some(id))
-        .collect();
-    let mut seen = HashSet::new();
-    while let Some(id) = stack.pop() {
-        if !seen.insert(id) {
-            continue;
-        }
-        if ssa.returns.values().any(|&r| r == id) {
-            return true;
-        }
-        for &user in &ssa.values[id].users {
-            match ssa.values[user].definition {
-                Definition::Op { pc: upc, .. } | Definition::Clobber { pc: upc } if upc == pc => {
-                    stack.push(user);
-                }
-                _ => return true,
-            }
-        }
-    }
-    false
+        .zip(live)
+        .filter_map(|(value, used)| match value.definition {
+            Definition::Clobber { pc } if used => Some(pc),
+            _ => None,
+        })
+        .collect()
 }
 
 // Shared by expression simplification and type propagation. The caller

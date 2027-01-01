@@ -384,3 +384,27 @@ fn aapcs64_masked_predicate_and_spilled_store_operands() {
     assert!(setter.starts_with("void ") && setter.contains("store32(arg0, arg1);"));
     assert!(matrix_function(image, 0x4010f0).contains("return arg0;"));
 }
+
+#[test]
+fn aapcs_predicated_moves_and_link_restores() {
+    let arm = include_bytes!("parity/fixtures/matrix-arm-gcc-O1.elf");
+    let thumb = include_bytes!("parity/fixtures/matrix-thumb-gcc-O1-stripped.elf");
+    for (image, entry) in [(&arm[..], 0x401048), (&thumb[..], 0x401038)] {
+        let code = matrix_function(image, entry);
+        assert!(
+            code.starts_with("_Bool ") && code.contains("(arg0 < arg1)"),
+            "{code}"
+        );
+        assert!(!code.contains("pcode_"));
+    }
+    // LDR pc,[sp],#4 consumes the link saved by STR lr,[sp,#-4]!
+    let code = matrix_function(arm, 0x401000);
+    assert!(code.contains("return ") && code.contains("arg9") && !code.contains("jump_indirect"));
+    let mut changed = arm.to_vec();
+    let save = changed
+        .windows(4)
+        .position(|b| b == [4, 0xe0, 0x2d, 0xe5])
+        .unwrap();
+    changed[save + 1] = 0xc0; // Save r12 instead of LR.
+    assert!(matrix_function(&changed, 0x401000).contains("jump_indirect"));
+}

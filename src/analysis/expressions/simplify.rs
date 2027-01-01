@@ -50,6 +50,11 @@ pub(super) fn rewrite(
                 return None;
             };
             let d = get(diff);
+            if matches!(expr.kind, Op(IntEqual)) && same(diff) && is_bool_op(nodes, diff) {
+                expr.kind = Op(BoolNegate);
+                expr.inputs = vec![diff];
+                return rewrite(expr, nodes, ssa, id);
+            }
             if matches!(expr.kind, Op(IntNotequal))
                 && same(diff)
                 && matches!(
@@ -102,6 +107,15 @@ pub(super) fn rewrite(
             {
                 return Some(inner);
             }
+        }
+        (Op(IntZext), &[low])
+            if let Extract { shift: 0 } = get(low).kind
+                && let &[wide] = get(low).inputs.as_slice()
+                && same(wide)
+                && let Op(IntZext) = get(wide).kind
+                && get(get(wide).inputs[0]).storage.size <= get(low).storage.size =>
+        {
+            return Some(wide);
         }
         (Op(IntAnd), &[a, b]) => {
             if constant(b).is_some_and(|n| n & 1 != 0) && is_bool_op(nodes, a) && same(a) {
@@ -164,8 +178,12 @@ pub(super) fn rewrite(
 }
 
 fn is_bool_op(nodes: &[Option<Expression>], id: ValueId) -> bool {
+    let mut node = nodes[id].as_ref().unwrap();
+    while node.kind == Op(IntZext) {
+        node = nodes[node.inputs[0]].as_ref().unwrap();
+    }
     matches!(
-        nodes[id].as_ref().unwrap().kind,
+        node.kind,
         Op(IntEqual
             | IntNotequal
             | IntLess

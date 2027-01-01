@@ -4,7 +4,7 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The runner has 886 cases, including 60 [compiler builds](#running-the-compiler-matrices).
+The runner has 926 cases, including 100 [compiler builds](#running-the-compiler-matrices).
 The December 13, 2026 build from the local mirror records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
@@ -995,16 +995,26 @@ checks flow, storage, C and deterministic output for every function.
 | Target and manifest | Ghidra facts matched | ABI facts included |
 | --- | ---: | ---: |
 | [AArch64 AAPCS64](fixtures/matrix-aapcs64.json) | 7,606 | 4,280 |
+| [ARMv7-A AAPCS](fixtures/matrix-arm.json) | 10,732 | 3,944 |
+| [Thumb-2 AAPCS](fixtures/matrix-thumb.json) | 9,778 | 3,944 |
 
 The ten-way XOR on AArch64 reads x0–x7 and two stack arguments at entry
 SP and SP + 8. GCC masks the comparison with 0xff at `-O0`. Both tools
 recover a Boolean. Optimized stores that leave the address in x0 have
 no separate write to the return register. Both tools infer a void result.
 
+The ARM and Thumb builds target ARMv7-A and use the ARM v8 language
+with the default AAPCS specification. The XOR spans r0–r3 and six stack
+arguments. Stripping removes the mapping symbols. For these all-Thumb
+images the runner sets TMode over .text before Ghidra analysis. Ferrodora
+uses the ELF entry's low bit. Optimized builds can reduce `extend_signed`
+to a bare return when the caller already extended the argument. Both tools
+then report a void leaf with no inputs.
+
 #### Running the compiler matrices
 
 With the [headless setup](#run-against-ghidra-123-dev) above, use the committed
-binaries directly. Both `--matrix` and the full corpus include all 60 builds.
+binaries directly. Both `--matrix` and the full corpus include all 100 builds.
 
 ```sh
 cargo build --release --offline

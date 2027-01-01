@@ -152,7 +152,9 @@ impl Emitter<'_> {
 fn private_spills(f: &Function, s: &Statements) -> bool {
     let red_zone = match f.signature.as_ref().map(|sig| sig.convention) {
         Some(CallingConvention::SysVAmd64) => 128,
-        Some(CallingConvention::X86Cdecl | CallingConvention::Aapcs64) => 0,
+        Some(
+            CallingConvention::X86Cdecl | CallingConvention::Aapcs64 | CallingConvention::Aapcs,
+        ) => 0,
         _ => return false,
     };
     if s.blocks.len() != 1

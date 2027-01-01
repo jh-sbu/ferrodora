@@ -4843,7 +4843,10 @@ impl FunctionSignature {
         // A reload or separate copy after the store is a new result.
         let store_temporary = matches!(
             convention,
-            CallingConvention::SysVAmd64 | CallingConvention::X86Cdecl | CallingConvention::Aapcs64
+            CallingConvention::SysVAmd64
+                | CallingConvention::X86Cdecl
+                | CallingConvention::Aapcs64
+                | CallingConvention::Aapcs
         ) && ssa.predecessors.len() == 1
             && ssa.call_inputs.is_empty()
             && results
@@ -4891,7 +4894,13 @@ impl FunctionSignature {
             }
             let mut all_preserved = true;
             let mut saved_slot: Option<i64> = None;
-            for &id in ret_vals.values() {
+            for (&pc, &id) in ret_vals {
+                // POP {...,pc} consumes the saved link without restoring LR itself.
+                let id = if abi.model() == CallingConvention::Aapcs && reg.varnode.offset == 0x58 {
+                    saved_arm_link(ssa, pc).unwrap_or(id)
+                } else {
+                    id
+                };
                 let (ok, slot) = traces_to_input(ssa, id, reg.varnode);
                 if !ok {
                     all_preserved = false;
@@ -5106,6 +5115,42 @@ impl Function {
     }
 }
 
+// ARM interworking returns mask bit zero of a saved LR before writing PC.
+// Require memory SSA to prove the stack load came from the incoming LR.
+pub(super) fn saved_arm_link(ssa: &Ssa, pc: u64) -> Option<ValueId> {
+    let (_, &transfer) = ssa
+        .operations
+        .range((pc, 0)..=(pc, usize::MAX))
+        .next_back()?;
+    let op = &ssa.values[transfer];
+    if !matches!(
+        op.definition,
+        Definition::Op {
+            opcode: Opcode::Branchind | Opcode::Return,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let target = &ssa.values[*op.inputs.first()?];
+    if !matches!(
+        target.definition,
+        Definition::Op {
+            opcode: Opcode::IntAnd,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let &[src, mask] = target.inputs.as_slice() else {
+        return None;
+    };
+    let lr = reg(0x58, 4, "lr").varnode;
+    (ssa.values[mask].constant == Some(0xffff_fffe)
+        && matches!(traces_to_input(ssa, src, lr), (true, Some(_))))
+    .then_some(src)
+}
+
 fn is_ram_pointer_input(ssa: &Ssa, root: ValueId) -> bool {
     let mut stack = vec![root];
     let mut seen = HashSet::new();
@@ -5194,8 +5239,8 @@ pub(super) fn is_unmodified_input(ssa: &Ssa, id: ValueId, target: Varnode) -> bo
     ok && slot.is_none()
 }
 
-// RAX may reload a spilled address solely for a store. In cdecl setters,
-// either the address or the value can be loaded from the stack into EAX.
+// A setter may reload either operand from a spill into the result
+// register. A zero displacement can be explicit in the store address.
 // Follow a single use through an optional p-code temporary.
 fn is_store_temporary(
     ssa: &Ssa,
@@ -5235,13 +5280,24 @@ fn is_store_temporary(
         return false;
     }
     let cdecl = convention == CallingConvention::X86Cdecl;
-    let from_argument = |value| {
+    let from_argument = |mut value: ValueId| {
+        let v = &ssa.values[value];
+        if matches!(
+            v.definition,
+            Definition::Op {
+                opcode: Opcode::IntAdd,
+                ..
+            }
+        ) && ssa.values[v.inputs[1]].constant == Some(0)
+        {
+            value = v.inputs[0];
+        }
         parameters.iter().any(|p| {
             matches!(p.location, ParameterLocation::Stack { .. }) == cdecl
                 && matches!(traces_to_input(ssa, value, p.storage()), (true, Some(_)))
         })
     };
-    from_argument(id) && (store.inputs[1] == operand || (cdecl && from_argument(store.inputs[1])))
+    from_argument(id) && (store.inputs[1] == operand || from_argument(store.inputs[1]))
 }
 
 /// Returns `(true, saved_stack_offset)` when `id` is guaranteed to hold the

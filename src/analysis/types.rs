@@ -486,6 +486,10 @@ impl Inference<'_> {
                 self.facts[id].range = Range::Pending;
                 self.edges[src].push((id, Edge::Range));
             }
+            (Subpiece, &[src, off]) if self.ssa.values[off].constant == Some(0) => {
+                self.facts[id].range = Range::Pending;
+                self.edges[src].push((id, Edge::Range));
+            }
             (IntZext | IntSext, &[src]) => {
                 self.facts[id].range = Range::Pending;
                 self.edges[src].push((id, Edge::Range));

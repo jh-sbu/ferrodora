@@ -281,8 +281,8 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         # which Ghidra emits as an initial assignment to mem-mapped R1.
         functions = {addr: code.replace('R1 = 0;\n', '').replace('R1 = 0; ', '')
                      for addr, code in functions.items()}
-    cdecl_matrix = kind.startswith('matrix-cdecl-')
-    types = LONG32_TYPES if cdecl_matrix or (kind in (
+    matrix32 = kind.startswith(('matrix-cdecl-', 'matrix-arm-', 'matrix-thumb-'))
+    types = LONG32_TYPES if matrix32 or (kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
         'mips32-eabi', 'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',

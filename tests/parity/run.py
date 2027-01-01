@@ -811,10 +811,13 @@ MATRIX_TARGETS = {
     compiler_matrix.AMD64: SYSV,
     compiler_matrix.I386: CDECL,
     compiler_matrix.AAPCS64: AAPCS64,
+    compiler_matrix.ARM: AAPCS,
+    compiler_matrix.THUMB: AAPCS,
 }
 for suite, model in MATRIX_TARGETS.items():
     manifest = json.loads(suite.manifest.read_text())
-    HASHES[suite.source] = manifest['source_sha256']
+    if HASHES.setdefault(suite.source, manifest['source_sha256']) != manifest['source_sha256']:
+        raise ValueError('inconsistent source hash for ' + suite.source)
     for name, entries, digest in compiler_matrix.cases(manifest, suite):
         MATRIX[name] = entries
         HASHES[name + '.elf'] = digest
@@ -1035,6 +1038,8 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
         command = [headless, tmp, 'project-' + kind, '-import', imported,
                    '-processor', target.language, '-cspec', target.compiler, '-scriptPath', HERE,
                    '-postScript', 'FlowFacts.java', output, selection, kind, *map(hex, roots), '-deleteProject']
+        if kind.startswith("matrix-thumb-") and kind.endswith("-stripped"):
+            command.extend(["-preScript", "ThumbMode.java"])
         if target.sample in RAW_SAMPLES:
             base = '0x800' if (
                 target.sample in ('cp1600', 'avr8', 'pic24')

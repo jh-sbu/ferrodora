@@ -408,6 +408,18 @@ fn analyze_with_abi(
         function.ssa = ssa;
         function.frame = frame;
         function.signature = signature;
+        // SLEIGH uses BRANCHIND for an LDR into PC. In a straight-line
+        // function a proven reload of the saved link is a return. Rebuild
+        // once to collect exit register and stack values at that site.
+        if function.blocks.len() == 1
+            && let Some((&pc, last)) = function.instructions.last_key_value()
+            && last.flow == Flow::Indirect
+            && last.context.architecture().is_arm()
+            && super::abi::saved_arm_link(&function.ssa, pc).is_some()
+        {
+            function.instructions.get_mut(&pc).unwrap().flow = Flow::Return;
+            continue;
+        }
         let mut candidates = Vec::new();
         let mut unstable = false;
         for (&pc, ins) in &function.instructions {

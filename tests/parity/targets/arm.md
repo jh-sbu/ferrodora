@@ -143,6 +143,10 @@ selectable calling conventions:
 - `aapcs-v7`, `aapcs-v6`, `aapcs-v6-be` and `aapcs-v4t`: `--language` selection
   covering `ARM.cspec` and `ARM_v45.cspec` across v7, v6 and v4t.
 
+The [compiler matrices](../README.md#cross-compiled-matrices) cover 20 ARM
+and 20 Thumb-2 builds for little-endian ARMv7-A, including predicated
+moves and link-register saves restored into PC.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

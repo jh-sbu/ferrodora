@@ -315,6 +315,7 @@ struct Builder {
     written_callee_saved: HashSet<Varnode>,
     blocks: BTreeMap<u64, Block>,
     phis: Vec<(u64, Varnode, ValueId)>,
+    guarded_literals: HashMap<ValueId, (ValueId, u64)>,
     views: HashMap<(ValueId, Varnode), ValueId>,
     callee_pops: HashMap<u64, Option<i64>>,
     pop_visits: usize,
@@ -388,6 +389,14 @@ fn window_skip(arch: Architecture, op: &crate::pcode::PcodeOp) -> Option<usize> 
 }
 
 impl Builder {
+    fn previous_literal(&self, old: ValueId, skip: ValueId) -> Option<u64> {
+        if let Some(&(prior, n)) = self.guarded_literals.get(&old) {
+            let (flag, polarity) = guard(&self.graph, skip);
+            return (guard(&self.graph, prior) == (flag, !polarity)).then_some(n);
+        }
+        literal_const(&self.graph, old)
+    }
+
     fn view(&mut self, v: Varnode, id: ValueId) -> ValueId {
         if let Some(&view) = self.views.get(&(id, v)) {
             return view;
@@ -640,8 +649,7 @@ impl Builder {
             let (opcode, inputs) = match (op.opcode, op.output, inputs.as_slice()) {
                 // SUBPIECE(Input(reg), k) reads a narrow sub-register directly.
                 (Opcode::Subpiece, Some(out), &[src, off])
-                    if self.graph.values[src].definition == Definition::Input
-                        && let Some(reg) = self.graph.values[src].storage
+                    if let Some(reg) = copied_input(&self.graph, src)
                         && reg.space == REGISTER
                         && let Some(shift_bytes) = literal_const(&self.graph, off)
                         && shift_bytes + u64::from(out.size) <= u64::from(reg.size) =>
@@ -785,7 +793,8 @@ impl Builder {
                         && let Some(old) = prev
                         && op.opcode == Opcode::Copy
                         && let Some(new_val) = literal_const(&self.graph, id).filter(|&n| n <= 1)
-                        && let Some(old_val) = literal_const(&self.graph, old).filter(|&n| n <= 1)
+                        && let Some(old_val) =
+                            self.previous_literal(old, skip_cond).filter(|&n| n <= 1)
                         && old_val != new_val
                     {
                         let cond = if new_val == 1 {
@@ -821,7 +830,15 @@ impl Builder {
                             UNIQUE => sources.extend(last_write(&temps, v)),
                             _ => {}
                         }
-                        self.graph.add(Some(v), Definition::Clobber { pc }, sources)
+                        let merged = self.graph.add(Some(v), Definition::Clobber { pc }, sources);
+                        if let Some(skip) = local_skip
+                            && v.space == REGISTER
+                            && op.opcode == Opcode::Copy
+                            && let Some(n) = literal_const(&self.graph, id)
+                        {
+                            self.guarded_literals.insert(merged, (skip, n));
+                        }
+                        merged
                     }
                 } else {
                     id
@@ -1042,6 +1059,38 @@ impl Builder {
         });
         (self.graph, frame, signature)
     }
+}
+
+fn copied_input(graph: &Ssa, mut id: ValueId) -> Option<Varnode> {
+    loop {
+        let v = &graph.values[id];
+        match v.definition {
+            Definition::Input => return v.storage,
+            Definition::Op {
+                opcode: Opcode::Copy,
+                ..
+            } => id = v.inputs[0],
+            _ => return None,
+        }
+    }
+}
+
+// ARM and Thumb can materialize a predicate with two complementary
+// conditional moves. Only pair guards on the very same SSA flag.
+fn guard(graph: &Ssa, mut id: ValueId) -> (ValueId, bool) {
+    let mut inverted = false;
+    while let Definition::Op { opcode, .. } = graph.values[id].definition {
+        let args = &graph.values[id].inputs;
+        match opcode {
+            Opcode::BoolNegate => inverted = !inverted,
+            Opcode::IntEqual | Opcode::IntNotequal if literal_const(graph, args[1]) == Some(0) => {
+                inverted ^= opcode == Opcode::IntEqual;
+            }
+            _ => break,
+        }
+        id = args[0];
+    }
+    (id, inverted)
 }
 
 fn literal_const(graph: &Ssa, mut id: ValueId) -> Option<u64> {
