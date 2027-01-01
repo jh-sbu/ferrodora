@@ -82,7 +82,14 @@ CONTROL_FUNCTIONS = (
 )
 CONTROL64 = Suite('matrix-control', 'control.c', '-m64', CONTROL_FUNCTIONS)
 CONTROL32 = Suite('matrix-control32', 'control.c', '-m32', CONTROL_FUNCTIONS)
-FEATURE_SUITES = (ARITH64, ARITH32, CONTROL64, CONTROL32)
+MEMORY_FUNCTIONS = (
+    'ptr_arith_index', 'array_accumulate', 'alias_update',
+    'struct_nested_rw', 'struct_array_stride', 'union_overlap',
+    'bitfield_read', 'bitfield_update', 'local_array_stack', 'byte_copy_alias',
+)
+MEMORY64 = Suite('matrix-memory', 'memory.c', '-m64', MEMORY_FUNCTIONS)
+MEMORY32 = Suite('matrix-memory32', 'memory.c', '-m32', MEMORY_FUNCTIONS)
+FEATURE_SUITES = (ARITH64, ARITH32, CONTROL64, CONTROL32, MEMORY64, MEMORY32)
 SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64, WIN32, WIN64, O32, MIPS64, PPC32, PPC64,
           *FEATURE_SUITES)
 

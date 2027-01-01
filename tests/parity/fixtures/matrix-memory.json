@@ -1,0 +1,489 @@
+{
+  "versions": {
+    "gcc": "gcc (GCC) 16.2.1 20260810",
+    "clang": "clang version 23.1.4",
+    "ld.bfd": "GNU ld (GNU Binutils) 2.47",
+    "nm": "GNU nm (GNU Binutils) 2.47",
+    "strip": "GNU strip (GNU Binutils) 2.47"
+  },
+  "flags": [
+    "-std=c11",
+    "-m64",
+    "-ffreestanding",
+    "-fno-pie",
+    "-no-pie",
+    "-fno-stack-protector",
+    "-fno-asynchronous-unwind-tables",
+    "-fcf-protection=none",
+    "-nostdlib",
+    "-fuse-ld=bfd",
+    "-Wl,--build-id=none,-e,ptr_arith_index,-Ttext=0x401000"
+  ],
+  "strip": [
+    "--strip-all"
+  ],
+  "source": "memory.c",
+  "source_sha256": "acc2cedba3cff8a50c1cd1b033f0f8b97117ea3bae671eba90a2a2176251082f",
+  "builds": {
+    "matrix-memory-gcc-O0": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          119
+        ],
+        "array_accumulate": [
+          "0x401077",
+          138
+        ],
+        "alias_update": [
+          "0x401101",
+          82
+        ],
+        "struct_nested_rw": [
+          "0x401153",
+          205
+        ],
+        "struct_array_stride": [
+          "0x401220",
+          295
+        ],
+        "union_overlap": [
+          "0x401347",
+          113
+        ],
+        "bitfield_read": [
+          "0x4013b8",
+          128
+        ],
+        "bitfield_update": [
+          "0x401438",
+          298
+        ],
+        "local_array_stack": [
+          "0x401562",
+          227
+        ],
+        "byte_copy_alias": [
+          "0x401645",
+          136
+        ]
+      },
+      "sha256": "6c7bbb2afd2210acd543506c19dacdfc4ce37d242c14a0f9aa2c47f9e11c0791",
+      "stripped_sha256": "fac85ce0540d9e6dfe3467ec86ace058b26353c1194f80ce3e028251fdae54e4"
+    },
+    "matrix-memory-gcc-O1": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          36
+        ],
+        "array_accumulate": [
+          "0x401024",
+          68
+        ],
+        "alias_update": [
+          "0x401068",
+          18
+        ],
+        "struct_nested_rw": [
+          "0x40107a",
+          92
+        ],
+        "struct_array_stride": [
+          "0x4010d6",
+          101
+        ],
+        "union_overlap": [
+          "0x40113b",
+          24
+        ],
+        "bitfield_read": [
+          "0x401153",
+          51
+        ],
+        "bitfield_update": [
+          "0x401186",
+          169
+        ],
+        "local_array_stack": [
+          "0x40122f",
+          141
+        ],
+        "byte_copy_alias": [
+          "0x4012bc",
+          121
+        ]
+      },
+      "sha256": "465e9fb856d5853b371b08eaa92f036fcf2c024dfc2a719f6536fbd1d7a8729e",
+      "stripped_sha256": "1a4b7323a2f5cdfe9b6c48fc4b5966961f5df8bf9563fd38ce849f7ab8e3770b"
+    },
+    "matrix-memory-gcc-O2": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          35
+        ],
+        "array_accumulate": [
+          "0x401030",
+          62
+        ],
+        "alias_update": [
+          "0x401070",
+          18
+        ],
+        "struct_nested_rw": [
+          "0x401090",
+          89
+        ],
+        "struct_array_stride": [
+          "0x4010f0",
+          71
+        ],
+        "union_overlap": [
+          "0x401140",
+          24
+        ],
+        "bitfield_read": [
+          "0x401160",
+          51
+        ],
+        "bitfield_update": [
+          "0x4011a0",
+          162
+        ],
+        "local_array_stack": [
+          "0x401250",
+          140
+        ],
+        "byte_copy_alias": [
+          "0x4012e0",
+          86
+        ]
+      },
+      "sha256": "763eeedc71687237fe4b0ca3e1496eab68b7daa71211dfd9393eb84d7858517d",
+      "stripped_sha256": "7232b1e361ac6a6f789b7f36b6e0d6d32b6e5441c1454f820d3cd774e74b5f18"
+    },
+    "matrix-memory-gcc-O3": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          35
+        ],
+        "array_accumulate": [
+          "0x401030",
+          390
+        ],
+        "alias_update": [
+          "0x4011c0",
+          18
+        ],
+        "struct_nested_rw": [
+          "0x4011e0",
+          89
+        ],
+        "struct_array_stride": [
+          "0x401240",
+          124
+        ],
+        "union_overlap": [
+          "0x4012c0",
+          24
+        ],
+        "bitfield_read": [
+          "0x4012e0",
+          51
+        ],
+        "bitfield_update": [
+          "0x401320",
+          162
+        ],
+        "local_array_stack": [
+          "0x4013d0",
+          254
+        ],
+        "byte_copy_alias": [
+          "0x4014d0",
+          102
+        ]
+      },
+      "sha256": "a2c6d8b21fbcb7655b2c0f08cb1c9d8783b63645919b07d83e33cd8b62a33c6d",
+      "stripped_sha256": "64d545f329985083979f49cc1914b27b73497ca526d276c42312901df98a9544"
+    },
+    "matrix-memory-gcc-Os": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          33
+        ],
+        "array_accumulate": [
+          "0x401021",
+          43
+        ],
+        "alias_update": [
+          "0x40104c",
+          18
+        ],
+        "struct_nested_rw": [
+          "0x40105e",
+          81
+        ],
+        "struct_array_stride": [
+          "0x4010af",
+          64
+        ],
+        "union_overlap": [
+          "0x4010ef",
+          24
+        ],
+        "bitfield_read": [
+          "0x401107",
+          46
+        ],
+        "bitfield_update": [
+          "0x401135",
+          173
+        ],
+        "local_array_stack": [
+          "0x4011e2",
+          88
+        ],
+        "byte_copy_alias": [
+          "0x40123a",
+          65
+        ]
+      },
+      "sha256": "7f58ce87a37dbdd90572bbc4a53992d20b30d25a606aa44b48c79a834aa41fb3",
+      "stripped_sha256": "d52dda71d6229381c7dc977404720503e517dacba2a5a7e14e2421b7fbce0382"
+    },
+    "matrix-memory-clang-O0": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          89
+        ],
+        "array_accumulate": [
+          "0x401060",
+          116
+        ],
+        "alias_update": [
+          "0x4010e0",
+          77
+        ],
+        "struct_nested_rw": [
+          "0x401130",
+          197
+        ],
+        "struct_array_stride": [
+          "0x401200",
+          190
+        ],
+        "union_overlap": [
+          "0x4012c0",
+          121
+        ],
+        "bitfield_read": [
+          "0x401340",
+          102
+        ],
+        "bitfield_update": [
+          "0x4013b0",
+          246
+        ],
+        "local_array_stack": [
+          "0x4014b0",
+          189
+        ],
+        "byte_copy_alias": [
+          "0x401570",
+          127
+        ]
+      },
+      "sha256": "ed567039bf4887e3ec7a0f4e0d77cd7051ba970885e00d4b7c91e538a1cfaf04",
+      "stripped_sha256": "162728cf483c939e7742be1b706c5f34b963279752fdeb1ccf987dbe7688b1bb"
+    },
+    "matrix-memory-clang-O1": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          29
+        ],
+        "array_accumulate": [
+          "0x401020",
+          54
+        ],
+        "alias_update": [
+          "0x401060",
+          18
+        ],
+        "struct_nested_rw": [
+          "0x401080",
+          68
+        ],
+        "struct_array_stride": [
+          "0x4010d0",
+          95
+        ],
+        "union_overlap": [
+          "0x401130",
+          25
+        ],
+        "bitfield_read": [
+          "0x401150",
+          54
+        ],
+        "bitfield_update": [
+          "0x401190",
+          113
+        ],
+        "local_array_stack": [
+          "0x401210",
+          112
+        ],
+        "byte_copy_alias": [
+          "0x401280",
+          84
+        ]
+      },
+      "sha256": "27260c528ae7bd9ab8796a9cf5d1d96c101558f3bcd95a7d8a78624737967c72",
+      "stripped_sha256": "4c1a951961bb2d2ef230417355e5fa86e0646ae1c5739459b547841e0790acbf"
+    },
+    "matrix-memory-clang-O2": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          29
+        ],
+        "array_accumulate": [
+          "0x401020",
+          139
+        ],
+        "alias_update": [
+          "0x4010b0",
+          18
+        ],
+        "struct_nested_rw": [
+          "0x4010d0",
+          68
+        ],
+        "struct_array_stride": [
+          "0x401120",
+          122
+        ],
+        "union_overlap": [
+          "0x4011a0",
+          29
+        ],
+        "bitfield_read": [
+          "0x4011c0",
+          54
+        ],
+        "bitfield_update": [
+          "0x401200",
+          113
+        ],
+        "local_array_stack": [
+          "0x401280",
+          278
+        ],
+        "byte_copy_alias": [
+          "0x4013a0",
+          156
+        ]
+      },
+      "sha256": "8a08ef9770ecbf87a71b9efe249dd097faeb745e5ab58ef65c246f128c246e1c",
+      "stripped_sha256": "79693643c709f5202a3f576fd12a706d0121b06882f086195bcf6c8c7ad2b1b2"
+    },
+    "matrix-memory-clang-O3": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          29
+        ],
+        "array_accumulate": [
+          "0x401020",
+          139
+        ],
+        "alias_update": [
+          "0x4010b0",
+          18
+        ],
+        "struct_nested_rw": [
+          "0x4010d0",
+          68
+        ],
+        "struct_array_stride": [
+          "0x401120",
+          128
+        ],
+        "union_overlap": [
+          "0x4011a0",
+          29
+        ],
+        "bitfield_read": [
+          "0x4011c0",
+          54
+        ],
+        "bitfield_update": [
+          "0x401200",
+          113
+        ],
+        "local_array_stack": [
+          "0x401280",
+          278
+        ],
+        "byte_copy_alias": [
+          "0x4013a0",
+          156
+        ]
+      },
+      "sha256": "a65a6e8158361c9dfb1fd52f9adbfc418765d5e92123ca0572ff3344b0a0808f",
+      "stripped_sha256": "c9c3e0403696c6fb82a7f3b1145a669b07cd50a035c1571753726f19a9ce5cdd"
+    },
+    "matrix-memory-clang-Os": {
+      "entries": {
+        "ptr_arith_index": [
+          "0x401000",
+          29
+        ],
+        "array_accumulate": [
+          "0x40101d",
+          52
+        ],
+        "alias_update": [
+          "0x401051",
+          18
+        ],
+        "struct_nested_rw": [
+          "0x401063",
+          68
+        ],
+        "struct_array_stride": [
+          "0x4010a7",
+          81
+        ],
+        "union_overlap": [
+          "0x4010f8",
+          29
+        ],
+        "bitfield_read": [
+          "0x401115",
+          54
+        ],
+        "bitfield_update": [
+          "0x40114b",
+          113
+        ],
+        "local_array_stack": [
+          "0x4011bc",
+          90
+        ],
+        "byte_copy_alias": [
+          "0x401216",
+          68
+        ]
+      },
+      "sha256": "d4eb3983ce20864284ed788e147e35456549bf2fb3e64d9956558c294bb51544",
+      "stripped_sha256": "665ec14321d9018ebcf9d616dbbf749db3b482ea7f607f609057e0d98b7be4ae"
+    }
+  }
+}

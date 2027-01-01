@@ -644,12 +644,16 @@ class DecompilerParity(unittest.TestCase):
             c_facts('calls', {ENTRY: 'void f(void) {}', 0x401014: 'void f(void) {}'})
 
     def test_heritage_param_width_normalization_is_narrow_and_exact(self):
-        key = f'abi:{ENTRY:x}:param:2'
-        ghidra = {key: 'register:10:8'}
-        ferro = {key: 'register:10:1'}
-        run.normalize_heritage_param_width('control.c', 'irreducible_loop', ENTRY, ghidra, ferro)
-        self.assertEqual(ghidra[key], 'register:10:1')
+        for src, fn, idx, wide, narrow in [
+            ('control.c', 'irreducible_loop', 2, 'register:10:8', 'register:10:1'),
+            ('memory.c', 'bitfield_update', 1, 'register:30:4', 'register:30:1'),
+        ]:
+            key = f'abi:{ENTRY:x}:param:{idx}'
+            ghidra, ferro = {key: wide}, {key: narrow}
+            run.normalize_heritage_param_width(src, fn, ENTRY, ghidra, ferro)
+            self.assertEqual(ghidra[key], narrow)
         # Wrong register, wrong width, wrong parameter index, or other function stay untouched.
+        key = f'abi:{ENTRY:x}:param:2'
         for src, fn, g, f in [
             ('control.c', 'irreducible_loop', 'register:10:8', 'register:18:1'),
             ('control.c', 'irreducible_loop', 'register:10:4', 'register:10:1'),
@@ -660,6 +664,33 @@ class DecompilerParity(unittest.TestCase):
             with self.subTest(src=src, fn=fn, g=g, f=f):
                 gd, fd = {key: g}, {key: f}
                 run.normalize_heritage_param_width(src, fn, ENTRY, gd, fd)
+                self.assertEqual(gd[key], g)
+                self.assertNotEqual(gd[key], fd[key])
+        key1 = f'abi:{ENTRY:x}:param:1'
+        for g, f in [
+            ('register:30:8', 'register:30:1'),
+            ('register:30:4', 'register:30:2'),
+            ('register:10:4', 'register:10:1'),
+        ]:
+            gd, fd = {key1: g}, {key1: f}
+            run.normalize_heritage_param_width('memory.c', 'bitfield_update', ENTRY, gd, fd)
+            self.assertEqual(gd[key1], g)
+
+    def test_dead_edx_return_normalization_is_narrow_and_exact(self):
+        key = f'abi:{ENTRY:x}:return'
+        ghidra, ferro = {key: 'register:8:4,register:0:4'}, {key: 'register:0:4'}
+        run.normalize_dead_edx_return('memory.c', 'bitfield_update', ENTRY, ghidra, ferro)
+        self.assertEqual(ghidra[key], 'register:0:4')
+        for src, fn, g, f in [
+            ('memory.c', 'bitfield_update', 'register:c:4,register:0:4', 'register:0:4'),
+            ('memory.c', 'bitfield_update', 'register:8:4,register:0:4', 'register:0:2'),
+            ('memory.c', 'bitfield_update', 'register:0:4', 'register:8:4,register:0:4'),
+            ('memory.c', 'struct_nested_rw', 'register:8:4,register:0:4', 'register:0:4'),
+            ('control.c', 'bitfield_update', 'register:8:4,register:0:4', 'register:0:4'),
+        ]:
+            with self.subTest(src=src, fn=fn, g=g, f=f):
+                gd, fd = {key: g}, {key: f}
+                run.normalize_dead_edx_return(src, fn, ENTRY, gd, fd)
                 self.assertEqual(gd[key], g)
                 self.assertNotEqual(gd[key], fd[key])
 

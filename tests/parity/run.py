@@ -842,6 +842,18 @@ FEATURE_SPECS = {
         'switch_offset': semantic.FunctionSpec('switch_offset', 'u32', ('i32', 'u32', 'u32')),
         'irreducible_loop': semantic.FunctionSpec('irreducible_loop', 'u32', ('u32', 'u32', 'u32')),
     },
+    'memory.c': {
+        'ptr_arith_index': semantic.FunctionSpec('ptr_arith_index', 'u32', ('buf64', 'u32', 'i32')),
+        'array_accumulate': semantic.FunctionSpec('array_accumulate', 'u32', ('buf64', 'u32')),
+        'alias_update': semantic.FunctionSpec('alias_update', 'u32', ('buf64', 'buf64', 'u32'), kind='alias'),
+        'struct_nested_rw': semantic.FunctionSpec('struct_nested_rw', 'u32', ('buf64', 'u32')),
+        'struct_array_stride': semantic.FunctionSpec('struct_array_stride', 'u32', ('buf64', 'u32')),
+        'union_overlap': semantic.FunctionSpec('union_overlap', 'u32', ('buf64', 'u32', 'u32')),
+        'bitfield_read': semantic.FunctionSpec('bitfield_read', 'i32', ('buf64',)),
+        'bitfield_update': semantic.FunctionSpec('bitfield_update', 'u32', ('buf64', 'u32', 'i32')),
+        'local_array_stack': semantic.FunctionSpec('local_array_stack', 'u32', ('u32', 'u32', 'u32')),
+        'byte_copy_alias': semantic.FunctionSpec('byte_copy_alias', 'u32', ('buf64', 'buf64', 'u32'), kind='alias'),
+    },
 }
 STRUCTURAL_EXPLANATIONS = {
     ('arith.c', 'div_const_s'): 'Ghidra folds signed magic-multiplier division via RuleDivOpt while Ferrodora preserves the exact high-half multiply and shift.',
@@ -864,6 +876,16 @@ STRUCTURAL_EXPLANATIONS = {
     ('control.c', 'switch_dense'): 'Switch case-body arithmetic spelling and -O0 branch-ladder vs jump-table structuring differ structurally.',
     ('control.c', 'switch_offset'): 'Offset-base switch selector subtraction (x - 10 vs case 10..17 labels) and case-body arithmetic spelling differ structurally.',
     ('control.c', 'irreducible_loop'): 'Two-entry irreducible loop label placement and edge-copy lowering differ structurally from Ghidra.',
+    ('memory.c', 'ptr_arith_index'): 'Scaled pointer indexing and typed load expression spelling (load32 vs pointer dereference) differ structurally.',
+    ('memory.c', 'array_accumulate'): 'Loop structuring, pointer arithmetic spelling, and load/store helper notation differ structurally.',
+    ('memory.c', 'alias_update'): 'Aliasing load/store helper notation (load32/store32 vs pointer dereferences) and operand grouping differ structurally.',
+    ('memory.c', 'struct_nested_rw'): 'Mixed-width struct offset load/store helper notation and 64-bit carry arithmetic spelling differ structurally.',
+    ('memory.c', 'struct_array_stride'): 'Non-power-of-two struct stride pointer updates and loop structuring differ structurally.',
+    ('memory.c', 'union_overlap'): 'Overlapping 8/16/32-bit load/store helper notation and subregister extraction spelling differ structurally.',
+    ('memory.c', 'bitfield_read'): 'Bitfield mask/shift/sign-extension spelling and load helper notation differ structurally.',
+    ('memory.c', 'bitfield_update'): 'Bitfield read-modify-write masking, partial-register composition, and load/store notation differ structurally.',
+    ('memory.c', 'local_array_stack'): 'Local stack array backing buffer (_stack/sp) vs Ghidra stack-variable array declaration differ structurally.',
+    ('memory.c', 'byte_copy_alias'): 'Byte-wise aliasing loop structuring, unrolled epilogue branches, and load8/store8 notation differ structurally.',
 }
 MATRIX_TARGETS = {
     compiler_matrix.AMD64: SYSV,
@@ -883,6 +905,8 @@ MATRIX_TARGETS = {
     compiler_matrix.ARITH32: CDECL,
     compiler_matrix.CONTROL64: SYSV,
     compiler_matrix.CONTROL32: CDECL,
+    compiler_matrix.MEMORY64: SYSV,
+    compiler_matrix.MEMORY32: CDECL,
 }
 for suite, model in MATRIX_TARGETS.items():
     manifest = json.loads(suite.manifest.read_text())
@@ -1025,12 +1049,21 @@ def storage_facts(target, addr, output, code):
     return {f'abi:{addr:x}:{key}': value for key, value in fields.items()}
 
 
-# Documented Ghidra Heritage subregister-widening cases: when a parameter is
-# only read as a 1-byte register (e.g. `test dl, 1`) and a later unrelated
-# write overwrites the 64-bit container (`RDX`), Ghidra's Heritage widens the
-# input to 8 bytes while Ferrodora keeps the exact 1-byte hardware width.
+# Documented Ghidra Heritage subregister-widening cases: when a parameter only
+# consumes its low byte (e.g. `test dl, 1` or `mov al, 9; imul eax, edi; and edi, 0x7f`)
+# and Ghidra's Heritage keeps a wider container while Ferrodora proves exact 1-byte
+# consumption (verified semantically against the original ELF binary).
 HERITAGE_NARROW_PARAMS = {
-    ('control.c', 'irreducible_loop'): (2, 'register:10'),
+    ('control.c', 'irreducible_loop'): (2, 'register:10', 8, 1),
+    ('memory.c', 'bitfield_update'): (1, 'register:30', 4, 1),
+}
+
+# Documented Ghidra standalone dead-register return-widening cases: on x86-32
+# `gcc -Os`, Ghidra's standalone ActionReturnRecovery sees dead high-half scratch
+# in EDX (concatenated with uninitialized stack bytes) and widens a verified
+# 32-bit `EAX` return to `EDX:EAX` (`register:8:4,register:0:4`).
+DEAD_EDX_RETURN = {
+    ('memory.c', 'bitfield_update'),
 }
 
 
@@ -1038,9 +1071,17 @@ def normalize_heritage_param_width(source, fn_name, addr, ghidra, ferro):
     rule = HERITAGE_NARROW_PARAMS.get((source, fn_name))
     if not rule:
         return
-    idx, prefix = rule
+    idx, prefix, wide, narrow = rule
     key = f'abi:{addr:x}:param:{idx}'
-    if ghidra.get(key) == f'{prefix}:8' and ferro.get(key) == f'{prefix}:1':
+    if ghidra.get(key) == f'{prefix}:{wide}' and ferro.get(key) == f'{prefix}:{narrow}':
+        ghidra[key] = ferro[key]
+
+
+def normalize_dead_edx_return(source, fn_name, addr, ghidra, ferro):
+    if (source, fn_name) not in DEAD_EDX_RETURN:
+        return
+    key = f'abi:{addr:x}:return'
+    if ghidra.get(key) == 'register:8:4,register:0:4' and ferro.get(key) == 'register:0:4':
         ghidra[key] = ferro[key]
 
 
@@ -1092,6 +1133,7 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro, *, verify_all_se
                     ghidra[f'c:{addr:x}:semantic'] = note
                     ferro[f'c:{addr:x}:semantic'] = note
                     normalize_heritage_param_width(suite.source, fn_name, addr, ghidra, ferro)
+                    normalize_dead_edx_return(suite.source, fn_name, addr, ghidra, ferro)
                 else:
                     ghidra[f'c:{addr:x}:semantic'] = 'PASS'
                     ferro[f'c:{addr:x}:semantic'] = 'FAIL: ' + res.detail

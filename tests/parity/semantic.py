@@ -75,6 +75,7 @@ GHIDRA_PRELUDE = r'''
 typedef uint8_t undefined;
 typedef uint8_t undefined1;
 typedef uint16_t undefined2;
+typedef uint32_t undefined3;
 typedef uint32_t undefined4;
 typedef uint64_t undefined8;
 typedef uint8_t byte;
@@ -95,7 +96,11 @@ typedef unsigned __int128 undefined16;
 #define CONCAT88(hi, lo) ((((unsigned __int128)(uint64_t)(hi)) << 64) | (uint64_t)(lo))
 #endif
 #define CONCAT44(hi, lo) ((((uint64_t)(uint32_t)(hi)) << 32) | (uint32_t)(lo))
+#define CONCAT13(hi, lo) ((((uint32_t)(uint8_t)(hi)) << 24) | ((uint32_t)(lo) & 0xffffffu))
+#define CONCAT31(hi, lo) ((((uint32_t)(hi) & 0xffffffu) << 8) | (uint8_t)(lo))
 #define CONCAT22(hi, lo) ((((uint32_t)(uint16_t)(hi)) << 16) | (uint16_t)(lo))
+#define CONCAT12(hi, lo) ((((uint32_t)(uint8_t)(hi)) << 16) | (uint16_t)(lo))
+#define CONCAT21(hi, lo) ((((uint32_t)(uint16_t)(hi)) << 8) | (uint8_t)(lo))
 #define CONCAT11(hi, lo) ((((uint16_t)(uint8_t)(hi)) << 8) | (uint8_t)(lo))
 #define SUB84(x, off) ((uint32_t)((uint64_t)(x) >> ((off) * 8u)))
 #define SUB82(x, off) ((uint16_t)((uint64_t)(x) >> ((off) * 8u)))
@@ -179,8 +184,8 @@ class FunctionSpec:
     """Calling contract and test strategy for one compiled C function."""
     name: str
     ret: str                     # e.g. 'sword', 'uword', 'i32', 'u32', 'i16', 'bool', 'void'
-    params: Sequence[str]        # e.g. ('sword', 'sword')
-    kind: str = 'general'        # 'general', 'sdiv', 'udiv', 'shift'
+    params: Sequence[str]        # e.g. ('sword', 'sword') or ('buf64', 'u32')
+    kind: str = 'general'        # 'general', 'sdiv', 'udiv', 'shift', 'alias'
     boundaries: Sequence[tuple] = ()
     random_cases: int = DEFAULT_RANDOM_CASES
     seed: int = DEFAULT_SEED
@@ -207,6 +212,7 @@ def c_type(tag: str, bits: int) -> str:
         'i64': 'int64_t', 'u64': 'uint64_t',
         'uword': word, 'sword': sword,
         'f32': 'float', 'f64': 'double',
+        'buf64': 'void *',
     }[tag]
 
 
@@ -266,6 +272,8 @@ def default_boundaries(spec: FunctionSpec, bits: int) -> list[tuple[int, ...]]:
             return [0, 1, 2, 127, 128, 255]
         if tag in ('i16', 'u16'):
             return [0, 1, 2, 0x7fff, 0x8000, 0xffff]
+        if tag == 'buf64':
+            return [0, 1, 2, 3, 4, 5]
         return [0, 1, 2, 31, 32, 63, 64, 255]
 
     n = len(spec.params)
@@ -303,7 +311,185 @@ def _lit(val: int, tag: str, bits: int) -> str:
     return f'({c_type(tag, bits)})0x{u:x}ULL'
 
 
+BUF_HELPERS_C = r'''
+static void fill_pattern(uint8_t *buf, size_t len, int pattern, uint64_t *seed) {
+    static const uint32_t edge_words[8] = {
+        0x00000000u, 0xffffffffu, 0x80000000u, 0x7fffffffu,
+        0x00000001u, 0xfffffffeu, 0x12345678u, 0x87654321u,
+    };
+    static const uint8_t bf_bytes[8] = {0x00, 0x07, 0xf8, 0x7f, 0x80, 0xff, 0xa5, 0x5a};
+    for (size_t i = 0; i < len; i++) {
+        switch (pattern) {
+            case 0: buf[i] = 0x00; break;
+            case 1: buf[i] = 0xff; break;
+            case 2: buf[i] = (uint8_t)(i * 17u + 3u); break;
+            case 3: buf[i] = (i & 1) ? 0xaa : 0x55; break;
+            case 4: {
+                uint32_t w = edge_words[(i / 4) & 7];
+                buf[i] = (uint8_t)(w >> ((i & 3) * 8));
+                break;
+            }
+            case 5: buf[i] = bf_bytes[i & 7]; break;
+            default: buf[i] = (uint8_t)splitmix64(seed); break;
+        }
+    }
+}
+
+static void check_mem(const char *label, const uint8_t *orig, const uint8_t *ghidra,
+                      const uint8_t *ferro, size_t len, int case_id) {
+    if (memcmp(orig, ghidra, len) != 0 || memcmp(orig, ferro, len) != 0) {
+        for (size_t i = 0; i < len; i++) {
+            if (orig[i] != ghidra[i] || orig[i] != ferro[i]) {
+                fprintf(stderr,
+                        "SEMANTIC MEMORY MISMATCH case=%d %s[%zu] orig=0x%02x ghidra=0x%02x ferro=0x%02x\n",
+                        case_id, label, i, orig[i], ghidra[i], ferro[i]);
+                exit(1);
+            }
+        }
+    }
+}
+'''
+
+
+def _driver_buffer_source(spec: FunctionSpec, addr: int, bits: int) -> str:
+    ret_c = c_type(spec.ret, bits)
+    param_cs = [c_type(p, bits) for p in spec.params]
+    sig = ', '.join(param_cs)
+    buf_idxs = [i for i, p in enumerate(spec.params) if p == 'buf64']
+    scalar_idxs = [i for i, p in enumerate(spec.params) if p != 'buf64']
+    is_alias = spec.kind == 'alias' and len(buf_idxs) == 2
+    ws_size = 128 if is_alias else 64
+    scalar_decl = ', '.join(f'{c_type(spec.params[i], bits)} s{i}' for i in scalar_idxs)
+    check_params = 'const uint8_t *init_ws' + (', size_t off0, size_t off1' if is_alias else '')
+    if scalar_decl:
+        check_params += ', ' + scalar_decl
+
+    def call_args(prefix: str) -> str:
+        parts = []
+        bpos = 0
+        for i, p in enumerate(spec.params):
+            if p == 'buf64':
+                if is_alias:
+                    parts.append(f'{prefix}_ws + off{bpos}')
+                else:
+                    parts.append(f'{prefix}_b{bpos}')
+                bpos += 1
+            else:
+                parts.append(f's{i}')
+        return ', '.join(parts)
+
+    buf_decls = []
+    if is_alias:
+        for pfx in ('orig', 'ghidra', 'ferro'):
+            buf_decls.append(f'    uint8_t {pfx}_ws[{ws_size}] __attribute__((aligned(16)));')
+            buf_decls.append(f'    memcpy({pfx}_ws, init_ws, {ws_size});')
+    else:
+        for k in range(len(buf_idxs)):
+            for pfx in ('orig', 'ghidra', 'ferro'):
+                buf_decls.append(f'    uint8_t {pfx}_b{k}[64] __attribute__((aligned(16)));')
+                buf_decls.append(f'    memcpy({pfx}_b{k}, init_ws + {k * 64}, 64);')
+
+    if spec.ret == 'void':
+        call_and_ret = (
+            f'    orig_impl({call_args("orig")});\n'
+            f'    ghidra_impl({call_args("ghidra")});\n'
+            f'    ferro_impl({call_args("ferro")});\n'
+            f'    total_cases++;\n'
+        )
+    else:
+        mask = ret_mask(spec.ret, bits)
+        call_and_ret = (
+            f'    uint64_t r_orig = (uint64_t)orig_impl({call_args("orig")}) & {mask};\n'
+            f'    uint64_t r_ghidra = (uint64_t)ghidra_impl({call_args("ghidra")}) & {mask};\n'
+            f'    uint64_t r_ferro = (uint64_t)ferro_impl({call_args("ferro")}) & {mask};\n'
+            f'    total_cases++;\n'
+            f'    if (r_orig != r_ghidra || r_orig != r_ferro) {{\n'
+            f'        fprintf(stderr, "SEMANTIC MISMATCH case=%d orig=0x%llx ghidra=0x%llx ferro=0x%llx\\n",\n'
+            f'                total_cases, (unsigned long long)r_orig,\n'
+            f'                (unsigned long long)r_ghidra, (unsigned long long)r_ferro);\n'
+            f'        exit(1);\n'
+            f'    }}\n'
+        )
+
+    mem_checks = []
+    if is_alias:
+        mem_checks.append(f'    check_mem("ws", orig_ws, ghidra_ws, ferro_ws, {ws_size}, total_cases);')
+    else:
+        for k in range(len(buf_idxs)):
+            mem_checks.append(f'    check_mem("buf{k}", orig_b{k}, ghidra_b{k}, ferro_b{k}, 64, total_cases);')
+
+    total_init_bytes = ws_size if is_alias else 64 * len(buf_idxs)
+    scalar_edges = [0, 1, 2, 7, 15, 31, -1, 0x7fffffff, 0x80000000]
+    scalar_bound_vectors = [()]
+    if len(scalar_idxs) == 1:
+        scalar_bound_vectors = [(v,) for v in scalar_edges]
+    elif len(scalar_idxs) == 2:
+        xs = scalar_edges[:5]
+        scalar_bound_vectors = [(x, y) for x in xs for y in xs]
+
+    alias_layouts = 'static const size_t alias_offs[][2] = {{0, 64}, {0, 0}, {0, 4}, {4, 0}, {0, 1}, {1, 0}};\n'
+    bound_lines = []
+    for pat in range(6):
+        bound_lines.append(f'    fill_pattern(init_ws, {total_init_bytes}, {pat}, &seed);')
+        for vec in scalar_bound_vectors:
+            sc_args = ', '.join(_lit(v, spec.params[i], bits) for v, i in zip(vec, scalar_idxs))
+            suffix = (', ' + sc_args) if sc_args else ''
+            if is_alias:
+                bound_lines.append(
+                    f'    for (size_t al = 0; al < sizeof(alias_offs)/sizeof(alias_offs[0]); al++) '
+                    f'check(init_ws, alias_offs[al][0], alias_offs[al][1]{suffix});'
+                )
+            else:
+                bound_lines.append(f'    check(init_ws{suffix});')
+
+    rand_vars = [f'        fill_pattern(init_ws, {total_init_bytes}, -1, &seed);']
+    for i in scalar_idxs:
+        t = c_type(spec.params[i], bits)
+        rand_vars.append(f'        {t} rs{i} = ({t})splitmix64(&seed);')
+    rand_sc = ', '.join(f'rs{i}' for i in scalar_idxs)
+    rand_suffix = (', ' + rand_sc) if rand_sc else ''
+    if is_alias:
+        rand_call = (
+            f'        for (size_t al = 0; al < sizeof(alias_offs)/sizeof(alias_offs[0]); al++) '
+            f'check(init_ws, alias_offs[al][0], alias_offs[al][1]{rand_suffix});'
+        )
+    else:
+        rand_call = f'        check(init_ws{rand_suffix});'
+
+    return f'''{ELF_LOADER_C}
+{BUF_HELPERS_C}
+extern {ret_c} ghidra_impl({sig});
+extern {ret_c} ferro_impl({sig});
+typedef {ret_c} (*orig_fn_t)({sig});
+static orig_fn_t orig_impl;
+static int total_cases = 0;
+{alias_layouts if is_alias else ''}
+static void check({check_params}) {{
+{chr(10).join(buf_decls)}
+{call_and_ret}{chr(10).join(mem_checks)}
+}}
+
+int main(int argc, char **argv) {{
+    alarm(5);
+    if (argc < 2) return 2;
+    load_elf(argv[1]);
+    orig_impl = (orig_fn_t)(uintptr_t){addr:#x}ULL;
+    uint64_t seed = {spec.seed:#x}ULL;
+    uint8_t init_ws[{total_init_bytes}] __attribute__((aligned(16)));
+{chr(10).join(bound_lines)}
+    for (int i = 0; i < {spec.random_cases}; i++) {{
+{chr(10).join(rand_vars)}
+{rand_call}
+    }}
+    printf("OK %d\\n", total_cases);
+    return 0;
+}}
+'''
+
+
 def _driver_source(spec: FunctionSpec, addr: int, bits: int, boundaries: Sequence[tuple[int, ...]]) -> str:
+    if 'buf64' in spec.params:
+        return _driver_buffer_source(spec, addr, bits)
     ret_c = c_type(spec.ret, bits)
     param_cs = [c_type(p, bits) for p in spec.params]
     sig = ', '.join(param_cs) if param_cs else 'void'

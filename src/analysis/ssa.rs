@@ -253,7 +253,8 @@ impl Ssa {
                             // `movzx eax, al; test eax, eax` (`zext(sub(x, 0))` consumed
                             // at full width) is equivalent to `x & mask` at the wider width,
                             // matching Ghidra's RuleSubZext / RuleSubvarAnd.
-                            let zext_mask = !u.users.is_empty()
+                            let has_live_user = u.users.iter().any(|&uz| live[uz]);
+                            let zext_mask = has_live_user
                                 && u.users.iter().all(|&uz| {
                                     !live[uz]
                                         || (matches!(
@@ -279,6 +280,7 @@ impl Ssa {
                                 base = inner;
                             }
                             let partial_mask = u_size < v_size
+                                && has_live_user
                                 && matches!(
                                     self.values[base].definition,
                                     Definition::Op {
@@ -291,7 +293,6 @@ impl Ssa {
                                         ..
                                     }
                                 )
-                                && !u.users.is_empty()
                                 && u.users.iter().all(|&uz| {
                                     !live[uz]
                                         || (matches!(
@@ -309,6 +310,7 @@ impl Ssa {
                                                     m >= 1 && m < (u64::MAX >> (64 - 8 * u_size))
                                                 })
                                             })
+                                            && self.values[uz].users.iter().any(|&cmp| live[cmp])
                                             && self.values[uz].users.iter().all(|&cmp| {
                                                 !live[cmp]
                                                     || matches!(
@@ -350,10 +352,58 @@ impl Ssa {
                             ..
                         } if u.inputs.get(2) == Some(&v) && u.inputs.get(1) != Some(&v) => u_need,
                         Definition::Op {
+                            opcode: Opcode::IntAnd,
+                            ..
+                        } => {
+                            let low_mask = if u_need == 0 {
+                                0
+                            } else if u_need >= 8 {
+                                u64::MAX
+                            } else {
+                                u64::MAX >> (64 - 8 * u_need)
+                            };
+                            if let &[a, b] = u.inputs.as_slice()
+                                && let other = if a == v { b } else { a }
+                                && let Some(m) = self.values[other].constant
+                            {
+                                let active = m & low_mask;
+                                let mut target = v;
+                                for _ in 0..8 {
+                                    match self.values[target].definition {
+                                        Definition::Extract { shift: 0 }
+                                        | Definition::Op {
+                                            opcode: Opcode::Copy | Opcode::Cast | Opcode::IntZext,
+                                            ..
+                                        } if self.values[target].inputs.len() == 1 => {
+                                            target = self.values[target].inputs[0];
+                                        }
+                                        _ => break,
+                                    }
+                                }
+                                let partial_or = self.has_dead_partial_high(target, active);
+                                if active == 0 {
+                                    0
+                                } else if partial_or
+                                    || matches!(
+                                        self.values[target].definition,
+                                        Definition::Op {
+                                            opcode: Opcode::IntLeft,
+                                            ..
+                                        }
+                                    )
+                                {
+                                    (64 - active.leading_zeros()).div_ceil(8)
+                                } else {
+                                    u_need
+                                }
+                            } else {
+                                u_need
+                            }
+                        }
+                        Definition::Op {
                             opcode:
                                 Opcode::IntAdd
                                 | Opcode::IntSub
-                                | Opcode::IntAnd
                                 | Opcode::IntOr
                                 | Opcode::IntXor
                                 | Opcode::IntMult
@@ -364,7 +414,20 @@ impl Ssa {
                         Definition::Op {
                             opcode: Opcode::IntLeft,
                             ..
-                        } if u.inputs.first() == Some(&v) && u.inputs.get(1) != Some(&v) => u_need,
+                        } if u.inputs.first() == Some(&v) && u.inputs.get(1) != Some(&v) => {
+                            if let Some(k) = u.inputs.get(1).and_then(|&s| self.values[s].constant)
+                                && u_need <= 8
+                            {
+                                let bits = u64::from(u_need) * 8;
+                                if k >= bits {
+                                    0
+                                } else {
+                                    ((bits - k) as u32).div_ceil(8)
+                                }
+                            } else {
+                                u_need
+                            }
+                        }
                         Definition::Select { .. }
                             if u.inputs.first() != Some(&v)
                                 && (u.inputs.get(1) == Some(&v) || u.inputs.get(2) == Some(&v)) =>
@@ -394,41 +457,103 @@ impl Ssa {
         (result > 0 && result < size).then_some(result)
     }
 
-    // Rewrite strict subregister Inputs as Extracts of the widest live
-    // containing register Input so mixed-width reads share one parameter.
+    // True when `root` feeds through low-bit-preserving integer operations from
+    // a partial-register composition `(old & keep) | sub` whose upper-byte mask
+    // `keep` is wholly disjoint from `active`.
+    fn has_dead_partial_high(&self, root: ValueId, active: u64) -> bool {
+        let mut stack = vec![root];
+        let mut seen = HashSet::new();
+        while let Some(id) = stack.pop() {
+            if seen.len() >= 32 || !seen.insert(id) {
+                continue;
+            }
+            let val = &self.values[id];
+            match val.definition {
+                Definition::Op {
+                    opcode: Opcode::IntOr,
+                    ..
+                } => {
+                    let is_partial = val.inputs.iter().any(|&branch| {
+                        matches!(
+                            self.values[branch].definition,
+                            Definition::Op {
+                                opcode: Opcode::IntAnd,
+                                ..
+                            }
+                        ) && self.values[branch].inputs.iter().any(|&mi| {
+                            self.values[mi]
+                                .constant
+                                .is_some_and(|keep| keep & active == 0)
+                        })
+                    });
+                    if is_partial {
+                        return true;
+                    }
+                    stack.extend(val.inputs.iter().copied());
+                }
+                Definition::Extract { shift: 0 }
+                | Definition::Op {
+                    opcode:
+                        Opcode::Copy | Opcode::Cast | Opcode::IntZext | Opcode::IntXor | Opcode::IntMult,
+                    ..
+                } => stack.extend(val.inputs.iter().copied()),
+                _ => {}
+            }
+        }
+        false
+    }
+
+    // Rewrite strict subregister and narrow stack Inputs as Extracts of the
+    // widest live containing Input so mixed-width reads share one parameter.
     fn unify_subregister_inputs(
         &mut self,
         big: bool,
         results: &HashSet<ValueId>,
         frame_escaped: bool,
     ) {
-        let reg_inputs: Vec<(ValueId, Varnode)> = self
+        let inputs: Vec<(ValueId, Varnode)> = self
             .values
             .iter()
             .enumerate()
             .filter_map(|(id, v)| {
                 let storage = v.storage?;
                 (v.definition == Definition::Input
-                    && storage.space == REGISTER
+                    && matches!(storage.space, REGISTER | STACK)
                     && super::abi::has_effective_use(self, id, results, frame_escaped))
                 .then_some((id, storage))
             })
             .collect();
         let mut changed = false;
-        for &(id, sub) in &reg_inputs {
-            let parent = reg_inputs
+        for &(id, sub) in &inputs {
+            let parent = inputs
                 .iter()
                 .filter(|&&(wide_id, wide)| {
-                    wide_id != id
-                        && wide.size > sub.size
-                        && wide.size <= 8
-                        && sub.offset >= wide.offset
-                        && sub.offset + u64::from(sub.size) <= wide.offset + u64::from(wide.size)
+                    if wide_id == id
+                        || wide.space != sub.space
+                        || wide.size <= sub.size
+                        || wide.size > 8
+                    {
+                        return false;
+                    }
+                    if wide.space == STACK {
+                        let s_off = i128::from(sub.offset as i64);
+                        let w_off = i128::from(wide.offset as i64);
+                        s_off >= w_off
+                            && s_off + i128::from(sub.size) <= w_off + i128::from(wide.size)
+                    } else {
+                        sub.offset >= wide.offset
+                            && sub.offset + u64::from(sub.size)
+                                <= wide.offset + u64::from(wide.size)
+                    }
                 })
                 .max_by_key(|&&(_, wide)| wide.size)
                 .copied();
             if let Some((wide_id, wide)) = parent {
-                let offset = (sub.offset - wide.offset) as u32;
+                let offset = if wide.space == STACK {
+                    ((sub.offset as i64) - (wide.offset as i64)) as u32
+                } else {
+                    (sub.offset - wide.offset) as u32
+                };
                 let bytes = if big {
                     wide.size - sub.size - offset
                 } else {
@@ -663,9 +788,10 @@ struct Builder {
     stack_pointer: Option<Varnode>,
     written_callee_saved: HashSet<Varnode>,
     blocks: BTreeMap<u64, Block>,
-    phis: Vec<(u64, Varnode, ValueId)>,
+    phis: Vec<(u64, Varnode, ValueId, bool)>,
     guarded_literals: HashMap<ValueId, (ValueId, u64)>,
     views: HashMap<(ValueId, Varnode), ValueId>,
+    partial_views: HashMap<(u64, Varnode, ValueId), ValueId>,
     callee_pops: HashMap<u64, Option<i64>>,
     pop_visits: usize,
     call_sp: BTreeMap<u64, ValueId>,
@@ -815,13 +941,23 @@ impl Builder {
             .add(Some(v), Definition::Clobber { pc }, vec![id])
     }
 
-    fn register(&mut self, mut start: u64, v: Varnode) -> ValueId {
+    fn register(&mut self, start: u64, v: Varnode) -> ValueId {
+        self.register_inner(start, v, true)
+    }
+
+    fn register_incoming(
+        &mut self,
+        mut start: u64,
+        v: Varnode,
+        compose_from_input: bool,
+    ) -> ValueId {
         let mut path = Vec::new();
         let id = loop {
             let block = &self.blocks[&start];
-            // Later overlapping definitions have larger IDs within a block.
-            if let Some(id) = last_write(&block.writes, v) {
-                break self.view(v, id);
+            if !path.is_empty()
+                && let Some(id) = last_write(&block.writes, v)
+            {
+                break self.read_write(start, v, id, compose_from_input);
             }
             if let Some(&id) = block.incoming.get(&v) {
                 break id;
@@ -854,13 +990,202 @@ impl Builder {
                 },
                 vec![],
             );
-            self.phis.push((start, v, id));
+            self.phis.push((start, v, id, compose_from_input));
             break id;
         };
         for block in path {
             self.blocks.get_mut(&block).unwrap().incoming.insert(v, id);
         }
         id
+    }
+
+    fn read_write(
+        &mut self,
+        start: u64,
+        v: Varnode,
+        latest_id: ValueId,
+        compose_from_input: bool,
+    ) -> ValueId {
+        if compose_from_input
+            && v.space == REGISTER
+            && (1..=8).contains(&v.size)
+            && let Some(written) = self.graph.values[latest_id].storage
+            && written.size < v.size
+            && written.offset >= v.offset
+            && written.offset + u64::from(written.size) <= v.offset + u64::from(v.size)
+            && let Some(composed) = self.compose_partial(start, v, latest_id)
+        {
+            return composed;
+        }
+        self.view(v, latest_id)
+    }
+
+    fn has_prior_full_write(&self, start: u64, v: Varnode) -> bool {
+        let covers = |w: Varnode| {
+            w.space == v.space
+                && w.offset <= v.offset
+                && w.offset + u64::from(w.size) >= v.offset + u64::from(v.size)
+        };
+        let mut pending: VecDeque<u64> = self.blocks[&start].pred.iter().copied().collect();
+        let mut seen = BTreeSet::new();
+        while let Some(b) = pending.pop_front() {
+            if !seen.insert(b) {
+                continue;
+            }
+            let block = &self.blocks[&b];
+            if block.writes.keys().any(|&w| covers(w)) {
+                return true;
+            }
+            if block.clobber.is_some()
+                || (block.call_clobber.is_some()
+                    && !self.abi.as_ref().is_some_and(|abi| abi.is_callee_saved(v)))
+            {
+                continue;
+            }
+            pending.extend(block.pred.iter().copied());
+        }
+        false
+    }
+
+    fn compose_partial(&mut self, start: u64, v: Varnode, latest_id: ValueId) -> Option<ValueId> {
+        if let Some(&cached) = self.partial_views.get(&(start, v, latest_id)) {
+            return Some(cached);
+        }
+        let mut overlapping: Vec<(Varnode, ValueId)> = self.blocks[&start]
+            .writes
+            .iter()
+            .filter_map(|(&w, &id)| overlaps(w, v).then_some((w, id)))
+            .collect();
+        overlapping.sort_by_key(|&(_, id)| id);
+        let covers = |w: Varnode| {
+            w.offset <= v.offset && w.offset + u64::from(w.size) >= v.offset + u64::from(v.size)
+        };
+        let strictly_inside = |w: Varnode| {
+            w.offset >= v.offset
+                && w.offset + u64::from(w.size) <= v.offset + u64::from(v.size)
+                && w.size < v.size
+        };
+        let base_pos = overlapping.iter().rposition(|&(w, _)| covers(w));
+        let subs_start = base_pos.map_or(0, |p| p + 1);
+        let subs = &overlapping[subs_start..];
+        if subs.is_empty() || !subs.iter().all(|&(w, _)| strictly_inside(w)) {
+            return None;
+        }
+        let mut cur = if let Some(pos) = base_pos {
+            let (_, base_id) = overlapping[pos];
+            Some(self.view(v, base_id))
+        } else {
+            let block = &self.blocks[&start];
+            let clobbered = block.clobber.is_some()
+                || (block.call_clobber.is_some()
+                    && !self.abi.as_ref().is_some_and(|abi| abi.is_callee_saved(v)));
+            let already_input = self.blocks[&self.entry]
+                .incoming
+                .keys()
+                .any(|&w| overlaps(w, v));
+            if !clobbered && (self.has_prior_full_write(start, v) || already_input) {
+                Some(self.register_incoming(start, v, true))
+            } else {
+                // Upper bytes were never written (e.g. `mov r9b, 4; lea r10d, [r9-3]`
+                // or `mov dl, [rdi]; mov eax, edx; and eax, 7`). Zero-extend the
+                // subregister write without synthesizing a spurious register Input.
+                None
+            }
+        };
+        let full_mask = u64::MAX >> (64 - 8 * v.size);
+        for (i, &(sw, sid)) in subs.iter().enumerate() {
+            // Skip any sub-write wholly overwritten by a later sub-write.
+            let shadowed = subs[i + 1..].iter().any(|&(later, _)| {
+                later.offset <= sw.offset
+                    && later.offset + u64::from(later.size) >= sw.offset + u64::from(sw.size)
+            });
+            if shadowed {
+                continue;
+            }
+            let (pc, index) = op_site(&self.graph, sid, start);
+            let byte_off = if self.big {
+                v.size - sw.size - (sw.offset - v.offset) as u32
+            } else {
+                (sw.offset - v.offset) as u32
+            };
+            let shift = 8 * byte_off;
+            let sub_mask = (u64::MAX >> (64 - 8 * sw.size)) << shift;
+            let keep_mask = full_mask & !sub_mask;
+            let zext = self.graph.add(
+                Some(v),
+                Definition::Op {
+                    pc,
+                    index,
+                    opcode: Opcode::IntZext,
+                },
+                vec![sid],
+            );
+            let piece = if shift == 0 {
+                zext
+            } else {
+                let shift_lit = self.graph.add(
+                    Some(Varnode {
+                        space: CONSTANT,
+                        offset: u64::from(shift),
+                        size: 4,
+                    }),
+                    Definition::Literal,
+                    vec![],
+                );
+                self.graph.add(
+                    Some(v),
+                    Definition::Op {
+                        pc,
+                        index,
+                        opcode: Opcode::IntLeft,
+                    },
+                    vec![zext, shift_lit],
+                )
+            };
+            cur = Some(match cur {
+                None => piece,
+                Some(_) if keep_mask == 0 => piece,
+                Some(prev) => {
+                    let mask_lit = self.graph.add(
+                        Some(Varnode {
+                            space: CONSTANT,
+                            offset: keep_mask,
+                            size: v.size,
+                        }),
+                        Definition::Literal,
+                        vec![],
+                    );
+                    let kept = self.graph.add(
+                        Some(v),
+                        Definition::Op {
+                            pc,
+                            index,
+                            opcode: Opcode::IntAnd,
+                        },
+                        vec![prev, mask_lit],
+                    );
+                    self.graph.add(
+                        Some(v),
+                        Definition::Op {
+                            pc,
+                            index,
+                            opcode: Opcode::IntOr,
+                        },
+                        vec![kept, piece],
+                    )
+                }
+            });
+        }
+        let result = cur?;
+        self.partial_views.insert((start, v, latest_id), result);
+        Some(result)
+    }
+
+    fn register_inner(&mut self, start: u64, v: Varnode, compose_from_input: bool) -> ValueId {
+        if let Some(id) = last_write(&self.blocks[&start].writes, v) {
+            return self.read_write(start, v, id, compose_from_input);
+        }
+        self.register_incoming(start, v, compose_from_input)
     }
 
     /// Collect all reaching definitions of `v` at entry to `start` across all
@@ -1276,25 +1601,25 @@ impl Builder {
                 None => return_register(arch),
             };
             if let Some(v) = ret_reg {
-                let id = self.register(start, v);
+                let id = self.register_inner(start, v, false);
                 self.graph.returns.insert(pc, id);
             }
             if let Some(ptr_ret) = self.abi.as_ref().and_then(|abi| abi.ptr_return_register()) {
-                let id = self.register(start, ptr_ret.varnode);
+                let id = self.register_inner(start, ptr_ret.varnode, false);
                 self.ptr_returns.insert(pc, id);
             }
             if let Some(wide) = self.abi.as_ref().and_then(|abi| abi.wide_return_register())
                 && let Some(narrow) = ret_reg
                 && wide.varnode.size > narrow.size
             {
-                let wide_id = self.register(start, wide.varnode);
+                let wide_id = self.register_inner(start, wide.varnode, false);
                 self.wide_returns.insert(pc, wide_id);
                 let high = Varnode {
                     space: wide.varnode.space,
                     offset: wide.varnode.offset + u64::from(narrow.size),
                     size: wide.varnode.size - narrow.size,
                 };
-                let high_id = self.register(start, high);
+                let high_id = self.register_inner(start, high, false);
                 self.wide_high_returns.insert(pc, high_id);
             }
             if let Some(sp) = self.stack_pointer {
@@ -1309,7 +1634,7 @@ impl Builder {
                     .filter(|v| self.written_callee_saved.contains(v))
                     .collect();
                 for reg in written {
-                    let id = self.register(start, reg);
+                    let id = self.register_inner(start, reg, false);
                     self.return_callee_saved
                         .entry(reg)
                         .or_default()
@@ -1325,13 +1650,13 @@ impl Builder {
         program: &Program<'_>,
         resolver: Option<super::abi::Resolver>,
     ) -> (Ssa, StackFrame, Option<FunctionSignature>) {
-        while let Some((block, v, id)) = self.phis.pop() {
+        while let Some((block, v, id, compose)) = self.phis.pop() {
             let mut inputs = Vec::new();
             if block == self.entry {
                 inputs.push(self.graph.add(Some(v), Definition::Input, vec![]));
             }
             for pred in self.blocks[&block].pred.clone() {
-                inputs.push(self.register(pred, v));
+                inputs.push(self.register_inner(pred, v, compose));
             }
             self.graph.values[id].inputs = inputs;
         }
@@ -1359,7 +1684,7 @@ impl Builder {
             .as_ref()
             .filter(|a| !a.model().callee_cleanup())
             .map_or(0, |a| a.stack_param_offset.max(a.extrapop));
-        let snapshot = |graph: &Ssa| memory::snapshot(graph, &self.call_sp);
+        let snapshot = |graph: &Ssa| memory::snapshot(graph, &self.call_sp, self.abi.as_ref());
         let mut facts = snapshot(&self.graph);
         let mut passes = 0;
         let escaped = loop {
@@ -1537,6 +1862,21 @@ fn literal_const(graph: &Ssa, mut id: ValueId) -> Option<u64> {
                 id = *v.inputs.first()?;
             }
             _ => return None,
+        }
+    }
+}
+
+fn op_site(graph: &Ssa, mut id: ValueId, fallback_pc: u64) -> (u64, usize) {
+    loop {
+        match graph.values[id].definition {
+            Definition::Op { pc, index, .. } | Definition::Select { pc, index } => {
+                return (pc, index);
+            }
+            Definition::Clobber { pc } | Definition::StackAdjust { pc, .. } => return (pc, 0),
+            Definition::Extract { .. } if !graph.values[id].inputs.is_empty() => {
+                id = graph.values[id].inputs[0];
+            }
+            _ => return (fallback_pc, 0),
         }
     }
 }

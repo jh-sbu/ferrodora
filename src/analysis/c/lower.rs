@@ -53,6 +53,7 @@ impl Emitter<'_> {
             }
         }
         let omit_spills = private_spills(f, s);
+        let dup_dead_loads = duplicate_dead_loads(s);
         let is_omitted_effect = |stmt: &Statement, e: &Effect| -> bool {
             let ins = &f.instructions[&stmt.pc];
             let op = &ins.ops[stmt.index];
@@ -68,6 +69,8 @@ impl Emitter<'_> {
                 {
                     true
                 }
+                Opcode::Load | Opcode::Store if saved_register_effect(f, s, e) => true,
+                Opcode::Load if dup_dead_loads.contains(&(stmt.pc, stmt.index)) => true,
                 Opcode::Load if e.result.is_some_and(|id| self.omitted.contains(&id)) => true,
                 Opcode::Load
                     if e.result.is_none()
@@ -224,6 +227,8 @@ impl Emitter<'_> {
                             if omit_spills
                                 && matches!(s.values[&e.inputs[1]].kind,
                                 ExpressionKind::StackAddress(off) if spill_offset(f, off)) => {}
+                        Opcode::Load | Opcode::Store if saved_register_effect(f, s, e) => {}
+                        Opcode::Load if dup_dead_loads.contains(&(pc, stmt.index)) => {}
                         Opcode::Load if e.result.is_some_and(|id| self.omitted.contains(&id)) => {}
                         // Inline a single-use division/remainder when only omitted spills
                         // separate it from a direct return of its value.
@@ -374,6 +379,120 @@ fn home_area(convention: CallingConvention) -> std::ops::Range<i64> {
         CallingConvention::PowerPc64 => 48..112,
         _ => 0..0,
     }
+}
+
+fn red_zone(convention: CallingConvention) -> Option<i64> {
+    Some(match convention {
+        CallingConvention::SysVAmd64 => 128,
+        CallingConvention::PowerPc64 => 288,
+        CallingConvention::X86Cdecl
+        | CallingConvention::Aapcs64
+        | CallingConvention::Aapcs
+        | CallingConvention::Riscv
+        | CallingConvention::MipsO32
+        | CallingConvention::Mips64
+        | CallingConvention::PowerPc32
+        | CallingConvention::Win64 => 0,
+        _ => return None,
+    })
+}
+
+fn saved_register_effect(f: &Function, s: &Statements, e: &Effect) -> bool {
+    let Some(sig) = f.signature.as_ref() else {
+        return false;
+    };
+    let Some(rz) = red_zone(sig.convention) else {
+        return false;
+    };
+    if !f.frame.balanced()
+        || !e.direct_reads.is_empty()
+        || e.inputs.len() < 2
+        || s.values[&e.inputs[0]].kind != ExpressionKind::Constant(u64::from(RAM))
+    {
+        return false;
+    }
+    let ExpressionKind::StackAddress(off) = s.values[&e.inputs[1]].kind else {
+        return false;
+    };
+    if off < f.frame.min_offset.saturating_sub(rz) {
+        return false;
+    }
+    let Some(saved) = sig.saved_registers.iter().find(|r| r.stack_offset == off) else {
+        return false;
+    };
+    match e.opcode {
+        Opcode::Store => {
+            let val = &s.values[&e.inputs[2]];
+            val.kind == ExpressionKind::Input && val.storage == saved.varnode
+        }
+        Opcode::Load => {
+            e.result.is_none() && e.output.is_some_and(|v| v.size == saved.varnode.size)
+        }
+        _ => false,
+    }
+}
+
+fn duplicate_dead_loads(s: &Statements) -> BTreeSet<(u64, usize)> {
+    let mut dup = BTreeSet::new();
+    for block in s.blocks.values() {
+        let mut by_pc: BTreeMap<u64, Vec<(usize, bool, u64, ValueId, u32)>> = BTreeMap::new();
+        for stmt in block {
+            let StatementKind::Effect(e) = &stmt.kind else {
+                continue;
+            };
+            if !e.direct_reads.is_empty() || e.inputs.len() < 2 {
+                continue;
+            }
+            let ExpressionKind::Constant(space) = s.values[&e.inputs[0]].kind else {
+                continue;
+            };
+            match e.opcode {
+                Opcode::Load => {
+                    let size = e.output.map_or(0, |v| v.size);
+                    by_pc.entry(stmt.pc).or_default().push((
+                        stmt.index,
+                        e.result.is_some(),
+                        space,
+                        e.inputs[1],
+                        size,
+                    ));
+                }
+                Opcode::Store if e.inputs.len() >= 3 => {
+                    let size = s.values[&e.inputs[2]].storage.size;
+                    by_pc.entry(stmt.pc).or_default().push((
+                        stmt.index,
+                        true,
+                        space,
+                        e.inputs[1],
+                        size,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        for (pc, accesses) in by_pc {
+            for (i, &(idx, live, spc, addr, size)) in accesses.iter().enumerate() {
+                if live {
+                    continue;
+                }
+                let covered =
+                    accesses
+                        .iter()
+                        .enumerate()
+                        .any(|(j, &(_, o_live, o_spc, o_addr, o_size))| {
+                            j != i
+                                && o_spc == spc
+                                && o_addr == addr
+                                && o_size == size
+                                && (o_live || j > i)
+                        });
+                if covered {
+                    dup.insert((pc, idx));
+                }
+            }
+        }
+    }
+    dup
 }
 
 fn stack_param_slot(f: &Function, off: i64) -> Option<i64> {

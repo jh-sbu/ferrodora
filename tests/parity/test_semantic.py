@@ -57,6 +57,40 @@ class SemanticHarnessTests(unittest.TestCase):
         self.assertFalse(bad.passed)
         self.assertIn('compile failed', bad.detail)
 
+    def test_buffer_memory_writes_and_aliasing_negative_tests(self):
+        import json
+        elf = FIXTURES / 'matrix-memory-gcc-O2.elf'
+        manifest = json.loads((FIXTURES / 'matrix-memory.json').read_text())
+        addr = int(manifest['builds']['matrix-memory-gcc-O2']['entries']['alias_update'][0], 16)
+        spec = semantic.FunctionSpec('alias_update', 'u32', ('buf64', 'buf64', 'u32'),
+                                     kind='alias', random_cases=16)
+        exact = (
+            'uint32_t alias_update(uint32_t *a, uint32_t *b, uint32_t x) {'
+            ' uint32_t old_a = *a; *a = old_a + x; uint32_t seen_b = *b;'
+            ' *b = seen_b ^ 0x5a5a5a5au; return (*a + *b) ^ seen_b; }'
+        )
+        ok = semantic.verify_function(elf, addr, spec, exact, exact, bits=64)
+        self.assertTrue(ok.passed, ok.detail)
+        # Negative test 1: corrupting a single written memory byte must fail.
+        wrong_mem = (
+            'uint32_t alias_update(uint32_t *a, uint32_t *b, uint32_t x) {'
+            ' uint32_t old_a = *a; *a = old_a + x; uint32_t seen_b = *b;'
+            ' *b = seen_b ^ 0x5a5a5a5au; uint32_t r = (*a + *b) ^ seen_b;'
+            ' ((uint8_t *)a)[63] ^= 1u; return r; }'
+        )
+        bad_mem = semantic.verify_function(elf, addr, spec, exact, wrong_mem, bits=64)
+        self.assertFalse(bad_mem.passed)
+        self.assertIn('SEMANTIC MEMORY MISMATCH', bad_mem.detail)
+        # Negative test 2: hoisting *b before *a = ... breaks exact aliasing (a == b).
+        broken_alias = (
+            'uint32_t alias_update(uint32_t *a, uint32_t *b, uint32_t x) {'
+            ' uint32_t seen_b = *b; uint32_t old_a = *a; *a = old_a + x;'
+            ' *b = seen_b ^ 0x5a5a5a5au; return (*a + *b) ^ seen_b; }'
+        )
+        bad_alias = semantic.verify_function(elf, addr, spec, exact, broken_alias, bits=64)
+        self.assertFalse(bad_alias.passed)
+        self.assertIn('SEMANTIC', bad_alias.detail)
+
 
 if __name__ == '__main__':
     unittest.main()

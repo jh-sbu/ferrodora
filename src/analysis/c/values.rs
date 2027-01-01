@@ -248,6 +248,19 @@ impl Emitter<'_> {
                     }
                     pending.push(Native(a));
                 }
+                Op(IntCarry)
+                    if let &[a, b] = args.as_slice()
+                        && matches!(width(a), 1 | 2 | 4 | 8)
+                        && width(b) == width(a) =>
+                {
+                    let w = width(a);
+                    let max = u64::MAX >> (64 - 8 * w);
+                    write!(out, "(({})", ty(w)).unwrap();
+                    pending.push(Text("))".into()));
+                    pending.push(Value(b));
+                    pending.push(Text(format!(" > ({max:#x}ULL - ({})", ty(w))));
+                    pending.push(Value(a));
+                }
                 Op(op)
                     if let &[a, b] = args.as_slice()
                         && let Some(symbol) = binary(op)

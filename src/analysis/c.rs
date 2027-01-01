@@ -124,6 +124,11 @@ impl Emitter<'_> {
         for declaration in &self.declarations {
             writeln!(out, "    {declaration}")?;
         }
+        if self.uses_sp() {
+            let (total, below) = self.stack_frame_layout();
+            writeln!(out, "    uint8_t _stack[{total:#x}];")?;
+            writeln!(out, "    uintptr_t sp = (uintptr_t)(_stack + {below:#x});")?;
+        }
         for line in &self.lines {
             match line {
                 Line::Code(depth, code) => writeln!(out, "{}{code}", "    ".repeat(*depth))?,
@@ -134,6 +139,44 @@ impl Emitter<'_> {
             }
         }
         writeln!(out, "}}")
+    }
+
+    fn uses_sp(&self) -> bool {
+        let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        self.lines.iter().any(|line| {
+            let Line::Code(_, code) = line else {
+                return false;
+            };
+            let bytes = code.as_bytes();
+            let mut pos = 0;
+            while let Some(rel) = code[pos..].find("sp") {
+                let start = pos + rel;
+                let end = start + 2;
+                let left_ok = start == 0 || !is_ident(bytes[start - 1]);
+                let right_ok = end == bytes.len() || !is_ident(bytes[end]);
+                if left_ok && right_ok {
+                    return true;
+                }
+                pos = end;
+            }
+            false
+        })
+    }
+
+    fn stack_frame_layout(&self) -> (u64, u64) {
+        let mut min_off = self.function.frame.min_offset;
+        let mut max_off = self.function.frame.max_offset;
+        for node in self.statements.values.values() {
+            if let ExpressionKind::StackAddress(off) = node.kind {
+                min_off = min_off.min(off);
+                max_off = max_off.max(off);
+            }
+        }
+        let below = (min_off.min(0).unsigned_abs().saturating_add(64)).next_multiple_of(16);
+        let above = (max_off.max(0) as u64)
+            .saturating_add(32)
+            .next_multiple_of(16);
+        (below.saturating_add(above), below)
     }
 
     fn line(&mut self, depth: usize, text: impl Into<String>) {

@@ -219,6 +219,8 @@ struct MemBlock {
     incoming: HashMap<MemorySlot, ValueId>,
     writes: HashMap<MemorySlot, (usize, ValueId, u64)>,
     stack_clobber: Option<u64>,
+    /// Clobbers local stack slots (< 0) excluding unaffected callee-saved save slots.
+    local_clobber: Option<u64>,
     /// Clobbers stack slots strictly below `threshold` (callee stack frame + ABI scratch space).
     stack_clobber_below: Option<(i64, u64)>,
     global_clobber: Option<u64>,
@@ -279,6 +281,16 @@ impl<'a> MemBuilder<'a> {
             match slot {
                 MemorySlot::Stack { offset, .. } => {
                     if let Some(pc) = block.stack_clobber {
+                        break self.graph.add(
+                            Some(slot.varnode()),
+                            Definition::Clobber { pc },
+                            vec![],
+                        );
+                    }
+                    if let Some(pc) = block.local_clobber
+                        && offset < 0
+                        && !self.facts.unaffected_slots.contains(&slot)
+                    {
                         break self.graph.add(
                             Some(slot.varnode()),
                             Definition::Clobber { pc },
@@ -359,6 +371,18 @@ impl<'a> MemBuilder<'a> {
             .incoming
             .retain(|slot, _| !matches!(slot, MemorySlot::Stack { .. }));
         block.stack_clobber = Some(pc);
+    }
+
+    fn clobber_local_stack(&mut self, start: u64, pc: u64) {
+        let block = self.blocks.get_mut(&start).unwrap();
+        let unaffected = &self.facts.unaffected_slots;
+        block.writes.retain(|slot, _| {
+            !matches!(slot, MemorySlot::Stack { offset, .. } if *offset < 0 && !unaffected.contains(slot))
+        });
+        block.incoming.retain(|slot, _| {
+            !matches!(slot, MemorySlot::Stack { offset, .. } if *offset < 0 && !unaffected.contains(slot))
+        });
+        block.local_clobber = Some(pc);
     }
 
     fn clobber_stack_below(&mut self, start: u64, threshold: i64, pc: u64) {
@@ -476,10 +500,15 @@ impl<'a> MemBuilder<'a> {
                         let val = self.graph.values[op_id].inputs[2];
                         self.store(start, slot, val, pc, conditional);
                     }
-                    Some(Access::Unknown { stack_derived }) => {
+                    Some(Access::Unknown {
+                        stack_derived,
+                        local_only,
+                    }) => {
                         self.clobber_globals(start, pc);
-                        if self.facts.escaped || stack_derived {
+                        if self.facts.escaped || (stack_derived && !local_only) {
                             self.clobber_all_stack(start, pc);
+                        } else if stack_derived {
+                            self.clobber_local_stack(start, pc);
                         }
                     }
                     None => {}
@@ -623,7 +652,10 @@ fn compute_stack_derived(graph: &Ssa) -> Vec<bool> {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Access {
     Known(MemorySlot),
-    Unknown { stack_derived: bool },
+    Unknown {
+        stack_derived: bool,
+        local_only: bool,
+    },
 }
 
 /// All variable inputs to a memory pass. An unresolved store can start
@@ -633,9 +665,114 @@ pub(super) struct MemSnapshot {
     pub(super) escaped: bool,
     accesses: HashMap<ValueId, Access>,
     call_sp: BTreeMap<u64, i64>,
+    unaffected_slots: BTreeSet<MemorySlot>,
 }
 
-pub(super) fn snapshot(graph: &Ssa, call_sp: &BTreeMap<u64, ValueId>) -> MemSnapshot {
+/// Return true when every stack base contributing to `addr_id` is strictly
+/// below entry SP (e.g. a local array `[rbp + idx*4 - 0x40]` or `[rsp + idx*4 - 0x28]`).
+fn is_local_stack_address(graph: &Ssa, derived: &[bool], addr_id: ValueId) -> bool {
+    let mut stack = vec![(addr_id, 0i64)];
+    let mut seen = BTreeSet::new();
+    let mut found = false;
+    while let Some((id, disp)) = stack.pop() {
+        if !seen.insert((id, disp)) {
+            continue;
+        }
+        let v = &graph.values[id];
+        if let Some(off) = v.stack_offset {
+            let Some(effective) = off.checked_add(disp) else {
+                return false;
+            };
+            if effective >= 0 {
+                return false;
+            }
+            found = true;
+            continue;
+        }
+        let signed_const = |cid: ValueId| -> Option<i64> {
+            let cv = &graph.values[cid];
+            let k = cv.constant?;
+            let bits = cv.storage?.size * 8;
+            if bits == 0 || bits > 64 {
+                return None;
+            }
+            Some(((k << (64 - bits)) as i64) >> (64 - bits))
+        };
+        match v.definition {
+            Definition::Extract { shift: 0 }
+            | Definition::Op {
+                opcode: Opcode::Copy | Opcode::Cast | Opcode::IntZext | Opcode::IntSext,
+                ..
+            } if v.inputs.len() == 1 => {
+                stack.push((v.inputs[0], disp));
+            }
+            Definition::Phi { .. } if !v.inputs.is_empty() => {
+                for &inp in &v.inputs {
+                    if derived[inp] {
+                        stack.push((inp, disp));
+                    } else {
+                        return false;
+                    }
+                }
+            }
+            Definition::Select { .. } if v.inputs.len() == 3 => {
+                for &inp in &v.inputs[1..] {
+                    if derived[inp] {
+                        stack.push((inp, disp));
+                    } else {
+                        return false;
+                    }
+                }
+            }
+            Definition::Op {
+                opcode: Opcode::IntAdd | Opcode::Ptradd,
+                ..
+            } if v.inputs.len() >= 2 => {
+                let (a, b) = (v.inputs[0], v.inputs[1]);
+                match (derived[a], derived[b]) {
+                    (true, false) => {
+                        let extra = signed_const(b).unwrap_or(0);
+                        let Some(next) = disp.checked_add(extra) else {
+                            return false;
+                        };
+                        stack.push((a, next));
+                    }
+                    (false, true) => {
+                        let extra = signed_const(a).unwrap_or(0);
+                        let Some(next) = disp.checked_add(extra) else {
+                            return false;
+                        };
+                        stack.push((b, next));
+                    }
+                    _ => return false,
+                }
+            }
+            Definition::Op {
+                opcode: Opcode::IntSub | Opcode::Ptrsub,
+                ..
+            } if v.inputs.len() == 2 => {
+                let (a, b) = (v.inputs[0], v.inputs[1]);
+                if derived[a] && !derived[b] {
+                    let extra = signed_const(b).unwrap_or(0);
+                    let Some(next) = disp.checked_sub(extra) else {
+                        return false;
+                    };
+                    stack.push((a, next));
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    found
+}
+
+pub(super) fn snapshot(
+    graph: &Ssa,
+    call_sp: &BTreeMap<u64, ValueId>,
+    abi: Option<&Abi>,
+) -> MemSnapshot {
     let derived = compute_stack_derived(graph);
     let mut escaped = graph
         .returns
@@ -643,6 +780,7 @@ pub(super) fn snapshot(graph: &Ssa, call_sp: &BTreeMap<u64, ValueId>) -> MemSnap
         .chain(graph.call_inputs.values().flatten())
         .any(|&id| derived[id]);
     let mut accesses = HashMap::new();
+    let mut fixed_stack_stores: Vec<(MemorySlot, ValueId)> = Vec::new();
     for &op_id in graph.operations.values() {
         let v = &graph.values[op_id];
         // A direct RAM output can publish a pointer without a STORE op.
@@ -672,15 +810,61 @@ pub(super) fn snapshot(graph: &Ssa, call_sp: &BTreeMap<u64, ValueId>) -> MemSnap
             v.storage.map_or(0, |s| s.size)
         };
         let access = if let Some(offset) = addr.stack_offset {
-            Access::Known(MemorySlot::Stack { offset, size })
+            let slot = MemorySlot::Stack { offset, size };
+            if opcode == Opcode::Store && offset < 0 && size > 0 {
+                fixed_stack_stores.push((slot, v.inputs[2]));
+            }
+            Access::Known(slot)
         } else if let Some(address) = addr.constant {
             Access::Known(MemorySlot::Global { address, size })
         } else {
+            let stack_derived = derived[addr_id];
+            let local_only = stack_derived && is_local_stack_address(graph, &derived, addr_id);
             Access::Unknown {
-                stack_derived: derived[addr_id],
+                stack_derived,
+                local_only,
             }
         };
         accesses.insert(op_id, access);
+    }
+    let mut unaffected_slots = BTreeSet::new();
+    if let Some(abi) = abi
+        && !escaped
+    {
+        let unwrap_copy = |mut vid: ValueId| {
+            let mut depth = 0;
+            while depth < 16 {
+                let v = &graph.values[vid];
+                match v.definition {
+                    Definition::Op {
+                        opcode: Opcode::Copy | Opcode::Cast,
+                        ..
+                    } if v.inputs.len() == 1 => {
+                        vid = v.inputs[0];
+                        depth += 1;
+                    }
+                    _ => break,
+                }
+            }
+            vid
+        };
+        for &(slot, val_id) in &fixed_stack_stores {
+            let root = unwrap_copy(val_id);
+            let val = &graph.values[root];
+            let is_saved = val.definition == Definition::Input
+                && val
+                    .storage
+                    .is_some_and(|reg| reg.size == slot.size() && abi.is_callee_saved(reg));
+            if !is_saved {
+                continue;
+            }
+            let exclusive = fixed_stack_stores.iter().all(|&(other, other_val)| {
+                !slot.overlaps(other) || (other == slot && unwrap_copy(other_val) == root)
+            });
+            if exclusive {
+                unaffected_slots.insert(slot);
+            }
+        }
     }
     let call_sp = call_sp
         .iter()
@@ -690,6 +874,7 @@ pub(super) fn snapshot(graph: &Ssa, call_sp: &BTreeMap<u64, ValueId>) -> MemSnap
         escaped,
         accesses,
         call_sp,
+        unaffected_slots,
     }
 }
 

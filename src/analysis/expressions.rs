@@ -697,7 +697,10 @@ impl Expressions {
                             })?
                         })
                         .map_or(ExpressionKind::Input, ExpressionKind::Parameter),
-                    Definition::Op { pc, index, .. } if self.effects.contains_key(&(pc, index)) => {
+                    Definition::Op { pc, index, .. }
+                        if self.effects.contains_key(&(pc, index))
+                            && ssa.operations.get(&(pc, index)) == Some(&id) =>
+                    {
                         ExpressionKind::Result { pc, index }
                     }
                     Definition::Op { opcode, .. } => ExpressionKind::Op(opcode),

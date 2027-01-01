@@ -19,11 +19,13 @@ pub(super) fn rewrite(
     };
     if let Result { .. } = expr.kind {
         // The memory pass supplies the exact reaching stack version, including
-        // any sub-width extract. Keep the read itself at the original site.
+        // any sub-width extract. Keep the read itself at the original site,
+        // and never forward across a memory phi or view that reaches a clobber.
         if let Definition::Op { opcode: Load, .. } = ssa.values[id].definition
             && let &[_, address, value] = expr.inputs.as_slice()
             && ssa.values[address].stack_offset.is_some()
             && !matches!(get(value).kind, Clobber { .. })
+            && !reaches_clobber(ssa, ssa.values[id].inputs[2])
             && same(value)
         {
             return Some(value);
@@ -246,6 +248,23 @@ pub(super) fn rewrite(
             {
                 return Some(b);
             }
+            // Drop dead upper-bit halves of partial-register compositions:
+            // ((old & keep) | sub) & mask -> sub & mask when (old & keep) & mask == 0.
+            for (or_id, mask_id) in [(a, b), (b, a)] {
+                if let Some(m) = constant(mask_id)
+                    && get(or_id).kind == Op(IntOr)
+                    && let &[x, y] = get(or_id).inputs.as_slice()
+                {
+                    if nzmask(nodes, x).is_some_and(|kx| kx & m == 0) {
+                        expr.inputs = vec![y, mask_id];
+                        return rewrite(expr, nodes, ssa, id);
+                    }
+                    if nzmask(nodes, y).is_some_and(|ky| ky & m == 0) {
+                        expr.inputs = vec![x, mask_id];
+                        return rewrite(expr, nodes, ssa, id);
+                    }
+                }
+            }
         }
         // CSET followed by a masked subregister read and zero extension.
         // The mask and truncation preserve a zero-extended comparison.
@@ -298,6 +317,20 @@ pub(super) fn rewrite(
             }
             expr.inputs = vec![original];
             return rewrite(expr, nodes, ssa, id);
+        }
+        if let Op(IntOr) = source.kind
+            && let &[a, b] = source.inputs.as_slice()
+            && size <= 8
+            && let low_mask = u64::MAX >> (64 - 8 * size)
+        {
+            if nzmask(nodes, a).is_some_and(|ka| ka & low_mask == 0) {
+                expr.inputs = vec![b];
+                return rewrite(expr, nodes, ssa, id);
+            }
+            if nzmask(nodes, b).is_some_and(|kb| kb & low_mask == 0) {
+                expr.inputs = vec![a];
+                return rewrite(expr, nodes, ssa, id);
+            }
         }
         // Low-half truncation of a widened multiply equals a narrow multiply
         // (e.g. x86-32 IMUL lifting through 64-bit INT_SEXT).
@@ -401,8 +434,51 @@ fn nzmask(nodes: &[Option<Expression>], id: ValueId) -> Option<u64> {
                 Some(full)
             }
         }
+        (Op(IntLeft), &[src, shift]) => {
+            if let Constant(k) = nodes[shift].as_ref()?.kind
+                && k < 64
+            {
+                Some((nzmask(nodes, src).unwrap_or(full) << k) & full)
+            } else {
+                Some(full)
+            }
+        }
+        (Op(IntOr), &[a, b]) => {
+            let ma = nzmask(nodes, a).unwrap_or(full);
+            let mb = nzmask(nodes, b).unwrap_or(full);
+            Some((ma | mb) & full)
+        }
         _ => Some(full),
     }
+}
+
+fn reaches_clobber(ssa: &Ssa, root: ValueId) -> bool {
+    let mut stack = vec![root];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let v = &ssa.values[id];
+        match v.definition {
+            Definition::Clobber { .. } => return true,
+            Definition::Phi { .. } | Definition::Extract { .. } => {
+                stack.extend(v.inputs.iter().copied());
+            }
+            Definition::Select { .. } => {
+                if let &[_, t, f] = v.inputs.as_slice() {
+                    stack.push(t);
+                    stack.push(f);
+                }
+            }
+            Definition::Op {
+                opcode: Copy | Cast,
+                ..
+            } => stack.extend(v.inputs.iter().copied()),
+            _ => {}
+        }
+    }
+    false
 }
 
 fn is_bool_op(nodes: &[Option<Expression>], id: ValueId) -> bool {

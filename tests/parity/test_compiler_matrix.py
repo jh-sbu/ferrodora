@@ -26,7 +26,9 @@ class CompilerMatrixTests(unittest.TestCase):
                                          (matrix.ARITH64, run.SYSV, 2),
                                          (matrix.ARITH32, run.CDECL, 1),
                                          (matrix.CONTROL64, run.SYSV, 2),
-                                         (matrix.CONTROL32, run.CDECL, 1)):
+                                         (matrix.CONTROL32, run.CDECL, 1),
+                                         (matrix.MEMORY64, run.SYSV, 2),
+                                         (matrix.MEMORY32, run.CDECL, 1)):
             manifest = json.loads(suite.manifest.read_text())
             self.assertEqual(run.HASHES[suite.source], matrix.digest(matrix.FIXTURES / suite.source))
             builds = list(matrix.cases(manifest, suite))

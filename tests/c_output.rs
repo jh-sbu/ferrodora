@@ -600,3 +600,56 @@ fn control_matrix_recovers_cmov_offset_switches_spills_and_irreducible_flow() {
         "{do_while}"
     );
 }
+
+#[test]
+fn memory_matrix_recovers_pointers_aliasing_bitfields_and_stack_arrays() {
+    let gcc_o2 = include_bytes!("parity/fixtures/matrix-memory-gcc-O2.elf");
+    let bf_upd = matrix_function(gcc_o2, 0x4011a0);
+    assert!(
+        bf_upd.starts_with("uint32_t sub_4011a0(void *arg0, uint32_t arg1, uint16_t arg2)")
+            && !bf_upd.contains("unknown_")
+            && !bf_upd.contains("in_reg_"),
+        "{bf_upd}"
+    );
+    let union_ov = matrix_function(gcc_o2, 0x401140);
+    assert!(
+        union_ov.starts_with("uint32_t sub_401140(void *arg0, uint8_t arg1, int16_t arg2)")
+            && !union_ov.contains("load16(v2);\n    load16(v2);")
+            && !union_ov.contains("unknown_"),
+        "{union_ov}"
+    );
+
+    // Local stack array declares a contiguous _stack/sp backing buffer while
+    // preserving callee-saved registers and avoiding clobber forwarding.
+    let gcc_o0 = include_bytes!("parity/fixtures/matrix-memory-gcc-O0.elf");
+    let stack_arr = matrix_function(gcc_o0, 0x401562);
+    assert!(
+        stack_arr.starts_with("uint32_t sub_401562(uint32_t arg0, uint32_t arg1, uint32_t arg2)")
+            && stack_arr.contains("uint8_t _stack[")
+            && stack_arr.contains("uintptr_t sp = (uintptr_t)(_stack + ")
+            && !stack_arr.contains("in_reg_")
+            && !stack_arr.contains("unknown_"),
+        "{stack_arr}"
+    );
+
+    // 32-bit Clang -O2: 64-bit carry lowers without pcode_int_carry_1 or
+    // unknown_ partial-register clobbers, and 32-bit stack array keeps all 3 args.
+    let clang32_o2 = include_bytes!("parity/fixtures/matrix-memory32-clang-O2.elf");
+    let nested32 = matrix_function(clang32_o2, 0x4010e0);
+    assert!(
+        nested32.starts_with("uint32_t sub_4010e0(void *arg0, uint32_t arg1)")
+            && !nested32.contains("pcode_int_carry")
+            && !nested32.contains("unknown_")
+            && !nested32.contains("in_stack_"),
+        "{nested32}"
+    );
+    let gcc32_o2 = include_bytes!("parity/fixtures/matrix-memory32-gcc-O2.elf");
+    let stack_arr32 = matrix_function(gcc32_o2, 0x4012d0);
+    assert!(
+        stack_arr32.starts_with("uint32_t sub_4012d0(uint32_t arg0, uint32_t arg1, int32_t arg2)")
+            && stack_arr32.contains("uint8_t _stack[")
+            && !stack_arr32.contains("in_reg_")
+            && !stack_arr32.contains("in_stack_"),
+        "{stack_arr32}"
+    );
+}
