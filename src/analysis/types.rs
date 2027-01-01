@@ -307,7 +307,14 @@ impl Ssa {
                 work.push(id);
             }
         }
-        work.extend(ssa.returns.values().copied());
+        // A scratch register used by a void setter is not a live result.
+        if function
+            .signature
+            .as_ref()
+            .is_none_or(|sig| sig.has_return_value)
+        {
+            work.extend(ssa.returns.values().copied());
+        }
         work.extend(ssa.call_inputs.values().flatten().copied());
         while let Some(id) = work.pop() {
             if !std::mem::replace(&mut live[id], true) {

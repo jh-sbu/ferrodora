@@ -45,6 +45,16 @@ class DecompilerParity(unittest.TestCase):
                            {ENTRY: header + ' { return ' + expr + '; }'},
                            [('^ a9', '^ a8'), ('^ a8', '| a8'), ('(ulong)', '(uint)')])
 
+    def test_riscv_global_pointer_initialization_is_exact(self):
+        reference = {ENTRY: 'long f(long a,long b) { return a - b; }'}
+        emitted = {ENTRY: 'long f(long a,long b) { gp = &__global_pointer_; return a - b; }'}
+        self.check_changes('matrix-rv64-gcc-O0', reference, emitted, [
+            ('gp =', 'sp ='), ('__global_pointer_', 'data'), ('a - b', 'b - a'),
+            ('return', 'gp = &__global_pointer_; return'),
+        ])
+        for case in ('matrix-rv64-gcc-O0-stripped', 'matrix-aapcs64-gcc-O0'):
+            self.assertNotEqual(c_facts(case, reference), c_facts(case, emitted))
+
     def test_matrix_signed_arithmetic_keeps_operator_and_cast_width(self):
         for op in '+-':
             header = 'long arithmetic(long a,long b)'

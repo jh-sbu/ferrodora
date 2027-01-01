@@ -115,6 +115,9 @@ Hard-float argument/return storage
 aggregate pointer conversion, variadic alignment rules, `csreg`
 global/nohighptr semantics and `gp`/`tp` global handling remain open.
 
+The [compiler matrices](../README.md#cross-compiled-matrices) add 20 builds
+each for RV32IM and RV64IM with the default little-endian language IDs.
+
 ## Reproduce the inventory
 
 Follow the [JDK 25 and headless setup](../README.md#run-against-ghidra-123-dev)

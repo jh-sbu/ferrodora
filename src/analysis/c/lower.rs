@@ -153,7 +153,10 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
     let red_zone = match f.signature.as_ref().map(|sig| sig.convention) {
         Some(CallingConvention::SysVAmd64) => 128,
         Some(
-            CallingConvention::X86Cdecl | CallingConvention::Aapcs64 | CallingConvention::Aapcs,
+            CallingConvention::X86Cdecl
+            | CallingConvention::Aapcs64
+            | CallingConvention::Aapcs
+            | CallingConvention::Riscv,
         ) => 0,
         _ => return false,
     };

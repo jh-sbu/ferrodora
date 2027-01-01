@@ -431,17 +431,10 @@ impl Builder {
             && written.size <= 8
             && offset + u64::from(v.size) <= u64::from(written.size)
         {
-            if v.space == UNIQUE
-                && matches!(
-                    source.definition,
-                    Definition::Op {
-                        opcode: Opcode::Copy,
-                        ..
-                    }
-                )
-                && let &[src_id] = source.inputs.as_slice()
-                && self.graph.values[src_id].definition == Definition::Input
-                && let Some(reg) = self.graph.values[src_id].storage
+            // Narrow reads of a copied input (e.g. SW after MV on RV64)
+            // constrain just the corresponding bytes of the original register.
+            if matches!(v.space, UNIQUE | REGISTER)
+                && let Some(reg) = copied_input(&self.graph, id)
                 && reg.space == REGISTER
                 && reg.size == written.size
             {

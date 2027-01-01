@@ -46,7 +46,9 @@ AAPCS64 = cross('aapcs64', 'aarch64-linux-gnu')
 ARM_FLAGS = ('-march=armv7-a', '-mfpu=vfpv3-d16')
 ARM = cross('arm', 'arm-linux-gnueabihf', (*ARM_FLAGS, '-marm'))
 THUMB = cross('thumb', 'arm-linux-gnueabihf', (*ARM_FLAGS, '-mthumb'))
-SUITES = (AMD64, I386, AAPCS64, ARM, THUMB)
+RV32 = cross('rv32', 'riscv64-linux-gnu', ('-march=rv32im', '-mabi=ilp32'), ('-m', 'elf32lriscv'))
+RV64 = cross('rv64', 'riscv64-linux-gnu', ('-march=rv64im', '-mabi=lp64'))
+SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64)
 
 FLAGS = ['-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
          '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-nostdlib', '-fuse-ld=bfd',

@@ -4847,6 +4847,7 @@ impl FunctionSignature {
                 | CallingConvention::X86Cdecl
                 | CallingConvention::Aapcs64
                 | CallingConvention::Aapcs
+                | CallingConvention::Riscv
         ) && ssa.predecessors.len() == 1
             && ssa.call_inputs.is_empty()
             && results
@@ -5252,6 +5253,28 @@ fn is_store_temporary(
         return false;
     };
     let mut operand = id;
+    let mut source = id;
+    // RV64 LW extends to XLEN. SW reads only the original low word.
+    // Require a single use and a matching extract before discarding it.
+    if matches!(
+        ssa.values[id].definition,
+        Definition::Op {
+            opcode: Opcode::IntSext | Opcode::IntZext,
+            ..
+        }
+    ) && matches!(
+        ssa.values[user].definition,
+        Definition::Extract { shift: 0 }
+    ) && ssa.values[user].storage.map(|s| s.size)
+        == ssa.values[ssa.values[id].inputs[0]].storage.map(|s| s.size)
+    {
+        let &[store] = ssa.values[user].users.as_slice() else {
+            return false;
+        };
+        source = ssa.values[id].inputs[0];
+        operand = user;
+        user = store;
+    }
     let temp = &ssa.values[user];
     if matches!(
         temp.definition,
@@ -5297,7 +5320,7 @@ fn is_store_temporary(
                 && matches!(traces_to_input(ssa, value, p.storage()), (true, Some(_)))
         })
     };
-    from_argument(id) && (store.inputs[1] == operand || from_argument(store.inputs[1]))
+    from_argument(source) && (store.inputs[1] == operand || from_argument(store.inputs[1]))
 }
 
 /// Returns `(true, saved_stack_offset)` when `id` is guaranteed to hold the

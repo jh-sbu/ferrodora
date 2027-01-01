@@ -4,7 +4,7 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The runner has 926 cases, including 100 [compiler builds](#running-the-compiler-matrices).
+The runner has 966 cases, including 140 [compiler builds](#running-the-compiler-matrices).
 The December 13, 2026 build from the local mirror records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
@@ -997,6 +997,8 @@ checks flow, storage, C and deterministic output for every function.
 | [AArch64 AAPCS64](fixtures/matrix-aapcs64.json) | 7,606 | 4,280 |
 | [ARMv7-A AAPCS](fixtures/matrix-arm.json) | 10,732 | 3,944 |
 | [Thumb-2 AAPCS](fixtures/matrix-thumb.json) | 9,778 | 3,944 |
+| [RISC-V RV32IM](fixtures/matrix-rv32.json) | 9,116 | 5,384 |
+| [RISC-V RV64IM](fixtures/matrix-rv64.json) | 9,132 | 5,384 |
 
 The ten-way XOR on AArch64 reads x0–x7 and two stack arguments at entry
 SP and SP + 8. GCC masks the comparison with 0xff at `-O0`. Both tools
@@ -1011,10 +1013,16 @@ uses the ELF entry's low bit. Optimized builds can reduce `extend_signed`
 to a bare return when the caller already extended the argument. Both tools
 then report a void leaf with no inputs.
 
+The RV32IM and RV64IM builds use ILP32 and LP64 respectively. Debian's
+`riscv64-linux-gnu` tools support both widths. The XOR reads a0–a7 and
+two stack arguments. As on ARM, a bare return can hide the source-level
+extension in optimized builds. RV64 Clang can sign-extend a 32-bit spill
+into a0 solely to store the low word, leaving no return value.
+
 #### Running the compiler matrices
 
 With the [headless setup](#run-against-ghidra-123-dev) above, use the committed
-binaries directly. Both `--matrix` and the full corpus include all 100 builds.
+binaries directly. Both `--matrix` and the full corpus include all 140 builds.
 
 ```sh
 cargo build --release --offline
@@ -1323,6 +1331,10 @@ fixture-specific.
   tested models, including SPARC64. The XOR checks use the exact width
   and arity in `XOR_ROOTS` and accept only the matching unsigned cast chain
   with every operand and operator in order.
+- For symbolized RV32 and RV64 compiler fixtures only, remove one leading
+  `gp = &__global_pointer_;` initialization. Ghidra inserts it for the
+  linker symbol `__global_pointer$`. None of the leaf instructions uses gp.
+  Keep all other assignments and the full bodies on stripped inputs.
 - For the compiler matrix, apply the typed load, store and sign-extension
   rules and allow parentheses around the exact unsigned comparison. Flatten
   nested XORs of eight or ten unsigned words in their emitted order. For addition

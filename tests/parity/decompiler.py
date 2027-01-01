@@ -281,7 +281,7 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         # which Ghidra emits as an initial assignment to mem-mapped R1.
         functions = {addr: code.replace('R1 = 0;\n', '').replace('R1 = 0; ', '')
                      for addr, code in functions.items()}
-    matrix32 = kind.startswith(('matrix-cdecl-', 'matrix-arm-', 'matrix-thumb-'))
+    matrix32 = kind.startswith(('matrix-cdecl-', 'matrix-arm-', 'matrix-thumb-', 'matrix-rv32-'))
     types = LONG32_TYPES if matrix32 or (kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
@@ -415,6 +415,10 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
                 body = '* arg0 = ' + ' ^ '.join(f'arg{i}' for i in range(1, 8)) + ' ; return ;'
         if kind == 'typed' or (addr != entry_for(kind) and (kind in XOR_ROOTS or kind in ('thiscall', 'sparc64-nonwindow', 'aapcs64-ilp32', 'm68k', 'tricore', 'avr32', 'aapcs64-ret', 'arm-v4', 'arm-v4-le', 'arm-v4-be', 'arm-v4only', 'arm-v4only-le', 'arm-v4only-be', 'thumb', 'thumb-le', 'thumb-be', 'mips', 'mips-le', 'mips-be', 'mips-r6', 'mips-r6-le', 'mips-r6-be', 'mips16e', 'mips16e-be', 'mips16e-le'))):
             body = typed_body(result, args, body)
+        # Ghidra initializes gp from the linker's __global_pointer$ symbol.
+        # No instructions in these leaves reference gp.
+        if kind.startswith(('matrix-rv32-', 'matrix-rv64-')) and not kind.endswith('-stripped'):
+            body = body.removeprefix('gp = & __global_pointer_ ; ')
         if kind.startswith('matrix-'):
             body = matrix_body(result, args, body, types['ulong'])
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"

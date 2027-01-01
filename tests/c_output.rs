@@ -408,3 +408,18 @@ fn aapcs_predicated_moves_and_link_restores() {
     changed[save + 1] = 0xc0; // Save r12 instead of LR.
     assert!(matrix_function(&changed, 0x401000).contains("jump_indirect"));
 }
+
+#[test]
+fn riscv_subword_spills_and_store_scratch_register() {
+    let rv32 = include_bytes!("parity/fixtures/matrix-rv32-gcc-O0.elf");
+    let rv64 = include_bytes!("parity/fixtures/matrix-rv64-gcc-O0.elf");
+    assert!(matrix_function(rv32, 0x401088).contains("(int16_t arg0)"));
+    assert!(matrix_function(rv64, 0x401088).contains("(int32_t arg0)"));
+    let clang = include_bytes!("parity/fixtures/matrix-rv64-clang-O0.elf");
+    let setter = matrix_function(clang, 0x40111c);
+    assert!(
+        setter.starts_with("void ") && setter.contains("store32(arg0, arg1);"),
+        "{setter}"
+    );
+    assert!(matrix_function(clang, 0x401150).contains("return arg0;"));
+}

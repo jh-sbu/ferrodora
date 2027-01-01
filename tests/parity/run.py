@@ -813,6 +813,8 @@ MATRIX_TARGETS = {
     compiler_matrix.AAPCS64: AAPCS64,
     compiler_matrix.ARM: AAPCS,
     compiler_matrix.THUMB: AAPCS,
+    compiler_matrix.RV32: RISCV32,
+    compiler_matrix.RV64: RISCV64,
 }
 for suite, model in MATRIX_TARGETS.items():
     manifest = json.loads(suite.manifest.read_text())
