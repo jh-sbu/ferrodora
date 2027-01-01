@@ -65,11 +65,24 @@ MIPS64 = cross('mips64', 'mips64el-linux-gnuabi64', MIPS_FLAGS)
 PPC_FLAGS = ('-mcpu=power9', '-fomit-frame-pointer')
 PPC32 = cross('ppc32', 'powerpc-linux-gnu', PPC_FLAGS)
 PPC64 = cross('ppc64', 'powerpc64le-linux-gnu', (*PPC_FLAGS, '-mabi=elfv1'))
-SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64, WIN32, WIN64, O32, MIPS64, PPC32, PPC64)
+ARITH_FUNCTIONS = (
+    'sdiv_word', 'srem_word', 'udiv_word', 'urem_word',
+    'div_const_s', 'div_const_u',
+    'sar_var', 'shl_var', 'shr_var', 'sar_const',
+    'mul_neg_not', 'bit_ops',
+    'widen_i8', 'widen_u16', 'narrow_sext_i16',
+    'scmp_le', 'scmp_gt', 'ucmp_le',
+)
+ARITH64 = Suite('matrix-arith', 'arith.c', '-m64', ARITH_FUNCTIONS)
+ARITH32 = Suite('matrix-arith32', 'arith.c', '-m32', ARITH_FUNCTIONS)
+FEATURE_SUITES = (ARITH64, ARITH32)
+SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64, WIN32, WIN64, O32, MIPS64, PPC32, PPC64,
+          *FEATURE_SUITES)
 
-FLAGS = ['-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
-         '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-nostdlib', '-fuse-ld=bfd',
-         '-Wl,--build-id=none,-e,mix_eight,-Ttext=0x401000']
+COMMON_NATIVE_FLAGS = ['-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
+                       '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-nostdlib',
+                       '-fuse-ld=bfd']
+FLAGS = [*COMMON_NATIVE_FLAGS, '-Wl,--build-id=none,-e,mix_eight,-Ttext=0x401000']
 
 
 def digest(path):
@@ -119,7 +132,9 @@ def build(directory, suite):
             flags['ld'] = ['--no-insert-timestamp', '--image-base=0x400000',
                            '-e', '_mix_ten' if suite == WIN32 else 'mix_ten']
     else:
-        flags = ['-std=c11', suite.mode, *FLAGS]
+        entry = suite.functions[0]
+        flags = ['-std=c11', suite.mode, *COMMON_NATIVE_FLAGS,
+                 f'-Wl,--build-id=none,-e,{entry},-Ttext=0x401000']
 
     def run(*args):
         return subprocess.check_output(args, cwd=directory, text=True,

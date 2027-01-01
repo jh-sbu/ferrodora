@@ -155,6 +155,185 @@ impl Ssa {
         None
     }
 
+    // Backward consumed-byte demand on a little-endian input value.
+    // Returns the narrowest power-of-two low-byte width required by all live
+    // uses (ignoring private stack spills when the frame has not escaped).
+    pub(super) fn consumed_input_bytes(
+        &self,
+        id: ValueId,
+        live: &[bool],
+        frame_escaped: bool,
+    ) -> Option<u32> {
+        let size = self.values[id].storage?.size;
+        if !matches!(size, 2 | 4 | 8) {
+            return None;
+        }
+        let mut pinned = HashSet::new();
+        pinned.extend(self.returns.values().copied());
+        pinned.extend(self.call_inputs.values().flatten().copied());
+        let mut memo = vec![None; self.values.len()];
+        let need = self.consumed_bytes(id, live, frame_escaped, &pinned, &mut memo);
+        (need > 0 && need < size).then_some(need)
+    }
+
+    fn consumed_bytes(
+        &self,
+        id: ValueId,
+        live: &[bool],
+        frame_escaped: bool,
+        pinned: &HashSet<ValueId>,
+        memo: &mut [Option<u32>],
+    ) -> u32 {
+        let size = self.values[id].storage.map_or(0, |s| s.size);
+        if size == 0 {
+            return 0;
+        }
+        if let Some(cached) = memo[id] {
+            return if cached == 0 { size } else { cached };
+        }
+        if pinned.contains(&id) {
+            memo[id] = Some(size);
+            return size;
+        }
+        // Mark as active (0) so cycles conservatively demand the full width.
+        memo[id] = Some(0);
+        let mut need = 0u32;
+        for &user in &self.values[id].users {
+            let u = &self.values[user];
+            // live_values skips INT_ZEXT/INT_SEXT bypassed by original_view;
+            // still walk through INT_ZEXT so live extracts on its output count.
+            if !live[user]
+                && !matches!(
+                    u.definition,
+                    Definition::Op {
+                        opcode: Opcode::IntZext,
+                        ..
+                    }
+                )
+            {
+                continue;
+            }
+            let demand = match u.definition {
+                Definition::Op {
+                    opcode: Opcode::Store,
+                    ..
+                } if !frame_escaped
+                    && u.inputs.get(2) == Some(&id)
+                    && u.inputs.get(1) != Some(&id)
+                    && u.inputs
+                        .get(1)
+                        .is_some_and(|&a| self.values[a].stack_offset.is_some_and(|o| o < 0)) =>
+                {
+                    0
+                }
+                Definition::Extract { shift: 0 } => {
+                    let k = u.storage.map_or(size, |s| s.size);
+                    k.min(self.consumed_bytes(user, live, frame_escaped, pinned, memo))
+                }
+                Definition::Op {
+                    opcode: Opcode::Subpiece,
+                    ..
+                } if u.inputs.first() == Some(&id)
+                    && u.inputs.get(1).and_then(|&o| self.values[o].constant) == Some(0) =>
+                {
+                    let k = u.storage.map_or(size, |s| s.size);
+                    k.min(self.consumed_bytes(user, live, frame_escaped, pinned, memo))
+                }
+                Definition::Op {
+                    opcode: Opcode::IntZext,
+                    ..
+                } => size.min(self.consumed_bytes(user, live, frame_escaped, pinned, memo)),
+                Definition::Op {
+                    opcode: Opcode::Copy | Opcode::Cast,
+                    ..
+                } => self.consumed_bytes(user, live, frame_escaped, pinned, memo),
+                Definition::Op {
+                    opcode: Opcode::Load,
+                    ..
+                } if u.inputs.get(2) == Some(&id) && u.inputs.get(1) != Some(&id) => {
+                    self.consumed_bytes(user, live, frame_escaped, pinned, memo)
+                }
+                Definition::Op {
+                    opcode:
+                        Opcode::IntAdd
+                        | Opcode::IntSub
+                        | Opcode::IntAnd
+                        | Opcode::IntOr
+                        | Opcode::IntXor
+                        | Opcode::IntMult
+                        | Opcode::IntNegate
+                        | Opcode::Int2Comp,
+                    ..
+                } => self.consumed_bytes(user, live, frame_escaped, pinned, memo),
+                Definition::Op {
+                    opcode: Opcode::IntLeft,
+                    ..
+                } if u.inputs.first() == Some(&id) && u.inputs.get(1) != Some(&id) => {
+                    self.consumed_bytes(user, live, frame_escaped, pinned, memo)
+                }
+                _ => size,
+            };
+            need = need.max(demand.min(size));
+            if need == size {
+                break;
+            }
+        }
+        let result = match need {
+            0 => 0,
+            1 => 1,
+            2 => 2,
+            3..=4 => 4,
+            _ => size,
+        };
+        memo[id] = Some(result);
+        result
+    }
+
+    // Rewrite strict subregister Inputs as Extracts of the widest live
+    // containing register Input so mixed-width reads share one parameter.
+    fn unify_subregister_inputs(&mut self, big: bool, results: &HashSet<ValueId>) {
+        let reg_inputs: Vec<(ValueId, Varnode)> = self
+            .values
+            .iter()
+            .enumerate()
+            .filter_map(|(id, v)| {
+                let storage = v.storage?;
+                (v.definition == Definition::Input
+                    && storage.space == REGISTER
+                    && super::abi::has_effective_use(self, id, results))
+                .then_some((id, storage))
+            })
+            .collect();
+        let mut changed = false;
+        for &(id, sub) in &reg_inputs {
+            let parent = reg_inputs
+                .iter()
+                .filter(|&&(wide_id, wide)| {
+                    wide_id != id
+                        && wide.size > sub.size
+                        && wide.size <= 8
+                        && sub.offset >= wide.offset
+                        && sub.offset + u64::from(sub.size) <= wide.offset + u64::from(wide.size)
+                })
+                .max_by_key(|&&(_, wide)| wide.size)
+                .copied();
+            if let Some((wide_id, wide)) = parent {
+                let offset = (sub.offset - wide.offset) as u32;
+                let bytes = if big {
+                    wide.size - sub.size - offset
+                } else {
+                    offset
+                };
+                self.values[id].definition = Definition::Extract { shift: 8 * bytes };
+                self.values[id].inputs = vec![wide_id];
+                changed = true;
+            }
+        }
+        if changed {
+            self.rebuild_users();
+        }
+    }
+
     fn rebuild_users(&mut self) {
         for value in &mut self.values {
             value.users.clear();
@@ -1061,6 +1240,9 @@ impl Builder {
                 if let Some(reg) = abi.predicate_return(&mut self.graph) {
                     return Some(reg);
                 }
+                if let Some(reg) = abi.trim_zext_return(&mut self.graph, self.big) {
+                    return Some(reg);
+                }
                 if let Some(wide) = abi.wide_return_register()
                     && let Some(narrow) = abi.return_register
                     && wide.varnode.size > narrow.varnode.size
@@ -1095,12 +1277,25 @@ impl Builder {
                 }
                 abi.return_register
             });
+        let ret_results: HashSet<_> = active_return_register
+            .map(|ret_reg| {
+                self.graph
+                    .returns
+                    .values()
+                    .copied()
+                    .filter(|&id| {
+                        !super::abi::is_unmodified_input(&self.graph, id, ret_reg.varnode)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.graph.unify_subregister_inputs(self.big, &ret_results);
         let signature = self.abi.as_ref().map(|abi| {
-            let live = resolver.map(|_| self.graph.live_values(function));
-            let resolved = resolver.zip(live.as_deref());
+            let live = self.graph.live_values(function);
             FunctionSignature::recover(
                 abi,
-                resolved,
+                resolver,
+                &live,
                 self.big,
                 function.instructions[&function.entry]
                     .context

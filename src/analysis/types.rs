@@ -257,6 +257,8 @@ impl Function {
         for (id, v) in ssa.values.iter().enumerate() {
             values.push(v.storage.map(|storage| {
                 let fact = pass.facts[id];
+                let width = expressions::double_width_div(ssa, id)
+                    .map_or(storage.size, |(_, _, _, half)| half);
                 if v.definition == Definition::Input {
                     let param_index = by_storage.get(&storage).copied().or_else(|| {
                         (storage.space == super::REGISTER).then(|| {
@@ -272,13 +274,33 @@ impl Function {
                     });
                     if let Some(i) = param_index {
                         inputs[i].merge(fact);
+                        if params[i].size < storage.size {
+                            for view in narrow_input_views(ssa, id, params[i].size) {
+                                inputs[i].merge(pass.facts[view]);
+                            }
+                        }
                     } else if let Some((view, size)) = ssa.low_input_view(id)
                         && let Some(&i) = by_storage.get(&super::Varnode { size, ..storage })
                     {
                         inputs[i].merge(pass.facts[view]);
+                    } else if storage.space == super::STACK
+                        && let Some(i) = params.iter().find_map(|p| {
+                            let ps = p.storage();
+                            (ps.space == super::STACK
+                                && ps.offset == storage.offset
+                                && ps.size <= storage.size)
+                                .then_some(p.index)
+                        })
+                    {
+                        inputs[i].merge(fact);
+                        if params[i].size < storage.size {
+                            for view in narrow_input_views(ssa, id, params[i].size) {
+                                inputs[i].merge(pass.facts[view]);
+                            }
+                        }
                     }
                 }
-                fact.ty(storage.size)
+                fact.ty(width)
             }));
         }
         let mut result = Fact::default();
@@ -322,7 +344,13 @@ impl Ssa {
         work.extend(ssa.call_inputs.values().flatten().copied());
         while let Some(id) = work.pop() {
             if !std::mem::replace(&mut live[id], true) {
-                if let Some(src) =
+                if let Some((_, a, b, _)) = expressions::double_width_div(ssa, id) {
+                    work.push(a);
+                    work.push(b);
+                } else if let Some((a, b)) = narrow_mul_operands(ssa, id) {
+                    work.push(a);
+                    work.push(b);
+                } else if let Some(src) =
                     original_view(ssa, id).or_else(|| expressions::arithmetic_alias(ssa, id))
                 {
                     work.push(src);
@@ -334,6 +362,94 @@ impl Ssa {
 
         live
     }
+}
+
+// Low-half truncation of an extended multiply (e.g. x86-32 IMUL lifting
+// through 64-bit INT_SEXT) does not depend on the extension signedness.
+fn narrow_mul_operands(ssa: &Ssa, id: ValueId) -> Option<(ValueId, ValueId)> {
+    let value = &ssa.values[id];
+    let size = value.storage?.size;
+    let src = match (&value.definition, value.inputs.as_slice()) {
+        (Definition::Extract { shift: 0 }, &[src]) => src,
+        (
+            Definition::Op {
+                opcode: Opcode::Subpiece,
+                ..
+            },
+            &[src, off],
+        ) if ssa.values[off].constant == Some(0) => src,
+        _ => return None,
+    };
+    let mul = &ssa.values[src];
+    if !matches!(
+        mul.definition,
+        Definition::Op {
+            opcode: Opcode::IntMult,
+            ..
+        }
+    ) || mul.storage?.size <= size
+    {
+        return None;
+    }
+    let &[lhs, rhs] = mul.inputs.as_slice() else {
+        return None;
+    };
+    let unwrap = |ext_id: ValueId| {
+        let ext = &ssa.values[ext_id];
+        matches!(
+            ext.definition,
+            Definition::Op {
+                opcode: Opcode::IntSext | Opcode::IntZext,
+                ..
+            }
+        )
+        .then(|| ext.inputs.first().copied())
+        .flatten()
+        .filter(|&orig| ssa.values[orig].storage.is_some_and(|s| s.size == size))
+    };
+    Some((unwrap(lhs)?, unwrap(rhs)?))
+}
+
+// Collect zero-offset narrow views of a parameter reached through copies or
+// forwarded stack loads so narrowed parameters inherit their narrow-use types.
+fn narrow_input_views(ssa: &Ssa, root: ValueId, target_size: u32) -> Vec<ValueId> {
+    let mut out = Vec::new();
+    let mut work = vec![root];
+    let mut seen = std::collections::HashSet::from([root]);
+    while let Some(cur) = work.pop() {
+        for &user in &ssa.values[cur].users {
+            if !seen.insert(user) {
+                continue;
+            }
+            let u = &ssa.values[user];
+            match u.definition {
+                Definition::Extract { shift: 0 }
+                    if u.storage.is_some_and(|s| s.size == target_size) =>
+                {
+                    out.push(user);
+                }
+                Definition::Op {
+                    opcode: Opcode::Subpiece,
+                    ..
+                } if u.inputs.first() == Some(&cur)
+                    && u.inputs.get(1).and_then(|&o| ssa.values[o].constant) == Some(0)
+                    && u.storage.is_some_and(|s| s.size == target_size) =>
+                {
+                    out.push(user);
+                }
+                Definition::Op {
+                    opcode: Opcode::Copy | Opcode::Cast,
+                    ..
+                } => work.push(user),
+                Definition::Op {
+                    opcode: Opcode::Load,
+                    ..
+                } if u.inputs.get(2) == Some(&cur) => work.push(user),
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 // A write to a subregister may implicitly extend it to the parent register.
@@ -416,12 +532,37 @@ impl Inference<'_> {
                     self.copy(id, src);
                     return;
                 }
+                if let Some((div_op, _, _, half)) = expressions::double_width_div(self.ssa, args[0])
+                    && self.size(id) == half
+                {
+                    let signed = matches!(div_op, IntSdiv | IntSrem);
+                    self.facts[id].signed = self.facts[id].signed.join(Hint::One(signed));
+                    return;
+                }
+                if let Some((a, b)) = narrow_mul_operands(self.ssa, id) {
+                    self.edges[a].push((id, Edge::Arithmetic));
+                    self.edges[b].push((id, Edge::Arithmetic));
+                    if live && v.constant.is_none() {
+                        self.facts[id].default_signed = true;
+                    }
+                    return;
+                }
                 self.facts[id].range = Range::Pending;
                 self.edges[args[0]].push((id, Edge::Range));
                 return;
             }
             _ => return,
         };
+        if let Some((div_op, a, b, _)) = expressions::double_width_div(self.ssa, id) {
+            let signed = matches!(div_op, IntSdiv | IntSrem);
+            self.facts[id].signed = self.facts[id].signed.join(Hint::One(signed));
+            if live {
+                for input in [a, b] {
+                    self.facts[input].signed = self.facts[input].signed.join(Hint::One(signed));
+                }
+            }
+            return;
+        }
         if let Some(src) = expressions::identity(op, args, |i| self.ssa.values[i].constant)
             .or_else(|| expressions::arithmetic_alias(self.ssa, id))
             && self.size(id) == self.size(src)
@@ -463,13 +604,15 @@ impl Inference<'_> {
                 // computation is not evidence about the parameter types.
                 if live
                     && v.constant.is_none()
-                    && args.iter().all(|&src| {
-                        let value = &self.ssa.values[src];
-                        value.constant.is_none() && value.stack_offset.is_none()
-                    })
+                    && args
+                        .iter()
+                        .all(|&src| self.ssa.values[src].stack_offset.is_none())
                 {
-                    for i in [id, a, b] {
-                        self.facts[i].default_signed = true;
+                    self.facts[id].default_signed = true;
+                    for &src in args {
+                        if self.ssa.values[src].constant.is_none() {
+                            self.facts[src].default_signed = true;
+                        }
                     }
                 }
                 // Distinct known stack offsets have independent access widths.
@@ -492,6 +635,24 @@ impl Inference<'_> {
                     _ => {}
                 }
             }
+            (Int2Comp, &[a]) if live && v.constant.is_none() => {
+                self.facts[id].default_signed = true;
+                if self.ssa.values[a].constant.is_none() {
+                    self.facts[a].default_signed = true;
+                }
+            }
+            (IntMult, &[a, b])
+                if live
+                    && v.constant.is_none()
+                    && args.iter().all(|&src| {
+                        let value = &self.ssa.values[src];
+                        value.constant.is_none() && value.stack_offset.is_none()
+                    }) =>
+            {
+                for i in [id, a, b] {
+                    self.facts[i].default_signed = true;
+                }
+            }
             (IntEqual | IntNotequal, &[a, b]) if live => self.address_pair(a, b),
             // An odd mask preserves both possible values of a predicate.
             (IntAnd, &[src, mask])
@@ -501,6 +662,37 @@ impl Inference<'_> {
                 self.edges[src].push((id, Edge::Range));
             }
             (Subpiece, &[src, off]) if self.ssa.values[off].constant == Some(0) => {
+                if let Some((div_op, _, _, half)) = expressions::double_width_div(self.ssa, src)
+                    && self.size(id) == half
+                {
+                    let signed = matches!(div_op, IntSdiv | IntSrem);
+                    self.facts[id].signed = self.facts[id].signed.join(Hint::One(signed));
+                    return;
+                }
+                if let Some((a, b)) = narrow_mul_operands(self.ssa, id) {
+                    self.edges[a].push((id, Edge::Arithmetic));
+                    self.edges[b].push((id, Edge::Arithmetic));
+                    if live && v.constant.is_none() {
+                        self.facts[id].default_signed = true;
+                    }
+                    return;
+                }
+                if live
+                    && matches!(
+                        self.ssa.values[src].definition,
+                        Definition::Op {
+                            opcode: IntAdd | IntSub | IntMult | Int2Comp,
+                            ..
+                        }
+                    )
+                {
+                    self.edges[src].push((id, Edge::Arithmetic));
+                    if self.ssa.values[src].stack_offset.is_none()
+                        && self.ssa.values[src].constant.is_none()
+                    {
+                        self.facts[id].default_signed = true;
+                    }
+                }
                 self.facts[id].range = Range::Pending;
                 self.edges[src].push((id, Edge::Range));
             }
@@ -519,6 +711,9 @@ impl Inference<'_> {
             }
         }
 
+        if v.constant.is_some() {
+            return;
+        }
         let signed = match op {
             IntSless | IntSlessequal | IntScarry | IntSborrow | IntSdiv | IntSrem | IntSright
             | IntSext => true,

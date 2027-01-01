@@ -55,7 +55,7 @@ fn stack_phi_is_lowered_without_removing_memory_effects() {
     let text = render(&s);
     assert_eq!(text.matches("STORE(").count(), 2);
     assert!(text.contains("LOAD:4("));
-    assert!(text.contains(&format!("return INT_ZEXT:8(v{})", a.local)));
+    assert!(text.contains(&format!("return v{}", a.local)));
 }
 
 #[test]

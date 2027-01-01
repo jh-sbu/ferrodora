@@ -21,13 +21,10 @@ fn render(expr: &Expressions) -> String {
 
 #[test]
 fn remove_copies_and_dead_flags_but_keep_arithmetic_widths() {
-    // mov eax,edi / add eax,esi / add eax,0 / ret
+    // mov eax,edi / add eax,esi / add eax,0 / ret narrows the bare ZEXT return to 32 bits.
     let e = raw(&[0x89, 0xf8, 0x01, 0xf0, 0x83, 0xc0, 0, 0xc3]);
     assert!(e.temporaries.is_empty());
-    let result = &e.values[&e.returns[&7]];
-    assert_eq!(result.kind, Op(IntZext));
-    assert_eq!(result.storage.size, 8);
-    let sum = &e.values[&result.inputs[0]];
+    let sum = &e.values[&e.returns[&7]];
     assert_eq!(sum.kind, Op(IntAdd));
     assert_eq!(sum.storage.size, 4);
     assert_eq!(e.values[&sum.inputs[0]].kind, Parameter(0));
@@ -37,7 +34,10 @@ fn remove_copies_and_dead_flags_but_keep_arithmetic_widths() {
             .values()
             .all(|v| !matches!(v.kind, Op(Copy | Popcount | IntCarry)))
     );
-    assert!(render(&e).contains("result = INT_ZEXT:8(INT_ADD:4(arg0:4, arg1:4))"));
+    assert!(render(&e).contains("result = INT_ADD:4(arg0:4, arg1:4)"));
+    // Adding into 64-bit RAX keeps the 32-to-64 zero extension observable.
+    let wide = raw(&[0x89, 0xf8, 0x01, 0xf0, 0x48, 0x01, 0xd0, 0xc3]);
+    assert!(render(&wide).contains("INT_ZEXT:8(INT_ADD:4(arg0:4, arg1:4))"));
     let e = raw(&[0x48, 0x63, 0xc7, 0xc3]); // movsxd rax,edi
     assert_eq!(e.values[&e.returns[&3]].kind, Op(IntSext));
     assert!(raw(&[0xc3]).returns.is_empty());
@@ -90,7 +90,7 @@ fn stack_forwarding_keeps_subregister_extract_and_memory_operations() {
     let text = render(&e);
     assert!(text.contains("STORE(0x0:4, sp-0x8:8, arg0:8)"), "{text}");
     assert!(text.contains("LOAD:4(0x0:4, sp-0x4:8)"));
-    assert!(text.contains("result = INT_ZEXT:8(extract[32]:4(arg0:8))"));
+    assert!(text.contains("result = extract[32]:4(arg0:8)"));
 
     // A wider load after a partial store has no exact reaching definition.
     let e = raw(&[0x89, 0x7c, 0x24, 0xf8, 0x48, 0x8b, 0x44, 0x24, 0xf8, 0xc3]);

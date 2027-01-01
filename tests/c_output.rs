@@ -169,7 +169,18 @@ fn calls_and_memory_operations_stay_in_program_order() {
 fn signed_extension_and_truncation_preserve_intermediate_widths() {
     let c = render(&raw(&[0x48, 0x63, 0xc7, 0xc3]));
     assert!(c.contains("((uint64_t)(int32_t)arg0)"), "{c}");
+    // Bare 32-bit return narrows RAX to 32-bit EAX, matching Ghidra's RuleSubvarZext.
     let c = render(&raw(&[0x89, 0xf8, 0x01, 0xf0, 0xc3]));
+    assert!(
+        c.starts_with("int32_t sub_0(int32_t arg0, int32_t arg1)"),
+        "{c}"
+    );
+    assert!(
+        c.contains("((uint32_t)((uint64_t)(uint32_t)arg0 + (uint32_t)arg1))"),
+        "{c}"
+    );
+    // Using the zero-extended 32-bit sum inside 64-bit arithmetic preserves both widths.
+    let c = render(&raw(&[0x89, 0xf8, 0x01, 0xf0, 0x48, 0x01, 0xd0, 0xc3]));
     assert!(c.contains("((uint64_t)((uint32_t)"), "{c}");
 }
 
@@ -484,4 +495,58 @@ fn powerpc64_narrow_spill_distinguishes_setter_and_pointer_result() {
     assert!(setter.starts_with("void ") && setter.contains("uint32_t arg1)"));
     assert!(setter.contains("store32(arg0, arg1);") && !setter.contains("sp"));
     assert!(matrix_function(image, 0x401140).contains("return arg0;"));
+}
+
+#[test]
+fn arith_matrix_recovers_division_shifts_widen_and_signed_comparisons() {
+    let gcc_o2 = include_bytes!("parity/fixtures/matrix-arith-gcc-O2.elf");
+    let sdiv = matrix_function(gcc_o2, 0x401000);
+    assert!(
+        sdiv.starts_with("int64_t sub_401000(int64_t arg0, int64_t arg1)")
+            && sdiv.contains("(int64_t)arg0 / (int64_t)arg1")
+            && !sdiv.contains('%')
+            && !sdiv.contains("bits128_t"),
+        "{sdiv}"
+    );
+    let urem = matrix_function(gcc_o2, 0x401030);
+    assert!(
+        urem.starts_with("uint64_t sub_401030(uint64_t arg0, uint64_t arg1)")
+            && urem.contains("arg0 % arg1")
+            && !urem.contains('/'),
+        "{urem}"
+    );
+    let sar = matrix_function(gcc_o2, 0x401080);
+    assert!(
+        sar.starts_with("int64_t sub_401080(int64_t arg0, uint8_t arg1)")
+            && sar.contains("(int64_t)arg0 >> "),
+        "{sar}"
+    );
+    let scmp_le = matrix_function(gcc_o2, 0x401110);
+    assert!(
+        scmp_le.starts_with("_Bool sub_401110(int32_t arg0, int32_t arg1)")
+            && scmp_le.contains("(int32_t)arg0 <= (int32_t)arg1"),
+        "{scmp_le}"
+    );
+
+    let gcc_o0 = include_bytes!("parity/fixtures/matrix-arith-gcc-O0.elf");
+    let widen_i8 = matrix_function(gcc_o0, 0x401176);
+    assert!(
+        widen_i8.starts_with("int64_t sub_401176(int8_t arg0)")
+            && widen_i8.contains("return ((uint64_t)(int8_t)arg0);"),
+        "{widen_i8}"
+    );
+
+    // Clang -O2 splits 64-bit sdiv into a 32-bit fast path using EDI/ESI and
+    // a 64-bit slow path using RDI/RSI; subregister input unification must keep
+    // exactly two 64-bit parameters.
+    let clang_o2 = include_bytes!("parity/fixtures/matrix-arith-clang-O2.elf");
+    let fast_div = matrix_function(clang_o2, 0x401000);
+    assert!(
+        fast_div.starts_with("uint64_t sub_401000(int64_t arg0, int64_t arg1)"),
+        "{fast_div}"
+    );
+    assert!(
+        !fast_div.contains("arg2") && fast_div.contains(" / "),
+        "{fast_div}"
+    );
 }

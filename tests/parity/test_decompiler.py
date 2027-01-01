@@ -105,6 +105,38 @@ class DecompilerParity(unittest.TestCase):
         self.check_changes('matrix-gcc-O0', reference, emitted, [
             ('a < b', 'b < a'), ('<', '<='), ('uint a', 'int a'), ('_Bool', 'uint'),
         ])
+        self.check_changes('matrix-arith-gcc-O2',
+                           {ENTRY: 'bool le(int a,int b) { return a <= b; }'},
+                           {ENTRY: '_Bool le(int32_t a,int32_t b) { return ((int32_t)a <= (int32_t)b); }'},
+                           [('(int32_t)a <= (int32_t)b', '(int32_t)b <= (int32_t)a'),
+                            ('<=', '<'), ('int32_t a', 'uint32_t a')])
+
+    def test_matrix_div_rem_shifts_and_widen_preserve_ops_and_signedness(self):
+        for op in '/%':
+            self.check_changes('matrix-arith-gcc-O2',
+                               {ENTRY: f'long f(long a,long b) {{ return a {op} b; }}'},
+                               {ENTRY: f'int64_t f(int64_t a,int64_t b) {{ return ((uint64_t)((int64_t)a {op} (int64_t)b)); }}'},
+                               [(f'a {op}', f'b {op}'), (op, '+' if op == '/' else '/'), ('int64_t a', 'uint64_t a')])
+            self.check_changes('matrix-arith32-gcc-O2',
+                               {ENTRY: f'uint f(uint a,uint b) {{ return a {op} b; }}'},
+                               {ENTRY: f'uint32_t f(uint32_t a,uint32_t b) {{ return ((uint32_t)((uint64_t)a {op} b)); }}'},
+                               [(f'a {op}', f'b {op}'), (op, '+' if op == '/' else '/'), ('uint32_t a', 'int32_t a')])
+        self.check_changes('matrix-arith-gcc-O2',
+                           {ENTRY: 'long f(long a,byte n) { return a >> (n & 0x1f); }'},
+                           {ENTRY: 'int64_t f(int64_t a,uint8_t n) { return ((uint64_t)((int64_t)a >> ((uint8_t)((uint64_t)n & 0x1f)))); }'},
+                           [('0x1f', '0x0f'), ('>>', '<<'), ('int64_t a', 'uint64_t a')])
+        self.check_changes('matrix-arith-gcc-O2',
+                           {ENTRY: 'long f(long a) { return a >> 5; }'},
+                           {ENTRY: 'int64_t f(int64_t a) { return ((uint64_t)((int64_t)a >> 5)); }'},
+                           [('>> 5', '>> 4'), ('int64_t a', 'uint64_t a')])
+        self.check_changes('matrix-arith-gcc-O2',
+                           {ENTRY: 'ulong f(ulong a,byte n) { return a >> (n & 0x1f); }'},
+                           {ENTRY: 'uint64_t f(uint64_t a,uint8_t n) { return ((uint64_t)((uint64_t)a >> ((uint8_t)((uint64_t)n & 0x1f)))); }'},
+                           [('0x1f', '0x0f'), ('>>', '<<'), ('uint64_t a', 'int64_t a')])
+        self.check_changes('matrix-arith-gcc-O2',
+                           {ENTRY: 'long f(char a) { return (long)a; }'},
+                           {ENTRY: 'int64_t f(int8_t a) { return ((uint64_t)(int8_t)a); }'},
+                           [('int8_t a', 'uint8_t a'), ('int64_t f', 'uint64_t f')])
 
     def test_countdown_checks_step_exit_and_back_edge(self):
         ghidra = {ENTRY: '''undefined8 countdown(int counter) {

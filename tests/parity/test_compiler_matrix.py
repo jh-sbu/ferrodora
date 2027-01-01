@@ -13,7 +13,7 @@ class CompilerMatrixTests(unittest.TestCase):
 
     def test_all_builds_are_runnable_with_pinned_entries_and_hashes(self):
         self.assertEqual(set(matrix.SUITES), set(run.MATRIX_TARGETS))
-        self.assertEqual(len(run.MATRIX), 260)
+        self.assertEqual(len(run.MATRIX), len(matrix.SUITES) * 20)
         for suite, target, elf_class in ((matrix.AMD64, run.SYSV, 2), (matrix.I386, run.CDECL, 1),
                                          (matrix.AAPCS64, run.AAPCS64, 2),
                                          (matrix.ARM, run.AAPCS, 1), (matrix.THUMB, run.AAPCS, 1),
@@ -22,7 +22,9 @@ class CompilerMatrixTests(unittest.TestCase):
                                          (matrix.WIN64, run.WIN64, 2),
                                          (matrix.O32, run.MIPS_O32, 1), (matrix.MIPS64, run.MIPS64, 2),
                                          (matrix.PPC32, run.ANALYSIS['ppc32-be'], 1),
-                                         (matrix.PPC64, run.PPC64, 2)):
+                                         (matrix.PPC64, run.PPC64, 2),
+                                         (matrix.ARITH64, run.SYSV, 2),
+                                         (matrix.ARITH32, run.CDECL, 1)):
             manifest = json.loads(suite.manifest.read_text())
             self.assertEqual(run.HASHES[suite.source], matrix.digest(matrix.FIXTURES / suite.source))
             builds = list(matrix.cases(manifest, suite))
@@ -33,7 +35,7 @@ class CompilerMatrixTests(unittest.TestCase):
                     self.assertEqual(run.ANALYSIS[case], target._replace(
                         members=tuple(entries),
                         compiler='clangwindows' if suite.pe and '-clang-' in case else target.compiler))
-                    self.assertEqual(len(entries), 8)
+                    self.assertEqual(len(entries), len(suite.functions))
                     self.assertEqual(run.MATRIX[case.removesuffix('-stripped')], entries)
                     filename = run.fixture_for(case)
                     self.assertEqual(filename, case + suite.extension)

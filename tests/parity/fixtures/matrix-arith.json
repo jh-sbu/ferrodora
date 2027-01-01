@@ -1,0 +1,809 @@
+{
+  "versions": {
+    "gcc": "gcc (GCC) 16.2.1 20260810",
+    "clang": "clang version 23.1.4",
+    "ld.bfd": "GNU ld (GNU Binutils) 2.47",
+    "nm": "GNU nm (GNU Binutils) 2.47",
+    "strip": "GNU strip (GNU Binutils) 2.47"
+  },
+  "flags": [
+    "-std=c11",
+    "-m64",
+    "-ffreestanding",
+    "-fno-pie",
+    "-no-pie",
+    "-fno-stack-protector",
+    "-fno-asynchronous-unwind-tables",
+    "-fcf-protection=none",
+    "-nostdlib",
+    "-fuse-ld=bfd",
+    "-Wl,--build-id=none,-e,sdiv_word,-Ttext=0x401000"
+  ],
+  "strip": [
+    "--strip-all"
+  ],
+  "source": "arith.c",
+  "source_sha256": "4c3eebaa40d15f7162443eec08145e733dc52117ca3bea008c3f0a1032e2cea7",
+  "builds": {
+    "matrix-arith-gcc-O0": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          24
+        ],
+        "srem_word": [
+          "0x401018",
+          27
+        ],
+        "udiv_word": [
+          "0x401033",
+          27
+        ],
+        "urem_word": [
+          "0x40104e",
+          30
+        ],
+        "div_const_s": [
+          "0x40106c",
+          46
+        ],
+        "div_const_u": [
+          "0x40109a",
+          34
+        ],
+        "sar_var": [
+          "0x4010bc",
+          31
+        ],
+        "shl_var": [
+          "0x4010db",
+          31
+        ],
+        "shr_var": [
+          "0x4010fa",
+          31
+        ],
+        "sar_const": [
+          "0x401119",
+          18
+        ],
+        "mul_neg_not": [
+          "0x40112b",
+          35
+        ],
+        "bit_ops": [
+          "0x40114e",
+          40
+        ],
+        "widen_i8": [
+          "0x401176",
+          18
+        ],
+        "widen_u16": [
+          "0x401188",
+          17
+        ],
+        "narrow_sext_i16": [
+          "0x401199",
+          21
+        ],
+        "scmp_le": [
+          "0x4011ae",
+          21
+        ],
+        "scmp_gt": [
+          "0x4011c3",
+          21
+        ],
+        "ucmp_le": [
+          "0x4011d8",
+          21
+        ]
+      },
+      "sha256": "1a36b6712e527c1a321a1e708cbf03a542d0ee0c6caf9af5aec240edc4fc647e",
+      "stripped_sha256": "7b905daf29afd182733f291c67c4612dbab69fe7309bc360a46b62bc5ee09017"
+    },
+    "matrix-arith-gcc-O1": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          9
+        ],
+        "srem_word": [
+          "0x401009",
+          12
+        ],
+        "udiv_word": [
+          "0x401015",
+          12
+        ],
+        "urem_word": [
+          "0x401021",
+          15
+        ],
+        "div_const_s": [
+          "0x401030",
+          30
+        ],
+        "div_const_u": [
+          "0x40104e",
+          24
+        ],
+        "sar_var": [
+          "0x401066",
+          12
+        ],
+        "shl_var": [
+          "0x401072",
+          12
+        ],
+        "shr_var": [
+          "0x40107e",
+          12
+        ],
+        "sar_const": [
+          "0x40108a",
+          8
+        ],
+        "mul_neg_not": [
+          "0x401092",
+          9
+        ],
+        "bit_ops": [
+          "0x40109b",
+          13
+        ],
+        "widen_i8": [
+          "0x4010a8",
+          5
+        ],
+        "widen_u16": [
+          "0x4010ad",
+          4
+        ],
+        "narrow_sext_i16": [
+          "0x4010b1",
+          8
+        ],
+        "scmp_le": [
+          "0x4010b9",
+          6
+        ],
+        "scmp_gt": [
+          "0x4010bf",
+          6
+        ],
+        "ucmp_le": [
+          "0x4010c5",
+          6
+        ]
+      },
+      "sha256": "35dc956e7637d54991dac6f76288cb1a0bbbaa9a3f1a3d0b54cc40c46fcd6e9f",
+      "stripped_sha256": "0877729ed8461cf655544e37367019ff3a3f7b55aaa9f81b1a74d7fd003735cb"
+    },
+    "matrix-arith-gcc-O2": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          9
+        ],
+        "srem_word": [
+          "0x401010",
+          12
+        ],
+        "udiv_word": [
+          "0x401020",
+          9
+        ],
+        "urem_word": [
+          "0x401030",
+          12
+        ],
+        "div_const_s": [
+          "0x401040",
+          27
+        ],
+        "div_const_u": [
+          "0x401060",
+          21
+        ],
+        "sar_var": [
+          "0x401080",
+          12
+        ],
+        "shl_var": [
+          "0x401090",
+          12
+        ],
+        "shr_var": [
+          "0x4010a0",
+          12
+        ],
+        "sar_const": [
+          "0x4010b0",
+          8
+        ],
+        "mul_neg_not": [
+          "0x4010c0",
+          9
+        ],
+        "bit_ops": [
+          "0x4010d0",
+          13
+        ],
+        "widen_i8": [
+          "0x4010e0",
+          5
+        ],
+        "widen_u16": [
+          "0x4010f0",
+          4
+        ],
+        "narrow_sext_i16": [
+          "0x401100",
+          8
+        ],
+        "scmp_le": [
+          "0x401110",
+          6
+        ],
+        "scmp_gt": [
+          "0x401120",
+          6
+        ],
+        "ucmp_le": [
+          "0x401130",
+          6
+        ]
+      },
+      "sha256": "e6078aa1aa8ae9e9f686827c4fbe0fa3cb016b5c8ba15aa1e34011816badc59e",
+      "stripped_sha256": "5cfa3acc9aa7dc3c0c9acfcab8676cd6761f440f63a6641e3e967c373dd3f3d7"
+    },
+    "matrix-arith-gcc-O3": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          9
+        ],
+        "srem_word": [
+          "0x401010",
+          12
+        ],
+        "udiv_word": [
+          "0x401020",
+          9
+        ],
+        "urem_word": [
+          "0x401030",
+          12
+        ],
+        "div_const_s": [
+          "0x401040",
+          27
+        ],
+        "div_const_u": [
+          "0x401060",
+          21
+        ],
+        "sar_var": [
+          "0x401080",
+          12
+        ],
+        "shl_var": [
+          "0x401090",
+          12
+        ],
+        "shr_var": [
+          "0x4010a0",
+          12
+        ],
+        "sar_const": [
+          "0x4010b0",
+          8
+        ],
+        "mul_neg_not": [
+          "0x4010c0",
+          9
+        ],
+        "bit_ops": [
+          "0x4010d0",
+          13
+        ],
+        "widen_i8": [
+          "0x4010e0",
+          5
+        ],
+        "widen_u16": [
+          "0x4010f0",
+          4
+        ],
+        "narrow_sext_i16": [
+          "0x401100",
+          8
+        ],
+        "scmp_le": [
+          "0x401110",
+          6
+        ],
+        "scmp_gt": [
+          "0x401120",
+          6
+        ],
+        "ucmp_le": [
+          "0x401130",
+          6
+        ]
+      },
+      "sha256": "e6078aa1aa8ae9e9f686827c4fbe0fa3cb016b5c8ba15aa1e34011816badc59e",
+      "stripped_sha256": "5cfa3acc9aa7dc3c0c9acfcab8676cd6761f440f63a6641e3e967c373dd3f3d7"
+    },
+    "matrix-arith-gcc-Os": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          9
+        ],
+        "srem_word": [
+          "0x401009",
+          12
+        ],
+        "udiv_word": [
+          "0x401015",
+          9
+        ],
+        "urem_word": [
+          "0x40101e",
+          12
+        ],
+        "div_const_s": [
+          "0x40102a",
+          14
+        ],
+        "div_const_u": [
+          "0x401038",
+          14
+        ],
+        "sar_var": [
+          "0x401046",
+          12
+        ],
+        "shl_var": [
+          "0x401052",
+          12
+        ],
+        "shr_var": [
+          "0x40105e",
+          12
+        ],
+        "sar_const": [
+          "0x40106a",
+          8
+        ],
+        "mul_neg_not": [
+          "0x401072",
+          9
+        ],
+        "bit_ops": [
+          "0x40107b",
+          13
+        ],
+        "widen_i8": [
+          "0x401088",
+          5
+        ],
+        "widen_u16": [
+          "0x40108d",
+          4
+        ],
+        "narrow_sext_i16": [
+          "0x401091",
+          8
+        ],
+        "scmp_le": [
+          "0x401099",
+          6
+        ],
+        "scmp_gt": [
+          "0x40109f",
+          6
+        ],
+        "ucmp_le": [
+          "0x4010a5",
+          6
+        ]
+      },
+      "sha256": "860634106ef0a0d4a62984f878236772c3892ae0b3d23f7203b21208cc2cacf3",
+      "stripped_sha256": "6b29b83a44575357a7f3ada4443cb2dad6a9620b13657c08bb827b9b56334ebc"
+    },
+    "matrix-arith-clang-O0": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          24
+        ],
+        "srem_word": [
+          "0x401020",
+          27
+        ],
+        "udiv_word": [
+          "0x401040",
+          26
+        ],
+        "urem_word": [
+          "0x401060",
+          29
+        ],
+        "div_const_s": [
+          "0x401080",
+          24
+        ],
+        "div_const_u": [
+          "0x4010a0",
+          24
+        ],
+        "sar_var": [
+          "0x4010c0",
+          28
+        ],
+        "shl_var": [
+          "0x4010e0",
+          28
+        ],
+        "shr_var": [
+          "0x401100",
+          28
+        ],
+        "sar_const": [
+          "0x401120",
+          18
+        ],
+        "mul_neg_not": [
+          "0x401140",
+          32
+        ],
+        "bit_ops": [
+          "0x401160",
+          37
+        ],
+        "widen_i8": [
+          "0x401190",
+          18
+        ],
+        "widen_u16": [
+          "0x4011b0",
+          17
+        ],
+        "narrow_sext_i16": [
+          "0x4011d0",
+          22
+        ],
+        "scmp_le": [
+          "0x4011f0",
+          23
+        ],
+        "scmp_gt": [
+          "0x401210",
+          23
+        ],
+        "ucmp_le": [
+          "0x401230",
+          23
+        ]
+      },
+      "sha256": "d189dea9700714614ac355e762c2fe29766af47d2abbb759407c65fb26eae248",
+      "stripped_sha256": "9a928cf5de3ad0c8b338adfad116619caf7057e4c508b9fcd0ebf006cf4c0b80"
+    },
+    "matrix-arith-clang-O1": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          9
+        ],
+        "srem_word": [
+          "0x401010",
+          12
+        ],
+        "udiv_word": [
+          "0x401020",
+          9
+        ],
+        "urem_word": [
+          "0x401030",
+          12
+        ],
+        "div_const_s": [
+          "0x401040",
+          30
+        ],
+        "div_const_u": [
+          "0x401060",
+          24
+        ],
+        "sar_var": [
+          "0x401080",
+          12
+        ],
+        "shl_var": [
+          "0x401090",
+          12
+        ],
+        "shr_var": [
+          "0x4010a0",
+          12
+        ],
+        "sar_const": [
+          "0x4010b0",
+          8
+        ],
+        "mul_neg_not": [
+          "0x4010c0",
+          9
+        ],
+        "bit_ops": [
+          "0x4010d0",
+          13
+        ],
+        "widen_i8": [
+          "0x4010e0",
+          5
+        ],
+        "widen_u16": [
+          "0x4010e8",
+          4
+        ],
+        "narrow_sext_i16": [
+          "0x4010f0",
+          8
+        ],
+        "scmp_le": [
+          "0x4010f8",
+          6
+        ],
+        "scmp_gt": [
+          "0x401100",
+          6
+        ],
+        "ucmp_le": [
+          "0x401108",
+          6
+        ]
+      },
+      "sha256": "da44f2e7370a61d28c2131b81a746385f528d160c107e49c6b7a8ba6a7588c9e",
+      "stripped_sha256": "aded293aa796cca1bed69934e95778ab115f82cebd1119b33322b546c227f180"
+    },
+    "matrix-arith-clang-O2": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          26
+        ],
+        "srem_word": [
+          "0x401020",
+          31
+        ],
+        "udiv_word": [
+          "0x401040",
+          26
+        ],
+        "urem_word": [
+          "0x401060",
+          31
+        ],
+        "div_const_s": [
+          "0x401080",
+          30
+        ],
+        "div_const_u": [
+          "0x4010a0",
+          24
+        ],
+        "sar_var": [
+          "0x4010c0",
+          12
+        ],
+        "shl_var": [
+          "0x4010d0",
+          12
+        ],
+        "shr_var": [
+          "0x4010e0",
+          12
+        ],
+        "sar_const": [
+          "0x4010f0",
+          8
+        ],
+        "mul_neg_not": [
+          "0x401100",
+          9
+        ],
+        "bit_ops": [
+          "0x401110",
+          13
+        ],
+        "widen_i8": [
+          "0x401120",
+          5
+        ],
+        "widen_u16": [
+          "0x401128",
+          4
+        ],
+        "narrow_sext_i16": [
+          "0x401130",
+          8
+        ],
+        "scmp_le": [
+          "0x401138",
+          6
+        ],
+        "scmp_gt": [
+          "0x401140",
+          6
+        ],
+        "ucmp_le": [
+          "0x401148",
+          6
+        ]
+      },
+      "sha256": "c83dc9a1b9ce1148cf64cb366ee180edceb50310c5b270b81cc5548ff0b4730c",
+      "stripped_sha256": "42bf86862ac7abac2b083d53f7e08fc0af6a332e75cefe0a8bc7818475b01daf"
+    },
+    "matrix-arith-clang-O3": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          26
+        ],
+        "srem_word": [
+          "0x401020",
+          31
+        ],
+        "udiv_word": [
+          "0x401040",
+          26
+        ],
+        "urem_word": [
+          "0x401060",
+          31
+        ],
+        "div_const_s": [
+          "0x401080",
+          30
+        ],
+        "div_const_u": [
+          "0x4010a0",
+          24
+        ],
+        "sar_var": [
+          "0x4010c0",
+          12
+        ],
+        "shl_var": [
+          "0x4010d0",
+          12
+        ],
+        "shr_var": [
+          "0x4010e0",
+          12
+        ],
+        "sar_const": [
+          "0x4010f0",
+          8
+        ],
+        "mul_neg_not": [
+          "0x401100",
+          9
+        ],
+        "bit_ops": [
+          "0x401110",
+          13
+        ],
+        "widen_i8": [
+          "0x401120",
+          5
+        ],
+        "widen_u16": [
+          "0x401128",
+          4
+        ],
+        "narrow_sext_i16": [
+          "0x401130",
+          8
+        ],
+        "scmp_le": [
+          "0x401138",
+          6
+        ],
+        "scmp_gt": [
+          "0x401140",
+          6
+        ],
+        "ucmp_le": [
+          "0x401148",
+          6
+        ]
+      },
+      "sha256": "c83dc9a1b9ce1148cf64cb366ee180edceb50310c5b270b81cc5548ff0b4730c",
+      "stripped_sha256": "42bf86862ac7abac2b083d53f7e08fc0af6a332e75cefe0a8bc7818475b01daf"
+    },
+    "matrix-arith-clang-Os": {
+      "entries": {
+        "sdiv_word": [
+          "0x401000",
+          9
+        ],
+        "srem_word": [
+          "0x401009",
+          12
+        ],
+        "udiv_word": [
+          "0x401015",
+          9
+        ],
+        "urem_word": [
+          "0x40101e",
+          12
+        ],
+        "div_const_s": [
+          "0x40102a",
+          30
+        ],
+        "div_const_u": [
+          "0x401048",
+          24
+        ],
+        "sar_var": [
+          "0x401060",
+          12
+        ],
+        "shl_var": [
+          "0x40106c",
+          12
+        ],
+        "shr_var": [
+          "0x401078",
+          12
+        ],
+        "sar_const": [
+          "0x401084",
+          8
+        ],
+        "mul_neg_not": [
+          "0x40108c",
+          9
+        ],
+        "bit_ops": [
+          "0x401095",
+          13
+        ],
+        "widen_i8": [
+          "0x4010a2",
+          5
+        ],
+        "widen_u16": [
+          "0x4010a7",
+          4
+        ],
+        "narrow_sext_i16": [
+          "0x4010ab",
+          8
+        ],
+        "scmp_le": [
+          "0x4010b3",
+          6
+        ],
+        "scmp_gt": [
+          "0x4010b9",
+          6
+        ],
+        "ucmp_le": [
+          "0x4010bf",
+          6
+        ]
+      },
+      "sha256": "be627e19b46a54cdb25415121ab2822125d52831112f51b8fff39cc54b89c39f",
+      "stripped_sha256": "779c933255bb1b9cafdad4ee776ee31410ee7499e5535108ecc8a99dc8ce18a6"
+    }
+  }
+}

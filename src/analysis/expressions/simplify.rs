@@ -36,11 +36,55 @@ pub(super) fn rewrite(
         return Some(src);
     }
     match (&expr.kind, expr.inputs.as_slice()) {
-        (Op(Subpiece), &[x, offset]) if constant(offset) == Some(0) => {
-            expr.kind = Extract { shift: 0 };
+        (Op(IntAnd | BoolAnd | IntMult), &[a, b])
+            if constant(a) == Some(0) || constant(b) == Some(0) =>
+        {
+            expr.kind = Constant(0);
+            expr.inputs.clear();
+            return None;
+        }
+        (Op(IntLeft | IntRight | IntSright), &[a, _]) if constant(a) == Some(0) => {
+            expr.kind = Constant(0);
+            expr.inputs.clear();
+            return None;
+        }
+        (Op(BoolOr), &[a, b]) if constant(a) == Some(1) || constant(b) == Some(1) => {
+            expr.kind = Constant(1);
+            expr.inputs.clear();
+            return None;
+        }
+        (Op(IntSub), &[a, b]) if constant(a) == Some(0) && same(b) => {
+            expr.kind = Op(Int2Comp);
+            expr.inputs = vec![b];
+            return None;
+        }
+        (Op(Subpiece), &[x, offset])
+            if let Some(k) = constant(offset)
+                && get(x).storage.size <= 8
+                && k < 8 =>
+        {
+            expr.kind = Extract {
+                shift: (k * 8) as u32,
+            };
             expr.inputs = vec![x];
         }
-        (Op(IntEqual | IntNotequal), &[a, b]) => {
+        (Op(IntEqual | IntNotequal | BoolXor), &[a, b]) => {
+            // x86 signed comparisons combine OF = INT_SBORROW(x, y) and
+            // SF = INT_SLESS(INT_SUB(x, y), 0): OF != SF is x <s y and
+            // OF == SF is y <=s x.
+            if let Some((x, y)) = signed_flag_cmp(nodes, a, b) {
+                if matches!(expr.kind, Op(IntEqual)) {
+                    expr.kind = Op(IntSlessequal);
+                    expr.inputs = vec![y, x];
+                } else {
+                    expr.kind = Op(IntSless);
+                    expr.inputs = vec![x, y];
+                }
+                return None;
+            }
+            if matches!(expr.kind, Op(BoolXor)) {
+                return None;
+            }
             // A zero flag after a full-width subtraction compares its inputs.
             let diff = if constant(a) == Some(0) {
                 b
@@ -79,6 +123,44 @@ pub(super) fn rewrite(
                 && get(y).storage.size == d.storage.size
             {
                 expr.inputs = vec![x, y];
+            }
+        }
+        (Op(BoolOr), &[a, b]) => {
+            // (x == y) || (x < y) -> x <= y (both signed and unsigned).
+            for (eq_id, lt_id) in [(a, b), (b, a)] {
+                if get(eq_id).kind == Op(IntEqual)
+                    && let &[e0, e1] = get(eq_id).inputs.as_slice()
+                    && let Op(lt_op @ (IntLess | IntSless)) = get(lt_id).kind
+                    && let &[l0, l1] = get(lt_id).inputs.as_slice()
+                    && ((e0 == l0 && e1 == l1) || (e0 == l1 && e1 == l0))
+                {
+                    expr.kind = Op(if lt_op == IntSless {
+                        IntSlessequal
+                    } else {
+                        IntLessequal
+                    });
+                    expr.inputs = vec![l0, l1];
+                    return None;
+                }
+            }
+        }
+        (Op(BoolAnd), &[a, b]) => {
+            // (x != y) && (y <= x) -> y < x (both signed and unsigned).
+            for (ne_id, le_id) in [(a, b), (b, a)] {
+                if get(ne_id).kind == Op(IntNotequal)
+                    && let &[e0, e1] = get(ne_id).inputs.as_slice()
+                    && let Op(le_op @ (IntLessequal | IntSlessequal)) = get(le_id).kind
+                    && let &[l0, l1] = get(le_id).inputs.as_slice()
+                    && ((e0 == l0 && e1 == l1) || (e0 == l1 && e1 == l0))
+                {
+                    expr.kind = Op(if le_op == IntSlessequal {
+                        IntSless
+                    } else {
+                        IntLess
+                    });
+                    expr.inputs = vec![l0, l1];
+                    return None;
+                }
             }
         }
         (Op(IntRight), &[x, shift])
@@ -137,10 +219,12 @@ pub(super) fn rewrite(
             {
                 return Some(predicate);
             }
-            if constant(b).is_some_and(|n| n & 1 != 0) && is_bool_op(nodes, a) && same(a) {
+            if constant(b).is_some_and(|m| nzmask(nodes, a).is_some_and(|k| k & !m == 0)) && same(a)
+            {
                 return Some(a);
             }
-            if constant(a).is_some_and(|n| n & 1 != 0) && is_bool_op(nodes, b) && same(b) {
+            if constant(a).is_some_and(|m| nzmask(nodes, b).is_some_and(|k| k & !m == 0)) && same(b)
+            {
                 return Some(b);
             }
         }
@@ -185,15 +269,109 @@ pub(super) fn rewrite(
             return Some(x);
         }
         let source = get(x);
-        if let Op(IntZext | IntSext) = source.kind
+        if let Op(IntZext | IntSext | Copy | Cast) = source.kind
             && let &[original] = source.inputs.as_slice()
-            && same(original)
+            && get(original).storage.size >= size
             && source.storage.size >= size
         {
-            return Some(original);
+            if same(original) {
+                return Some(original);
+            }
+            expr.inputs = vec![original];
+            return rewrite(expr, nodes, ssa, id);
+        }
+        // Low-half truncation of a widened multiply equals a narrow multiply
+        // (e.g. x86-32 IMUL lifting through 64-bit INT_SEXT).
+        if let Op(IntMult) = source.kind
+            && let &[lhs, rhs] = source.inputs.as_slice()
+            && let Some(a) = unwrap_ext(nodes, lhs, size)
+            && let Some(b) = unwrap_ext(nodes, rhs, size)
+        {
+            expr.kind = Op(IntMult);
+            expr.inputs = vec![a, b];
+            return None;
+        }
+        // Narrowing a modular op with a small constant (e.g. (uint8_t)(arg & 0x1f)
+        // or (uint32_t)(arg + 3)) keeps the operation directly at the narrower width.
+        if let Op(op @ (IntAnd | IntOr | IntXor | IntAdd | IntSub)) = source.kind
+            && let &[a, b] = source.inputs.as_slice()
+            && size <= 8
+            && let mask = u64::MAX >> (64 - 8 * size)
+            && ((matches!(get(a).kind, Parameter(_)) && constant(b).is_some_and(|c| c <= mask))
+                || (matches!(get(b).kind, Parameter(_)) && constant(a).is_some_and(|c| c <= mask)))
+        {
+            expr.kind = Op(op);
+            expr.inputs = vec![a, b];
+            return None;
         }
     }
     None
+}
+
+fn unwrap_ext(nodes: &[Option<Expression>], id: ValueId, width: u32) -> Option<ValueId> {
+    let node = nodes[id].as_ref()?;
+    if matches!(node.kind, Op(IntSext | IntZext))
+        && let &[src] = node.inputs.as_slice()
+        && nodes[src].as_ref().is_some_and(|n| n.storage.size == width)
+    {
+        return Some(src);
+    }
+    None
+}
+
+fn signed_flag_cmp(
+    nodes: &[Option<Expression>],
+    a: ValueId,
+    b: ValueId,
+) -> Option<(ValueId, ValueId)> {
+    let get = |i: ValueId| nodes[i].as_ref().unwrap();
+    for (of_id, sf_id) in [(a, b), (b, a)] {
+        if get(of_id).kind == Op(IntSborrow)
+            && let &[x, y] = get(of_id).inputs.as_slice()
+            && get(sf_id).kind == Op(IntSless)
+            && let &[diff, zero] = get(sf_id).inputs.as_slice()
+            && get(zero).kind == Constant(0)
+            && get(diff).kind == Op(IntSub)
+            && get(diff).inputs.as_slice() == [x, y]
+        {
+            return Some((x, y));
+        }
+    }
+    None
+}
+
+fn nzmask(nodes: &[Option<Expression>], id: ValueId) -> Option<u64> {
+    let node = nodes[id].as_ref()?;
+    let width = node.storage.size;
+    if !(1..=8).contains(&width) {
+        return None;
+    }
+    let full = u64::MAX >> (64 - 8 * width);
+    if is_bool_op(nodes, id) {
+        return Some(1);
+    }
+    match (&node.kind, node.inputs.as_slice()) {
+        (Constant(c), _) => Some(*c & full),
+        (Op(IntAnd), &[a, b]) => {
+            let ma = nzmask(nodes, a).unwrap_or(full);
+            let mb = nzmask(nodes, b).unwrap_or(full);
+            Some(ma & mb & full)
+        }
+        (Op(IntZext), &[src]) => nzmask(nodes, src),
+        (Extract { shift }, &[src]) if *shift < 64 => {
+            Some((nzmask(nodes, src).unwrap_or(u64::MAX) >> *shift) & full)
+        }
+        (Op(IntRight), &[src, shift]) => {
+            if let Constant(k) = nodes[shift].as_ref()?.kind
+                && k < 64
+            {
+                Some((nzmask(nodes, src).unwrap_or(full) >> k) & full)
+            } else {
+                Some(full)
+            }
+        }
+        _ => Some(full),
+    }
 }
 
 fn is_bool_op(nodes: &[Option<Expression>], id: ValueId) -> bool {

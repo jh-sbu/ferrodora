@@ -4364,6 +4364,88 @@ impl Abi {
         Some(al)
     }
 
+    // Ghidra's RuleSubvarZext narrows a function's return register when every
+    // reachable return writes a non-constant zero extension of the same
+    // narrower width (e.g. x86-64 32-bit EAX writes zero-extending into RAX).
+    pub(super) fn trim_zext_return(&self, ssa: &mut Ssa, big: bool) -> Option<NamedRegister> {
+        if !matches!(
+            self.model(),
+            CallingConvention::SysVAmd64
+                | CallingConvention::Win64
+                | CallingConvention::X86Cdecl
+                | CallingConvention::X86Win32Cdecl
+                | CallingConvention::X86Stdcall
+                | CallingConvention::X86Fastcall
+                | CallingConvention::X86Thiscall
+                | CallingConvention::X86Regparm1
+                | CallingConvention::X86Regparm2
+                | CallingConvention::X86Regparm3
+        ) || ssa.returns.is_empty()
+        {
+            return None;
+        }
+        let mut reg = self.return_register?;
+        let full = reg.varnode.size;
+        let mut unwrapped = BTreeMap::new();
+        let mut common_size: Option<u32> = None;
+        for (&pc, &id) in &ssa.returns {
+            let mut cur = id;
+            let mut saw_zext = false;
+            loop {
+                let v = &ssa.values[cur];
+                if v.constant.is_some() {
+                    return None;
+                }
+                match v.definition {
+                    Definition::Op {
+                        opcode: Opcode::IntZext,
+                        ..
+                    } => {
+                        let &[src] = v.inputs.as_slice() else {
+                            return None;
+                        };
+                        if ssa.values[src].constant.is_some() {
+                            return None;
+                        }
+                        saw_zext = true;
+                        cur = src;
+                    }
+                    Definition::Op {
+                        opcode: Opcode::Copy,
+                        ..
+                    } => {
+                        let &[src] = v.inputs.as_slice() else {
+                            return None;
+                        };
+                        cur = src;
+                    }
+                    _ => break,
+                }
+            }
+            if !saw_zext {
+                return None;
+            }
+            let size = ssa.values[cur].storage?.size;
+            if size >= full || !matches!(size, 1 | 2 | 4) {
+                return None;
+            }
+            if common_size.replace(size).is_some_and(|prev| prev != size) {
+                return None;
+            }
+            unwrapped.insert(pc, cur);
+        }
+        let size = common_size?;
+        ssa.returns = unwrapped;
+        reg.varnode = low_bytes(reg.varnode, size, big);
+        reg.name = match size {
+            1 => "AL",
+            2 => "AX",
+            4 => "EAX",
+            _ => reg.name,
+        };
+        Some(reg)
+    }
+
     /// Dedicated pointer return register for split address/data ABIs.
     pub fn ptr_return_register(&self) -> Option<NamedRegister> {
         match self.model() {
@@ -4613,9 +4695,11 @@ fn resolve_cr16(inputs: &[(u64, u32)]) -> (CallingConvention, &'static [NamedReg
 }
 
 impl FunctionSignature {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn recover(
         abi: &Abi,
-        resolver: Option<(Resolver, &[bool])>,
+        resolver: Option<Resolver>,
+        live: &[bool],
         big: bool,
         pointer_size: u32,
         ssa: &Ssa,
@@ -4640,10 +4724,23 @@ impl FunctionSignature {
                     .collect()
             })
             .unwrap_or_default();
-        let trials = resolver.map(|(_, live)| live);
+        let narrow_x86 = !big
+            && matches!(
+                abi.model(),
+                CallingConvention::SysVAmd64
+                    | CallingConvention::Win64
+                    | CallingConvention::X86Cdecl
+                    | CallingConvention::X86Win32Cdecl
+                    | CallingConvention::X86Stdcall
+                    | CallingConvention::X86Fastcall
+                    | CallingConvention::X86Thiscall
+                    | CallingConvention::X86Regparm1
+                    | CallingConvention::X86Regparm2
+                    | CallingConvention::X86Regparm3
+            );
         for (id, v) in ssa.values.iter().enumerate() {
             if v.definition != Definition::Input
-                || trials.is_some_and(|live| !live[id])
+                || (resolver.is_some() && !live[id])
                 || !has_effective_use(ssa, id, &results)
             {
                 continue;
@@ -4660,7 +4757,7 @@ impl FunctionSignature {
                 {
                     continue;
                 }
-                if resolver.is_some_and(|(kind, _)| kind == Resolver::Cr16)
+                if resolver == Some(Resolver::Cr16)
                     && storage.offset >= 0x04
                     && storage.offset < 0x0c
                 {
@@ -4688,6 +4785,11 @@ impl FunctionSignature {
                             && let Some((_, narrow)) = ssa.low_input_view(id)
                         {
                             size = size.min(narrow);
+                        } else if narrow_x86
+                            && storage.offset == param.varnode.offset
+                            && let Some(narrow) = ssa.consumed_input_bytes(id, live, frame.escaped)
+                        {
+                            size = size.min(narrow);
                         }
                         if size > pointer_size && is_ram_pointer_input(ssa, id) {
                             size = pointer_size;
@@ -4710,7 +4812,11 @@ impl FunctionSignature {
                     offset >= abi.stack_param_offset
                 };
                 if is_stack_param && !is_return_addr {
-                    let size = if !big && abi.model() == CallingConvention::X86Cdecl {
+                    let size = if narrow_x86 {
+                        ssa.consumed_input_bytes(id, live, frame.escaped)
+                            .or_else(|| ssa.low_input_view(id).map(|(_, size)| size))
+                            .unwrap_or(storage.size)
+                    } else if !big && abi.model() == CallingConvention::X86Cdecl {
                         ssa.low_input_view(id)
                             .map_or(storage.size, |(_, size)| size)
                     } else {
@@ -4725,7 +4831,7 @@ impl FunctionSignature {
         }
 
         let mut param_registers = abi.param_registers;
-        let convention = if let Some((Resolver::Cr16, _)) = resolver {
+        let convention = if resolver == Some(Resolver::Cr16) {
             let observed: Vec<(u64, u32)> = cr16_inputs.into_iter().collect();
             let (selected, selected_params) = resolve_cr16(&observed);
             param_registers = selected_params;
@@ -4746,7 +4852,7 @@ impl FunctionSignature {
                 }
             }
             selected
-        } else if let Some((kind, _)) = resolver {
+        } else if let Some(kind) = resolver {
             let (selected, count) = resolve_convention(kind, &reg_sizes, &stack_params);
             reg_sizes.truncate(count);
             selected
@@ -5241,7 +5347,7 @@ fn reg_overlaps(a: Varnode, b: Varnode) -> bool {
         && b.offset <= a.offset.saturating_add(u64::from(a.size.saturating_sub(1)))
 }
 
-fn has_effective_use(ssa: &Ssa, input_id: ValueId, results: &HashSet<ValueId>) -> bool {
+pub(super) fn has_effective_use(ssa: &Ssa, input_id: ValueId, results: &HashSet<ValueId>) -> bool {
     let mut stack = vec![input_id];
     let mut visited = HashSet::new();
     while let Some(cur) = stack.pop() {

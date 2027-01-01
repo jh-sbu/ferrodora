@@ -26,7 +26,7 @@ fn signedness_uses_live_flags_only_and_preserves_predicate_widths() {
         assert_eq!(
             t.return_type,
             Some(RecoveredType {
-                size: 8,
+                size: 1,
                 kind: Bool
             })
         );
@@ -72,9 +72,20 @@ fn rereading_a_subregister_does_not_use_the_implicit_extension() {
     let f = raw(&[0x89, 0xf8, 0x48, 0x63, 0xc0, 0xc3]);
     assert_eq!(f.types().parameters[0].kind, Signed);
     assert!(f.decompile().starts_with("int64_t sub_0(int32_t arg0)"));
-    // Returning the whole RAX instead makes the zero extension observable.
+    // Bare mov eax,edi; ret narrows to 32-bit EAX; adding into 64-bit RAX makes
+    // the 32-to-64 zero extension observable.
     assert_eq!(
-        raw(&[0x89, 0xf8, 0xc3]).types().parameters[0].kind,
+        raw(&[0x89, 0xf8, 0xc3]).types().parameters[0],
+        RecoveredType {
+            size: 4,
+            kind: Unknown
+        }
+    );
+    assert_eq!(
+        raw(&[0x89, 0xf8, 0x48, 0x01, 0xf0, 0xc3])
+            .types()
+            .parameters[0]
+            .kind,
         Unsigned
     );
 }
@@ -303,4 +314,91 @@ fn integer_add_and_subtract_default_to_signed_but_keep_explicit_evidence() {
     // Zero-extend both arguments before adding.
     let f = raw(&[0x89, 0xf8, 0x89, 0xf1, 0x48, 1, 0xc8, 0xc3]);
     assert_eq!(f.types().return_type.unwrap().kind, Unsigned);
+}
+
+#[test]
+fn double_width_division_shifts_and_signed_comparisons_recover_types_and_widths() {
+    // mov rax,rdi / cqo / idiv rsi / ret
+    let f = raw(&[0x48, 0x89, 0xf8, 0x48, 0x99, 0x48, 0xf7, 0xfe, 0xc3]);
+    let t = f.types();
+    assert_eq!(
+        t.parameters,
+        [RecoveredType {
+            size: 8,
+            kind: Signed
+        }; 2]
+    );
+    assert_eq!(
+        t.return_type,
+        Some(RecoveredType {
+            size: 8,
+            kind: Signed
+        })
+    );
+    let c = f.decompile();
+    assert!(
+        c.contains("((uint64_t)((int64_t)arg0 / (int64_t)arg1))"),
+        "{c}"
+    );
+
+    // mov rax,rdi / xor edx,edx / div rsi / mov rax,rdx / ret
+    let f = raw(&[
+        0x48, 0x89, 0xf8, 0x31, 0xd2, 0x48, 0xf7, 0xf6, 0x48, 0x89, 0xd0, 0xc3,
+    ]);
+    let t = f.types();
+    assert_eq!(
+        t.parameters,
+        [RecoveredType {
+            size: 8,
+            kind: Unsigned
+        }; 2]
+    );
+    assert_eq!(
+        t.return_type,
+        Some(RecoveredType {
+            size: 8,
+            kind: Unsigned
+        })
+    );
+    assert!(f.decompile().contains("arg0 % arg1"));
+
+    // mov rax,rdi / mov ecx,esi / sar rax,cl / ret
+    let f = raw(&[0x48, 0x89, 0xf8, 0x89, 0xf1, 0x48, 0xd3, 0xf8, 0xc3]);
+    let t = f.types();
+    assert_eq!(
+        t.parameters,
+        [
+            RecoveredType {
+                size: 8,
+                kind: Signed
+            },
+            RecoveredType {
+                size: 1,
+                kind: Unsigned
+            },
+        ]
+    );
+    assert_eq!(
+        t.return_type,
+        Some(RecoveredType {
+            size: 8,
+            kind: Signed
+        })
+    );
+
+    // cmp edi,esi / setle al / movzx eax,al / ret
+    let f = raw(&[0x39, 0xf7, 0x0f, 0x9e, 0xc0, 0x0f, 0xb6, 0xc0, 0xc3]);
+    assert_eq!(
+        f.types().parameters,
+        [RecoveredType {
+            size: 4,
+            kind: Signed
+        }; 2]
+    );
+    let c = f.decompile();
+    assert!(
+        c.starts_with("_Bool sub_0(int32_t arg0, int32_t arg1)")
+            && c.contains("((int32_t)arg0 <= (int32_t)arg1)"),
+        "{c}"
+    );
 }

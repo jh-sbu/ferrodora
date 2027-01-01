@@ -102,24 +102,25 @@ impl Emitter<'_> {
         }
         let mut pending = vec![if same { Native(root) } else { Value(root) }];
         while let Some(part) = pending.pop() {
-            let id = match part {
+            let (id, native) = match part {
                 Text(s) => {
                     out.push_str(&s);
                     continue;
                 }
-                Native(id) => id,
+                Native(id) => (id, true),
                 Value(id) => {
-                    // Do arithmetic on the original bit patterns. In particular,
-                    // pointer addition must not scale a byte displacement and
-                    // a negative narrow operand must not widen with its sign.
-                    if let Some(t) = self.declared_type(id) {
+                    // An inlined division/remainder expression already carries
+                    // its own unsigned result wrapper.
+                    if !self.inlined.contains_key(&id)
+                        && let Some(t) = self.declared_type(id)
+                    {
                         if self.pointer(t).is_some() {
                             out.push_str("(uintptr_t)");
                         } else if t.kind == TypeKind::Signed {
                             write!(out, "({})", ty(t.size)).unwrap();
                         }
                     }
-                    id
+                    (id, false)
                 }
             };
             let node = &self.statements.values[&id];
@@ -127,7 +128,13 @@ impl Emitter<'_> {
             let args = &node.inputs;
             let width = |arg: ValueId| self.statements.values[&arg].storage.size;
             match node.kind {
-                Local => write!(out, "v{id}").unwrap(),
+                Local => {
+                    if let Some(inlined) = self.inlined.get(&id) {
+                        out.push_str(inlined);
+                    } else {
+                        write!(out, "v{id}").unwrap();
+                    }
+                }
                 Parameter(i) => write!(out, "arg{i}").unwrap(),
                 Constant(n) => write!(out, "{n:#x}").unwrap(),
                 StackAddress(0) => out.push_str("sp"),
@@ -145,6 +152,16 @@ impl Emitter<'_> {
                     size, node.storage.space, node.storage.offset
                 )
                 .unwrap(),
+                Extract { shift: 0 }
+                    if let Parameter(i) = self.statements.values[&args[0]].kind
+                        && self.types.parameters[i].size <= size =>
+                {
+                    pending.push(if native && self.types.parameters[i].size == size {
+                        Native(args[0])
+                    } else {
+                        Value(args[0])
+                    });
+                }
                 Extract { shift } if width(args[0]) <= 8 && size <= 8 => {
                     write!(out, "(({})(", ty(size)).unwrap();
                     pending.push(Text(format!(" >> {shift}))")));
@@ -182,15 +199,40 @@ impl Emitter<'_> {
                 }
                 Op(op @ (IntLeft | IntRight))
                     if let &[a, b] = args.as_slice()
-                        && let Constant(n) = self.statements.values[&b].kind
-                        && n < 64
                         && width(a) <= 8
+                        && width(b) <= 8
                         && size <= 8 =>
                 {
                     let symbol = if op == IntLeft { "<<" } else { ">>" };
                     write!(out, "(({})((uint64_t)", ty(size)).unwrap();
-                    pending.push(Text(format!(" {symbol} {n}))")));
+                    if let Constant(n) = self.statements.values[&b].kind
+                        && n < 64
+                    {
+                        pending.push(Text(format!(" {symbol} {n}))")));
+                    } else {
+                        pending.push(Text("))".into()));
+                        pending.push(Value(b));
+                        pending.push(Text(format!(" {symbol} ")));
+                    }
                     pending.push(Value(a));
+                }
+                Op(IntSright)
+                    if let &[a, b] = args.as_slice()
+                        && matches!(width(a), 1 | 2 | 4 | 8)
+                        && width(b) <= 8
+                        && size == width(a) =>
+                {
+                    write!(out, "(({})(({})", ty(size), signed(size)).unwrap();
+                    if let Constant(n) = self.statements.values[&b].kind
+                        && n < 64
+                    {
+                        pending.push(Text(format!(" >> {n}))")));
+                    } else {
+                        pending.push(Text("))".into()));
+                        pending.push(Value(b));
+                        pending.push(Text(" >> ".into()));
+                    }
+                    pending.push(Native(a));
                 }
                 Op(op)
                     if let &[a, b] = args.as_slice()
@@ -290,25 +332,74 @@ impl Emitter<'_> {
         }
     }
 
+    pub(super) fn div_rem_c(&self, e: &Effect) -> Option<String> {
+        let size = e.output?.size;
+        let &[a, b] = e.inputs.as_slice() else {
+            return None;
+        };
+        let wa = self.statements.values[&a].storage.size;
+        let wb = self.statements.values[&b].storage.size;
+        if !matches!(size, 1 | 2 | 4 | 8) || wa > 8 || wb > 8 {
+            return None;
+        }
+        let symbol = match e.opcode {
+            Opcode::IntDiv | Opcode::IntSdiv => "/",
+            Opcode::IntRem | Opcode::IntSrem => "%",
+            _ => return None,
+        };
+        if matches!(e.opcode, Opcode::IntSdiv | Opcode::IntSrem) {
+            if wa != size || wb != size {
+                return None;
+            }
+            let st = signed(size);
+            let lhs = self.expr_as(
+                a,
+                Some(RecoveredType {
+                    size,
+                    kind: TypeKind::Signed,
+                }),
+            );
+            let rhs = self.expr_as(
+                b,
+                Some(RecoveredType {
+                    size,
+                    kind: TypeKind::Signed,
+                }),
+            );
+            Some(format!(
+                "(({})(({st}){lhs} {symbol} ({st}){rhs}))",
+                ty(size)
+            ))
+        } else {
+            let lhs = self.operand(e, 0);
+            let rhs = self.operand(e, 1);
+            Some(format!("(({})((uint64_t){lhs} {symbol} {rhs}))", ty(size)))
+        }
+    }
+
     pub(super) fn effect_c(&self, e: &Effect) -> String {
         let args: Vec<_> = (0..e.inputs.len()).map(|i| self.operand(e, i)).collect();
         let size = e.output.map_or(0, |v| v.size);
-        let mut rhs = match (e.opcode, args.as_slice()) {
-            (Opcode::Copy, [source]) => source.clone(),
-            (Opcode::Load, [_, addr])
-                if self.statements.values[&e.inputs[0]].kind == ExpressionKind::Constant(0) =>
-            {
-                format!("load{}({addr})", u64::from(size) * 8)
+        let mut rhs = if let Some(div) = self.div_rem_c(e) {
+            div
+        } else {
+            match (e.opcode, args.as_slice()) {
+                (Opcode::Copy, [source]) => source.clone(),
+                (Opcode::Load, [_, addr])
+                    if self.statements.values[&e.inputs[0]].kind == ExpressionKind::Constant(0) =>
+                {
+                    format!("load{}({addr})", u64::from(size) * 8)
+                }
+                (Opcode::Store, [_, addr, value])
+                    if self.statements.values[&e.inputs[0]].kind == ExpressionKind::Constant(0) =>
+                {
+                    format!(
+                        "store{}({addr}, {value})",
+                        u64::from(self.statements.values[&e.inputs[2]].storage.size) * 8
+                    )
+                }
+                _ => format!("{}({})", helper(e.opcode, size), args.join(", ")),
             }
-            (Opcode::Store, [_, addr, value])
-                if self.statements.values[&e.inputs[0]].kind == ExpressionKind::Constant(0) =>
-            {
-                format!(
-                    "store{}({addr}, {value})",
-                    u64::from(self.statements.values[&e.inputs[2]].storage.size) * 8
-                )
-            }
-            _ => format!("{}({})", helper(e.opcode, size), args.join(", ")),
         };
         if let Some(id) = e.result {
             rhs = self.assign_result(id, rhs);

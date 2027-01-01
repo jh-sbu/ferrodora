@@ -94,6 +94,8 @@ impl Function {
             result.returns.clone_from(&self.ssa.returns);
         }
         let mut live_clobbers = None;
+        let value_live = value_live_map(self);
+        let mut narrowed_divs = HashMap::<ValueId, u32>::new();
         for (&site, &id) in &self.ssa.operations {
             let value = &self.ssa.values[id];
             let ins = &self.instructions[&site.0];
@@ -101,6 +103,14 @@ impl Function {
             if !is_effect(op)
                 || super::ssa::mode_change(ins.context.architecture(), op)
                 || super::ssa::noop_callother(ins.context.architecture(), op)
+            {
+                continue;
+            }
+            // Drop the unused quotient or remainder half of a paired DIV/IDIV
+            // when its twin in the same instruction is live on the same inputs.
+            if is_div_or_rem(op.opcode)
+                && !value_live[id]
+                && has_live_div_twin(self, site.0, site.1, id, &value_live)
             {
                 continue;
             }
@@ -136,6 +146,16 @@ impl Function {
                             && matches!(op.opcode, Opcode::Call | Opcode::Branch | Opcode::Cbranch))
                 })
                 .collect();
+            let (inputs, output) = if let Some((_, a, b, half)) = double_width_div(&self.ssa, id)
+                && all_low_extract_users(&self.ssa, id, half, &value_live)
+            {
+                narrowed_divs.insert(id, half);
+                (vec![a, b], op.output.map(|v| Varnode { size: half, ..v }))
+            } else {
+                // Memory SSA appends a reaching definition to LOAD. It is
+                // evidence for forwarding, not an operand of the machine read.
+                (value.inputs[..op.inputs.len()].to_vec(), op.output)
+            };
             result.effects.insert(
                 site,
                 Effect {
@@ -144,18 +164,276 @@ impl Function {
                     } else {
                         op.opcode
                     },
-                    // Memory SSA appends a reaching definition to LOAD. It is
-                    // evidence for forwarding, not an operand of the machine read.
-                    inputs: value.inputs[..op.inputs.len()].to_vec(),
+                    inputs,
                     direct_reads,
-                    output: op.output,
+                    output,
                     result: None,
                     possible_inputs,
                 },
             );
         }
-        result.recover(&self.ssa, &params);
+        result.recover(&self.ssa, &params, &narrowed_divs);
         result
+    }
+}
+
+pub(super) fn is_div_or_rem(op: Opcode) -> bool {
+    matches!(
+        op,
+        Opcode::IntDiv | Opcode::IntRem | Opcode::IntSdiv | Opcode::IntSrem
+    )
+}
+
+fn value_live_map(f: &Function) -> Vec<bool> {
+    let ssa = &f.ssa;
+    let mut live = vec![false; ssa.values.len()];
+    let mut work = Vec::new();
+    for (&(pc, index), &id) in &ssa.operations {
+        let op = &f.instructions[&pc].ops[index];
+        if is_effect(op) && !is_div_or_rem(op.opcode) {
+            work.push(id);
+        }
+    }
+    if f.signature.as_ref().is_none_or(|sig| sig.has_return_value) {
+        work.extend(ssa.returns.values().copied());
+    }
+    work.extend(ssa.call_inputs.values().flatten().copied());
+    while let Some(id) = work.pop() {
+        if !std::mem::replace(&mut live[id], true) {
+            work.extend(&ssa.values[id].inputs);
+        }
+    }
+    live
+}
+
+fn has_live_div_twin(
+    f: &Function,
+    pc: u64,
+    index: usize,
+    id: ValueId,
+    value_live: &[bool],
+) -> bool {
+    let twin_op = match f.instructions[&pc].ops[index].opcode {
+        Opcode::IntDiv => Opcode::IntRem,
+        Opcode::IntRem => Opcode::IntDiv,
+        Opcode::IntSdiv => Opcode::IntSrem,
+        Opcode::IntSrem => Opcode::IntSdiv,
+        _ => return false,
+    };
+    let inputs = &f.ssa.values[id].inputs;
+    f.instructions[&pc]
+        .ops
+        .iter()
+        .enumerate()
+        .any(|(other_idx, other_op)| {
+            other_idx != index
+                && other_op.opcode == twin_op
+                && f.ssa
+                    .operations
+                    .get(&(pc, other_idx))
+                    .is_some_and(|&other_id| {
+                        value_live[other_id] && f.ssa.values[other_id].inputs == *inputs
+                    })
+        })
+}
+
+fn all_low_extract_users(ssa: &Ssa, id: ValueId, half: u32, value_live: &[bool]) -> bool {
+    ssa.values[id].users.iter().all(|&user| {
+        !value_live[user]
+            || match ssa.values[user].definition {
+                Definition::Extract { shift: 0 } => {
+                    ssa.values[user].storage.is_some_and(|s| s.size == half)
+                }
+                Definition::Op {
+                    opcode: Opcode::Subpiece,
+                    ..
+                } => {
+                    ssa.values[user].storage.is_some_and(|s| s.size == half)
+                        && ssa.values[user].inputs.first() == Some(&id)
+                        && ssa.values[user]
+                            .inputs
+                            .get(1)
+                            .and_then(|&o| ssa.values[o].constant)
+                            == Some(0)
+                }
+                _ => false,
+            }
+    })
+}
+
+fn canonical_value(ssa: &Ssa, mut id: ValueId) -> ValueId {
+    loop {
+        let v = &ssa.values[id];
+        match v.definition {
+            Definition::Op {
+                opcode: Opcode::Copy | Opcode::Cast,
+                ..
+            } if v.inputs.len() == 1 => {
+                id = v.inputs[0];
+            }
+            Definition::Op {
+                opcode: Opcode::Load,
+                ..
+            } if v.inputs.len() >= 3
+                && ssa.values[v.inputs[1]].stack_offset.is_some()
+                && !matches!(
+                    ssa.values[v.inputs[2]].definition,
+                    Definition::Clobber { .. }
+                )
+                && ssa.values[v.inputs[2]].storage.map(|s| s.size) == v.storage.map(|s| s.size) =>
+            {
+                id = v.inputs[2];
+            }
+            _ => return id,
+        }
+    }
+}
+
+/// Recognize double-width integer division or remainder whose inputs are
+/// sign- or zero-extended from width `W` (e.g. x86 `CQO/CDQ; IDIV` or `XOR EDX, EDX; DIV`).
+pub(super) fn double_width_div(ssa: &Ssa, id: ValueId) -> Option<(Opcode, ValueId, ValueId, u32)> {
+    use Opcode::*;
+    let v = &ssa.values[id];
+    let Definition::Op { opcode, .. } = v.definition else {
+        return None;
+    };
+    let signed = match opcode {
+        IntSdiv | IntSrem => true,
+        IntDiv | IntRem => false,
+        _ => return None,
+    };
+    let wide = v.storage?.size;
+    if !matches!(wide, 2 | 4 | 8 | 16) {
+        return None;
+    }
+    let half = wide / 2;
+    let &[dividend, divisor] = v.inputs.as_slice() else {
+        return None;
+    };
+    let a = unfold_div_dividend(ssa, dividend, half, signed)?;
+    let b = unfold_div_divisor(ssa, divisor, half, signed)?;
+    Some((opcode, a, b, half))
+}
+
+fn unfold_div_divisor(ssa: &Ssa, id: ValueId, half: u32, signed: bool) -> Option<ValueId> {
+    let v = &ssa.values[canonical_value(ssa, id)];
+    let expected = if signed {
+        Opcode::IntSext
+    } else {
+        Opcode::IntZext
+    };
+    if let Definition::Op { opcode, .. } = v.definition
+        && opcode == expected
+        && let &[src] = v.inputs.as_slice()
+        && ssa.values[src].storage.is_some_and(|s| s.size == half)
+    {
+        return Some(src);
+    }
+    None
+}
+
+fn unfold_div_dividend(ssa: &Ssa, id: ValueId, half: u32, signed: bool) -> Option<ValueId> {
+    use Opcode::*;
+    let v = &ssa.values[canonical_value(ssa, id)];
+    match (&v.definition, v.inputs.as_slice()) {
+        (
+            Definition::Op {
+                opcode: IntZext, ..
+            },
+            &[lo],
+        ) if !signed && ssa.values[lo].storage.is_some_and(|s| s.size == half) => Some(lo),
+        (
+            Definition::Op {
+                opcode: IntSext, ..
+            },
+            &[lo],
+        ) if signed && ssa.values[lo].storage.is_some_and(|s| s.size == half) => Some(lo),
+        (Definition::Op { opcode: Piece, .. }, &[hi, lo])
+            if ssa.values[lo].storage.is_some_and(|s| s.size == half)
+                && matches_div_high(ssa, hi, lo, half, signed) =>
+        {
+            Some(lo)
+        }
+        (Definition::Op { opcode: IntOr, .. }, &[x, y]) => {
+            for (hi_part, lo_part) in [(x, y), (y, x)] {
+                let lo_val = &ssa.values[canonical_value(ssa, lo_part)];
+                let Definition::Op {
+                    opcode: IntZext, ..
+                } = lo_val.definition
+                else {
+                    continue;
+                };
+                let &[lo] = lo_val.inputs.as_slice() else {
+                    continue;
+                };
+                if !ssa.values[lo].storage.is_some_and(|s| s.size == half) {
+                    continue;
+                }
+                if !signed && ssa.values[hi_part].constant == Some(0) {
+                    return Some(lo);
+                }
+                let hi_val = &ssa.values[canonical_value(ssa, hi_part)];
+                if let Definition::Op {
+                    opcode: IntLeft, ..
+                } = hi_val.definition
+                    && let &[zhi, shift] = hi_val.inputs.as_slice()
+                    && ssa.values[shift].constant == Some(u64::from(half) * 8)
+                {
+                    let zhi_val = &ssa.values[canonical_value(ssa, zhi)];
+                    if let Definition::Op {
+                        opcode: IntZext, ..
+                    } = zhi_val.definition
+                        && let &[hi] = zhi_val.inputs.as_slice()
+                        && matches_div_high(ssa, hi, lo, half, signed)
+                    {
+                        return Some(lo);
+                    }
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn matches_div_high(ssa: &Ssa, hi: ValueId, lo: ValueId, half: u32, signed: bool) -> bool {
+    let hi_canon = canonical_value(ssa, hi);
+    if !signed {
+        return ssa.values[hi_canon].constant == Some(0);
+    }
+    let lo_canon = canonical_value(ssa, lo);
+    let h = &ssa.values[hi_canon];
+    match (&h.definition, h.inputs.as_slice()) {
+        (
+            Definition::Op {
+                opcode: Opcode::Subpiece,
+                ..
+            },
+            &[src, off],
+        ) if ssa.values[off].constant == Some(u64::from(half)) => {
+            let s = &ssa.values[canonical_value(ssa, src)];
+            matches!(
+                s.definition,
+                Definition::Op {
+                    opcode: Opcode::IntSext,
+                    ..
+                }
+            ) && s
+                .inputs
+                .first()
+                .is_some_and(|&orig| canonical_value(ssa, orig) == lo_canon)
+        }
+        (
+            Definition::Op {
+                opcode: Opcode::IntSright,
+                ..
+            },
+            &[src, shift],
+        ) => {
+            ssa.values[shift].constant == Some(u64::from(half) * 8 - 1)
+                && canonical_value(ssa, src) == lo_canon
+        }
+        _ => false,
     }
 }
 
@@ -348,7 +626,12 @@ fn pure(opcode: Opcode) -> bool {
 }
 
 impl Expressions {
-    fn recover(&mut self, ssa: &Ssa, params: &HashMap<Varnode, usize>) {
+    fn recover(
+        &mut self,
+        ssa: &Ssa,
+        params: &HashMap<Varnode, usize>,
+        narrowed_divs: &HashMap<ValueId, u32>,
+    ) {
         let n = ssa.values.len();
         let mut aliases: Vec<_> = (0..n).collect();
         let mut nodes: Vec<Option<Expression>> = (0..n).map(|_| None).collect();
@@ -378,7 +661,10 @@ impl Expressions {
         }
         while let Some(id) = pending.pop() {
             let v = &ssa.values[id];
-            if let Some(storage) = v.storage {
+            if let Some(mut storage) = v.storage {
+                if let Some(&half) = narrowed_divs.get(&id) {
+                    storage.size = half;
+                }
                 let mut inputs: Vec<_> = v.inputs.iter().map(|&i| aliases[i]).collect();
                 let kind = match v.definition {
                     _ if let Some(c) = v.constant => ExpressionKind::Constant(c),
@@ -395,6 +681,16 @@ impl Expressions {
                                         && ps.offset + u64::from(ps.size)
                                             <= storage.offset + u64::from(storage.size))
                                     .then_some(idx)
+                                })
+                            })?
+                        })
+                        .or_else(|| {
+                            (storage.space == super::STACK).then(|| {
+                                params.iter().find_map(|(&ps, &idx)| {
+                                    (ps.space == super::STACK
+                                        && ps.offset == storage.offset
+                                        && ps.size <= storage.size)
+                                        .then_some(idx)
                                 })
                             })?
                         })

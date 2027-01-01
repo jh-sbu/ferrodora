@@ -55,7 +55,7 @@ impl Emitter<'_> {
         let omit_spills = private_spills(f, s);
         for (&start, statements) in &s.blocks {
             let mut block = Block::default();
-            for stmt in statements {
+            for (pos, stmt) in statements.iter().enumerate() {
                 let pc = stmt.pc;
                 let ins = &f.instructions[&pc];
                 let op = &ins.ops[stmt.index];
@@ -111,6 +111,23 @@ impl Emitter<'_> {
                                 && matches!(s.values[&e.inputs[1]].kind,
                                 ExpressionKind::StackAddress(off) if spill_offset(f, off)) => {}
                         Opcode::Load if e.result.is_some_and(|id| self.omitted.contains(&id)) => {}
+                        // Inline a single-use division/remainder when only omitted spills
+                        // separate it from a direct return of its value.
+                        Opcode::IntDiv | Opcode::IntRem | Opcode::IntSdiv | Opcode::IntSrem
+                            if let Some(res) = e.result
+                                && uses.get(&res) == Some(&1)
+                                && let Some(rhs) = self.div_rem_c(e)
+                                && can_inline_into_return(
+                                    f,
+                                    s,
+                                    omit_spills,
+                                    &statements[pos + 1..],
+                                    res,
+                                ) =>
+                        {
+                            self.omitted.insert(res);
+                            self.inlined.insert(res, rhs);
+                        }
                         // An exact read of an incoming stack argument is already
                         // represented by its C parameter. Keep other reads,
                         // including loads after a store or an unknown clobber.
@@ -140,6 +157,56 @@ impl Emitter<'_> {
             self.blocks.insert(start, block);
         }
     }
+}
+
+fn can_inline_into_return(
+    f: &Function,
+    s: &Statements,
+    omit_spills: bool,
+    rest: &[Statement],
+    res: ValueId,
+) -> bool {
+    for stmt in rest {
+        match &stmt.kind {
+            StatementKind::Return {
+                value: Some(ret), ..
+            } => {
+                let mut cur = *ret;
+                loop {
+                    if cur == res {
+                        return true;
+                    }
+                    let node = &s.values[&cur];
+                    if matches!(
+                        node.kind,
+                        ExpressionKind::Op(
+                            Opcode::IntZext | Opcode::IntSext | Opcode::Copy | Opcode::Cast
+                        ) | ExpressionKind::Extract { shift: 0 }
+                    ) && node.inputs.len() == 1
+                    {
+                        cur = node.inputs[0];
+                    } else {
+                        return false;
+                    }
+                }
+            }
+            StatementKind::Effect(e)
+                if omit_spills
+                    && matches!(e.opcode, Opcode::Load | Opcode::Store)
+                    && matches!(
+                        s.values[&e.inputs[1]].kind,
+                        ExpressionKind::StackAddress(off) if spill_offset(f, off)
+                    ) => {}
+            StatementKind::Effect(e)
+                if e.opcode == Opcode::Load
+                    && return_pop(
+                        &f.instructions[&stmt.pc],
+                        &f.instructions[&stmt.pc].ops[stmt.index],
+                    ) => {}
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn stack_argument(f: &Function, s: &Statements, input: ValueId, output: Option<Varnode>) -> bool {
@@ -249,6 +316,14 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
     for stmt in &s.blocks[&f.entry] {
         let effect = match &stmt.kind {
             StatementKind::Effect(e) if matches!(e.opcode, Opcode::Store | Opcode::Load) => e,
+            StatementKind::Effect(e)
+                if matches!(
+                    e.opcode,
+                    Opcode::IntDiv | Opcode::IntRem | Opcode::IntSdiv | Opcode::IntSrem
+                ) =>
+            {
+                continue;
+            }
             StatementKind::Assign(_) | StatementKind::Return { .. } => continue,
             _ => return false,
         };

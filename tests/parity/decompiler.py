@@ -90,9 +90,9 @@ def countdown(body):
     # and only commits the decrement on the back edge. Ghidra decrements
     # on every iteration and tests the new counter. Compare the post-test.
     m = re.fullmatch(
-        r'u32 (v\d+) ; bool (repeat_[0-9a-f]+) ; \1 = arg0 ; '
-        r'do \{ \2 = \( \1 != (\d+) \) ; if \( \2 \) \{ '
-        r'\1 = \( \( u32 \) \( \( u64 \) \1 - (\d+) \) \) ; '
+        r'[iu]32 (v\d+) ; bool (repeat_[0-9a-f]+) ; \1 = arg0 ; '
+        r'do \{ \2 = \( (?:\( u32 \) )?\1 != (\d+) \) ; if \( \2 \) \{ '
+        r'\1 = \( \( u32 \) \( \( u64 \) (?:\( u32 \) )?\1 - (\d+) \) \) ; '
         r'\} \} while \( \2 \) ; return (\d+) ;', body)
     if m:
         old, step, result = map(int, m.groups()[2:])
@@ -128,6 +128,7 @@ def typed_body(result, args, body):
         # Widening a comparison preserves its zero-or-one range.
         if args in (['u32', 'u32'], ['u64', 'u64']) and (
             body in (
+                'return ( arg0 < arg1 ) ;',
                 'return ( ( u64 ) ( ( u32 ) ( arg0 < arg1 ) ) ) ;',
                 'return ( ( u64 ) ( arg0 < arg1 ) ) ;',
                 'return ( ( u32 ) ( arg0 < arg1 ) ) ;',
@@ -140,6 +141,7 @@ def typed_body(result, args, body):
             return 'return arg0 < arg1 ;'
         if args == ['i32'] and (
             body in (
+                'return ( ( i32 ) arg0 < ( i32 ) 0 ) ;',
                 'return ( ( u64 ) ( ( u32 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ) ;',
                 'return ( ( u64 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ;',
                 'return ( ( u32 ) ( ( i32 ) arg0 < ( i32 ) 0 ) ) ;',
@@ -151,7 +153,10 @@ def typed_body(result, args, body):
         ):
             return 'return arg0 < 0 ;'
         if args == ['i64'] and (
-            body == 'return ( ( u64 ) ( ( i64 ) arg0 < ( i64 ) 0 ) ) ;'
+            body in (
+                'return ( ( i64 ) arg0 < ( i64 ) 0 ) ;',
+                'return ( ( u64 ) ( ( i64 ) arg0 < ( i64 ) 0 ) ) ;',
+            )
             or re.fullmatch(
                 r'bool (v\d+) ; if \( \( i64 \) arg0 < \( i64 \) 0 \) \{ \1 = 1 ; \} else \{ \1 = 0 ; \} return \1 ;',
                 body,
@@ -231,8 +236,56 @@ def matrix_body(result, args, body, word):
             body)
         if arithmetic:
             return 'return ' + ' '.join(arithmetic.groups()) + ' ;'
-    if result == 'bool' and args in (['u32', 'u32'], ['u64', 'u64']) and body == 'return ( arg0 < arg1 ) ;':
-        return 'return arg0 < arg1 ;'
+        divrem = re.fullmatch(
+            rf'return \( \( {word} \) \( \( {signed} \) (arg[01]) ([/%]) \( {signed} \) (arg[01]) \) \) ;',
+            body)
+        if divrem:
+            return 'return ' + ' '.join(divrem.groups()) + ' ;'
+    if result == word and args == [word, word]:
+        divrem = re.fullmatch(
+            rf'return \( \( {word} \) \( \( u64 \) (arg[01]) ([/%]) (arg[01]) \) \) ;',
+            body)
+        if divrem:
+            return 'return ' + ' '.join(divrem.groups()) + ' ;'
+    if result == signed and args == [signed]:
+        sdiv_k = re.fullmatch(
+            rf'return \( \( {word} \) \( \( {signed} \) arg0 / \( {signed} \) (\d+) \) \) ;',
+            body)
+        if sdiv_k:
+            return f'return arg0 / {sdiv_k[1]} ;'
+        sar_k = re.fullmatch(
+            rf'return \( \( {word} \) \( \( {signed} \) arg0 > > (\d+) \) \) ;',
+            body)
+        if sar_k:
+            return f'return arg0 > > {sar_k[1]} ;'
+    if result == word and args == [word]:
+        udiv_k = re.fullmatch(
+            rf'return \( \( {word} \) \( \( u64 \) arg0 / (\d+) \) \) ;',
+            body)
+        if udiv_k:
+            return f'return arg0 / {udiv_k[1]} ;'
+    if result == signed and args == [signed, 'u8']:
+        sar_v = re.fullmatch(
+            rf'return \( \( {word} \) \( \( {signed} \) arg0 > > \( \( u8 \) \( \( u64 \) arg1 & (\d+) \) \) \) \) ;',
+            body)
+        if sar_v:
+            return f'return arg0 > > ( arg1 & {sar_v[1]} ) ;'
+    if result == word and args == [word, 'u8']:
+        shr_v = re.fullmatch(
+            rf'return \( \( {word} \) \( \( u64 \) arg0 > > \( \( u8 \) \( \( u64 \) arg1 & (\d+) \) \) \) \) ;',
+            body)
+        if shr_v:
+            return f'return arg0 > > ( arg1 & {shr_v[1]} ) ;'
+    if result == signed and args == ['i8'] and body == f'return ( ( {word} ) ( i8 ) arg0 ) ;':
+        return f'return ( {signed} ) arg0 ;'
+    if result == 'bool' and args in (['u32', 'u32'], ['u64', 'u64']):
+        cmp_u = re.fullmatch(r'return \( (arg[01]) (<=|<) (arg[01]) \) ;', body)
+        if cmp_u:
+            return 'return ' + ' '.join(cmp_u.groups()) + ' ;'
+    if result == 'bool' and args == ['i32', 'i32']:
+        cmp_s = re.fullmatch(r'return \( \( i32 \) (arg[01]) (<=|<) \( i32 \) (arg[01]) \) ;', body)
+        if cmp_s:
+            return 'return ' + ' '.join(cmp_s.groups()) + ' ;'
     return typed_body(result, args, body)
 
 
@@ -286,7 +339,8 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         functions = {addr: code.replace('R1 = 0;\n', '').replace('R1 = 0; ', '')
                      for addr, code in functions.items()}
     long32_matrix = kind.startswith(('matrix-cdecl-', 'matrix-arm-', 'matrix-thumb-', 'matrix-rv32-',
-                                'matrix-win32-', 'matrix-win64-', 'matrix-o32-', 'matrix-ppc32-'))
+                                'matrix-win32-', 'matrix-win64-', 'matrix-o32-', 'matrix-ppc32-',
+                                'matrix-arith32-'))
     types = LONG32_TYPES if long32_matrix or (kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',

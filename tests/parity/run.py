@@ -13,6 +13,7 @@ from typing import NamedTuple
 
 import compiler_matrix
 from decompiler import ENTRY, EXTRA_ENTRIES, entry_for, c_facts, split_function
+import semantic
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -807,6 +808,41 @@ for name, model in list(ANALYSIS.items()):
             abi='thiscall', prototype='__thiscall', automatic=False, sample=sample, members=members)
 
 MATRIX = {}
+FEATURE_META = {}
+FEATURE_SPECS = {
+    'arith.c': {
+        'sdiv_word': semantic.FunctionSpec('sdiv_word', 'sword', ('sword', 'sword'), kind='sdiv'),
+        'srem_word': semantic.FunctionSpec('srem_word', 'sword', ('sword', 'sword'), kind='sdiv'),
+        'udiv_word': semantic.FunctionSpec('udiv_word', 'uword', ('uword', 'uword'), kind='udiv'),
+        'urem_word': semantic.FunctionSpec('urem_word', 'uword', ('uword', 'uword'), kind='udiv'),
+        'div_const_s': semantic.FunctionSpec('div_const_s', 'sword', ('sword',)),
+        'div_const_u': semantic.FunctionSpec('div_const_u', 'uword', ('uword',)),
+        'sar_var': semantic.FunctionSpec('sar_var', 'sword', ('sword', 'u32'), kind='shift'),
+        'shl_var': semantic.FunctionSpec('shl_var', 'uword', ('uword', 'u32'), kind='shift'),
+        'shr_var': semantic.FunctionSpec('shr_var', 'uword', ('uword', 'u32'), kind='shift'),
+        'sar_const': semantic.FunctionSpec('sar_const', 'sword', ('sword',)),
+        'mul_neg_not': semantic.FunctionSpec('mul_neg_not', 'sword', ('sword', 'sword')),
+        'bit_ops': semantic.FunctionSpec('bit_ops', 'uword', ('uword', 'uword', 'uword')),
+        'widen_i8': semantic.FunctionSpec('widen_i8', 'sword', ('uword',)),
+        'widen_u16': semantic.FunctionSpec('widen_u16', 'uword', ('uword',)),
+        'narrow_sext_i16': semantic.FunctionSpec('narrow_sext_i16', 'sword', ('uword',)),
+        'scmp_le': semantic.FunctionSpec('scmp_le', 'bool', ('i32', 'i32')),
+        'scmp_gt': semantic.FunctionSpec('scmp_gt', 'bool', ('i32', 'i32')),
+        'ucmp_le': semantic.FunctionSpec('ucmp_le', 'bool', ('u32', 'u32')),
+    },
+}
+STRUCTURAL_EXPLANATIONS = {
+    ('arith.c', 'div_const_s'): 'Ghidra folds signed magic-multiplier division via RuleDivOpt while Ferrodora preserves the exact high-half multiply and shift.',
+    ('arith.c', 'div_const_u'): 'Ghidra folds unsigned magic-multiplier division via RuleDivOpt while Ferrodora preserves the exact high-half multiply and shift.',
+    ('arith.c', 'sdiv_word'): 'Clang 64-bit signed division emits a 32-bit unsigned fast-path branch with differing branch/type spelling.',
+    ('arith.c', 'srem_word'): 'Clang 64-bit signed remainder emits a 32-bit unsigned fast-path branch with differing branch/type spelling.',
+    ('arith.c', 'udiv_word'): 'Clang 64-bit unsigned division emits a 32-bit fast-path branch with differing extraction spelling.',
+    ('arith.c', 'urem_word'): 'Clang 64-bit unsigned remainder emits a 32-bit fast-path branch with differing extraction spelling.',
+    ('arith.c', 'shl_var'): 'Ghidra defaults left-shift signedness to signed word while Ferrodora preserves unsigned bit-shift semantics.',
+    ('arith.c', 'mul_neg_not'): 'Commutative/algebraic multiply operand ordering and negation spelling (~a vs a^-1) differ structurally.',
+    ('arith.c', 'bit_ops'): 'Commutative bitwise OR/AND/XOR operand grouping differs structurally.',
+    ('arith.c', 'narrow_sext_i16'): 'Explicit 16-bit narrowing cast before sign extension uses distinct cast spelling.',
+}
 MATRIX_TARGETS = {
     compiler_matrix.AMD64: SYSV,
     compiler_matrix.I386: CDECL,
@@ -821,6 +857,8 @@ MATRIX_TARGETS = {
     compiler_matrix.MIPS64: MIPS64,
     compiler_matrix.PPC32: PPC32._replace(language='PowerPC:BE:32:default'),
     compiler_matrix.PPC64: PPC64,
+    compiler_matrix.ARITH64: SYSV,
+    compiler_matrix.ARITH32: CDECL,
 }
 for suite, model in MATRIX_TARGETS.items():
     manifest = json.loads(suite.manifest.read_text())
@@ -831,6 +869,10 @@ for suite, model in MATRIX_TARGETS.items():
         HASHES[name + suite.extension] = digest
         compiler = 'clangwindows' if suite.pe and '-clang-' in name else model.compiler
         ANALYSIS[name] = model._replace(members=tuple(entries), compiler=compiler)
+        if suite.source in FEATURE_SPECS:
+            base = name.removesuffix('-stripped')
+            by_addr = {int(addr, 16): fn for fn, (addr, _) in manifest['builds'][base]['entries'].items()}
+            FEATURE_META[name] = (suite, by_addr)
 
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
@@ -959,7 +1001,7 @@ def storage_facts(target, addr, output, code):
     return {f'abi:{addr:x}:{key}': value for key, value in fields.items()}
 
 
-def compare_decompilation(kind, binary, fixture, ghidra, ferro):
+def compare_decompilation(kind, binary, fixture, ghidra, ferro, *, verify_all_semantics=False):
     target = ANALYSIS[kind]
     # Both Windows compiler IDs decompile the same PE and have the same pinned entries.
     sample = (target.sample or kind).removesuffix('-clang').removesuffix('-be')
@@ -985,6 +1027,36 @@ def compare_decompilation(kind, binary, fixture, ghidra, ferro):
         emitted[addr] = code
     ghidra.update(c_facts(sample, exported, receiver=target.prototype == '__thiscall', prototype=target.prototype, compiler=target.compiler))
     ferro.update(c_facts(sample, emitted, receiver=target.prototype == '__thiscall', prototype=target.prototype, compiler=target.compiler))
+
+    if kind in FEATURE_META:
+        suite, by_addr = FEATURE_META[kind]
+        bits = 64 if suite.mode == '-m64' else 32
+        specs = FEATURE_SPECS[suite.source]
+        for addr in entries:
+            fn_name = by_addr[addr]
+            spec = specs[fn_name]
+            sig_key, body_key = f'c:{addr:x}:signature', f'c:{addr:x}:body'
+            differs = ghidra[sig_key] != ferro[sig_key] or ghidra[body_key] != ferro[body_key]
+            explanation = STRUCTURAL_EXPLANATIONS.get((suite.source, fn_name))
+            if differs and explanation:
+                res = semantic.verify_function(fixture, addr, spec, exported[addr], emitted[addr], bits=bits)
+                if res.passed:
+                    note = f'PASS(cases={res.cases_run},seed={res.seed:#x}): {explanation}'
+                    ghidra.pop(sig_key)
+                    ferro.pop(sig_key)
+                    ghidra.pop(body_key)
+                    ferro.pop(body_key)
+                    ghidra[f'c:{addr:x}:semantic'] = note
+                    ferro[f'c:{addr:x}:semantic'] = note
+                else:
+                    ghidra[f'c:{addr:x}:semantic'] = 'PASS'
+                    ferro[f'c:{addr:x}:semantic'] = 'FAIL: ' + res.detail
+            elif verify_all_semantics:
+                res = semantic.verify_function(fixture, addr, spec, exported[addr], emitted[addr], bits=bits)
+                ghidra[f'c:{addr:x}:semantic'] = f'PASS(cases={res.cases_run},seed={res.seed:#x})'
+                ferro[f'c:{addr:x}:semantic'] = (
+                    f'PASS(cases={res.cases_run},seed={res.seed:#x})' if res.passed else 'FAIL: ' + res.detail
+                )
 
     # If Ghidra eliminated the diamond input, check its physical location
     # against the compiler model only when the C tolerance applies.
@@ -1016,7 +1088,7 @@ def matrix_flow(command, entries):
     return facts
 
 
-def case_facts(kind, addresses, headless, ferrodora, tmp, env):
+def case_facts(kind, addresses, headless, ferrodora, tmp, env, *, verify_all_semantics=False):
     fixture = HERE / 'fixtures' / fixture_for(kind)
     imported = fixture
     if kind.startswith('fat'):
@@ -1080,7 +1152,7 @@ def case_facts(kind, addresses, headless, ferrodora, tmp, env):
             ferro = matrix_flow(command, MATRIX[kind])
         else:
             ferro = parse_facts(repeat([*command, hex(roots[0])]).splitlines())
-        compare_decompilation(kind, ferrodora, fixture, ghidra, ferro)
+        compare_decompilation(kind, ferrodora, fixture, ghidra, ferro, verify_all_semantics=verify_all_semantics)
     for address, length in addresses:
         opts = ['--raw', '0x1000'] if kind == 'raw' else ['--slice', kind[-1]] if kind.startswith('fat') else []
         if kind == 'fixups':
@@ -1169,12 +1241,21 @@ def main():
     parser.add_argument('--ferrodora', default=str(ROOT / 'target/debug/ferrodora'))
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--matrix', action='store_true', help='run all pinned compiler builds')
+    selection.add_argument('--features', action='store_true', help='run Step 3 language feature suites')
+    selection.add_argument('--fast', action='store_true',
+                           help='run fast regression subset (-O0 and -O2) of Step 3 feature suites')
     selection.add_argument('--case', action='append', choices=CASES, help='run only selected cases (repeatable)')
+    parser.add_argument('--verify-semantics', action='store_true',
+                        help='run the isolated C semantic harness on all functions in Step 3 feature suites')
     parser.add_argument('--keep-going', action='store_true',
                         help='continue after case failures and summarize passed and failed cases')
     args = parser.parse_args()
     if args.matrix:
         args.case = MATRIX
+    elif args.features:
+        args.case = FEATURE_META
+    elif args.fast:
+        args.case = [k for k in FEATURE_META if '-O0' in k or '-O2' in k]
     headless = Path(args.headless).resolve()
     properties = headless.parent.parent / 'Ghidra/application.properties'
     print('Ghidra installation:', headless, flush=True)
@@ -1196,7 +1277,8 @@ def main():
             if args.case and kind not in args.case:
                 continue
             try:
-                ghidra, ferro = case_facts(kind, addresses, headless, args.ferrodora, tmp, env)
+                ghidra, ferro = case_facts(kind, addresses, headless, args.ferrodora, tmp, env,
+                                           verify_all_semantics=args.verify_semantics)
             except Exception as error:
                 if not args.keep_going:
                     raise
