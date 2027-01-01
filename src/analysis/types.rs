@@ -272,6 +272,10 @@ impl Function {
                     });
                     if let Some(i) = param_index {
                         inputs[i].merge(fact);
+                    } else if let Some((view, size)) = ssa.low_input_view(id)
+                        && let Some(&i) = by_storage.get(&super::Varnode { size, ..storage })
+                    {
+                        inputs[i].merge(pass.facts[view]);
                     }
                 }
                 fact.ty(storage.size)

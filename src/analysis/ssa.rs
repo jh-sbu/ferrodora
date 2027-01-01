@@ -95,6 +95,47 @@ impl Ssa {
         id
     }
 
+    // A caller may supply a full word even though only its low bytes
+    // survive a load and register copy. Do not narrow any shared value.
+    pub(super) fn low_input_view(&self, id: ValueId) -> Option<(ValueId, u32)> {
+        let input = &self.values[id];
+        if input.storage?.space != STACK
+            || self.predecessors.len() != 1
+            || !self.call_inputs.is_empty()
+        {
+            return None;
+        }
+        let &[load] = input.users.as_slice() else {
+            return None;
+        };
+        if !matches!(
+            self.values[load].definition,
+            Definition::Op {
+                opcode: Opcode::Load,
+                ..
+            }
+        ) || self.values[load].inputs.get(2) != Some(&id)
+        {
+            return None;
+        }
+        let mut cur = load;
+        while !self.returns.values().any(|&r| r == cur) {
+            let &[user] = self.values[cur].users.as_slice() else {
+                return None;
+            };
+            let value = &self.values[user];
+            match value.definition {
+                Definition::Op {
+                    opcode: Opcode::Copy,
+                    ..
+                } => cur = user,
+                Definition::Extract { shift: 0 } => return Some((user, value.storage?.size)),
+                _ => return None,
+            }
+        }
+        None
+    }
+
     fn rebuild_users(&mut self) {
         for value in &mut self.values {
             value.users.clear();

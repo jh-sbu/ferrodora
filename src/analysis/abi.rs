@@ -4249,6 +4249,7 @@ impl Abi {
             // Automatic GCC selection starts with the widest register model.
             CallingConvention::SysVAmd64
                 | CallingConvention::X86Cdecl
+                | CallingConvention::Win64
                 | CallingConvention::X86Regparm1
                 | CallingConvention::X86Regparm2
                 | CallingConvention::X86Regparm3
@@ -4662,10 +4663,16 @@ impl FunctionSignature {
                     offset >= abi.stack_param_offset
                 };
                 if is_stack_param && !is_return_addr {
+                    let size = if !big && abi.model() == CallingConvention::X86Cdecl {
+                        ssa.low_input_view(id)
+                            .map_or(storage.size, |(_, size)| size)
+                    } else {
+                        storage.size
+                    };
                     stack_params
                         .entry(offset)
-                        .and_modify(|s| *s = (*s).max(storage.size))
-                        .or_insert(storage.size);
+                        .and_modify(|s| *s = (*s).max(size))
+                        .or_insert(size);
                 }
             }
         }
@@ -4848,6 +4855,7 @@ impl FunctionSignature {
                 | CallingConvention::Aapcs64
                 | CallingConvention::Aapcs
                 | CallingConvention::Riscv
+                | CallingConvention::Win64
         ) && ssa.predecessors.len() == 1
             && ssa.call_inputs.is_empty()
             && results

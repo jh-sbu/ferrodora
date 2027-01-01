@@ -273,6 +273,18 @@ impl Expressions {
         let n = ssa.values.len();
         let mut aliases: Vec<_> = (0..n).collect();
         let mut nodes: Vec<Option<Expression>> = (0..n).map(|_| None).collect();
+        let mut views = HashMap::new();
+        for (id, v) in ssa.values.iter().enumerate() {
+            if v.definition == Definition::Input
+                && let Some((view, size)) = ssa.low_input_view(id)
+                && let Some(&index) = params.get(&Varnode {
+                    size,
+                    ..v.storage.unwrap()
+                })
+            {
+                views.insert(view, index);
+            }
+        }
         let mut pending = vec![];
         let mut remaining = vec![0; n];
         // Phis cut all cycles. Resolve their operands after simplifying the
@@ -312,6 +324,10 @@ impl Expressions {
                         ExpressionKind::Result { pc, index }
                     }
                     Definition::Op { opcode, .. } => ExpressionKind::Op(opcode),
+                    Definition::Extract { .. } if let Some(&index) = views.get(&id) => {
+                        inputs.clear();
+                        ExpressionKind::Parameter(index)
+                    }
                     Definition::Extract { shift } => ExpressionKind::Extract { shift },
                     Definition::StackAdjust { delta, .. } => ExpressionKind::StackAdjust { delta },
                     Definition::Clobber { pc } => ExpressionKind::Clobber { pc },

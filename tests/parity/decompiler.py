@@ -231,7 +231,7 @@ def matrix_body(result, args, body, word):
             body)
         if arithmetic:
             return 'return ' + ' '.join(arithmetic.groups()) + ' ;'
-    if result == 'bool' and args == ['u32', 'u32'] and body == 'return ( arg0 < arg1 ) ;':
+    if result == 'bool' and args in (['u32', 'u32'], ['u64', 'u64']) and body == 'return ( arg0 < arg1 ) ;':
         return 'return arg0 < arg1 ;'
     return typed_body(result, args, body)
 
@@ -266,6 +266,10 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         strip = prototype
     elif kind in ('fastcall', 'thiscall', 'win32-cdecl', 'sparc64-nonwindow'):
         strip = '__nonwindowcall' if kind == 'sparc64-nonwindow' else '__' + kind.removeprefix('win32-')
+    if kind.startswith('matrix-win32-gcc-') and not kind.endswith('-stripped'):
+        # The PE loader can prepend an exact copy of the COFF function name.
+        annotation = r'^/\* (\w+) \*/ (?=\w+ (?:\* )?__cdecl \1\()'
+        functions = {addr: re.sub(annotation, '', code) for addr, code in functions.items()}
     if strip:
         # The prototype name is checked independently in the ABI facts.
         functions = {addr: re.sub(rf'^(\s*\w+\s+(?:\*\s*)?){re.escape(strip)}\s+', r'\1', code)
@@ -281,8 +285,9 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         # which Ghidra emits as an initial assignment to mem-mapped R1.
         functions = {addr: code.replace('R1 = 0;\n', '').replace('R1 = 0; ', '')
                      for addr, code in functions.items()}
-    matrix32 = kind.startswith(('matrix-cdecl-', 'matrix-arm-', 'matrix-thumb-', 'matrix-rv32-'))
-    types = LONG32_TYPES if matrix32 or (kind in (
+    long32_matrix = kind.startswith(('matrix-cdecl-', 'matrix-arm-', 'matrix-thumb-', 'matrix-rv32-',
+                                'matrix-win32-', 'matrix-win64-'))
+    types = LONG32_TYPES if long32_matrix or (kind in (
         'sparc32', 'sparc64', 'sparc64-nonwindow', 'la32f', 'la32d', 'stdcall', 'fastcall', 'thiscall',
         'win64', 'cdecl', 'win32-cdecl', 'x86-32-extra', 'aapcs', 'aapcs64-ilp32', 'rv32', 'o32',
         'mips32-eabi', 'mips32-r6', 'mips64-32addr', 'ppc32', 'ppc32-mac',
@@ -420,7 +425,8 @@ def c_facts(kind, functions, *, receiver=False, prototype=None, compiler=None):
         if kind.startswith(('matrix-rv32-', 'matrix-rv64-')) and not kind.endswith('-stripped'):
             body = body.removeprefix('gp = & __global_pointer_ ; ')
         if kind.startswith('matrix-'):
-            body = matrix_body(result, args, body, types['ulong'])
+            word = 'u64' if kind.startswith('matrix-win64-') else types['ulong']
+            body = matrix_body(result, args, body, word)
         facts[f'c:{addr:x}:signature'] = f"{result}({','.join(args)})"
         facts[f'c:{addr:x}:body'] = body
     return facts

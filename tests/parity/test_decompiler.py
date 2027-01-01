@@ -55,6 +55,19 @@ class DecompilerParity(unittest.TestCase):
         for case in ('matrix-rv64-gcc-O0-stripped', 'matrix-aapcs64-gcc-O0'):
             self.assertNotEqual(c_facts(case, reference), c_facts(case, emitted))
 
+    def test_windows_coff_annotation_and_llp64_predicate(self):
+        kind = 'matrix-win32-gcc-O0'
+        code = 'int __cdecl difference(int x,int y) { return x - y; }'
+        def facts(prefix):
+            return c_facts(kind, {ENTRY: prefix + code}, prototype='__cdecl')
+        self.assertEqual(facts(''), facts('/* difference */ '))
+        with self.assertRaises(ValueError):
+            facts('/* wrong_name */ ')
+        self.check_changes('matrix-win64-clang-O1',
+                           {ENTRY: 'bool f(ulonglong x,ulonglong y) { return x < y; }'},
+                           {ENTRY: '_Bool f(uint64_t x,uint64_t y) { return (x < y); }'},
+                           [('x < y', 'y < x'), ('uint64_t x', 'ulong x')])
+
     def test_matrix_signed_arithmetic_keeps_operator_and_cast_width(self):
         for op in '+-':
             header = 'long arithmetic(long a,long b)'

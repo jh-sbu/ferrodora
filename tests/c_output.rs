@@ -423,3 +423,25 @@ fn riscv_subword_spills_and_store_scratch_register() {
     );
     assert!(matrix_function(clang, 0x401150).contains("return arg0;"));
 }
+
+#[test]
+fn windows_compiler_leaves_recover_homes_and_narrow_stack_inputs() {
+    let x86 = include_bytes!("parity/fixtures/matrix-win32-gcc-O0.pe");
+    let program = Program::from_bytes(x86).unwrap();
+    let f = ferrodora::analysis::analyze_with_convention(
+        &program,
+        0x401023,
+        ferrodora::analysis::CallingConvention::X86Cdecl,
+    )
+    .unwrap();
+    assert!(render(&f).contains("(int16_t arg0)"));
+    let gcc = include_bytes!("parity/fixtures/matrix-win64-gcc-O0.pe");
+    let setter = matrix_function(gcc, 0x401076);
+    assert!(
+        setter.starts_with("void ") && !setter.contains("sp"),
+        "{setter}"
+    );
+    assert!(matrix_function(gcc, 0x40104c).starts_with("_Bool "));
+    let clang = include_bytes!("parity/fixtures/matrix-win64-clang-O0.pe");
+    assert!(!matrix_function(clang, 0x401070).contains("sp"));
+}

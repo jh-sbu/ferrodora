@@ -109,7 +109,7 @@ impl Emitter<'_> {
                         Opcode::Load | Opcode::Store
                             if omit_spills
                                 && matches!(s.values[&e.inputs[1]].kind,
-                                ExpressionKind::StackAddress(off) if off < 0) => {}
+                                ExpressionKind::StackAddress(off) if spill_offset(f, off)) => {}
                         Opcode::Load if e.result.is_some_and(|id| self.omitted.contains(&id)) => {}
                         // An exact read of an incoming stack argument is already
                         // represented by its C parameter. Keep other reads,
@@ -120,10 +120,7 @@ impl Emitter<'_> {
                                     [f.ssa.operations[&(pc, stmt.index)]]
                                     .inputs
                                     .as_slice()
-                                && let Some(value) = s.values.get(input)
-                                && matches!(value.kind, ExpressionKind::Parameter(_))
-                                && value.storage.space == STACK
-                                && e.output.is_some_and(|v| v.size == value.storage.size) => {}
+                                && stack_argument(f, s, *input, e.output) => {}
                         // Return-address pops and call-site pushes are
                         // implicit in the corresponding C transfers.
                         Opcode::Load
@@ -145,35 +142,86 @@ impl Emitter<'_> {
     }
 }
 
+fn stack_argument(f: &Function, s: &Statements, input: ValueId, output: Option<Varnode>) -> bool {
+    let Some(location) = f.ssa.values[input].storage else {
+        return false;
+    };
+    if location.space != STACK || output.is_none_or(|v| v.size != location.size) {
+        return false;
+    }
+    let parameter = |id| {
+        s.values
+            .get(&id)
+            .is_some_and(|v| matches!(v.kind, ExpressionKind::Parameter(_)))
+    };
+    parameter(input)
+        || f.ssa
+            .low_input_view(input)
+            .is_some_and(|(view, _)| parameter(view))
+}
+
+fn spill_offset(f: &Function, off: i64) -> bool {
+    off < 0
+        || (8..40).contains(&off)
+            && f.signature
+                .as_ref()
+                .is_some_and(|s| s.convention == CallingConvention::Win64)
+}
+
 // Hide register spills only in straight-line leaves. Memory SSA
 // has already substituted the saved values into expressions. Require
 // disjoint, single-write slots with fully forwarded reads, and reject
 // indirect frame accesses, calls and any observable frame pointer.
 fn private_spills(f: &Function, s: &Statements) -> bool {
-    let red_zone = match f.signature.as_ref().map(|sig| sig.convention) {
+    let convention = f.signature.as_ref().map(|sig| sig.convention);
+    let win64 = convention == Some(CallingConvention::Win64);
+    let red_zone = match convention {
         Some(CallingConvention::SysVAmd64) => 128,
         Some(
             CallingConvention::X86Cdecl
             | CallingConvention::Aapcs64
             | CallingConvention::Aapcs
-            | CallingConvention::Riscv,
+            | CallingConvention::Riscv
+            | CallingConvention::Win64,
         ) => 0,
         _ => return false,
     };
     if s.blocks.len() != 1
         || f.frame.escaped
         || !f.frame.balanced()
-        || !f.frame.slots.iter().any(|slot| slot.offset < 0)
+        || !f
+            .frame
+            .slots
+            .iter()
+            .any(|slot| spill_offset(f, slot.offset))
     {
         return false;
     }
     let mut end = f.frame.min_offset.saturating_sub(red_zone);
-    for slot in f.frame.slots.iter().filter(|slot| slot.offset < 0) {
+    // Clang sometimes uses PUSH RAX / POP RCX to allocate eight bytes.
+    // Ignore the allocation pair only when the popped value is dead.
+    let scratch = win64
+        && f.instructions[&f.entry].text == "PUSH RAX"
+        && f.instructions
+            .values()
+            .rev()
+            .nth(1)
+            .is_some_and(|i| i.text == "POP RCX");
+    for slot in f
+        .frame
+        .slots
+        .iter()
+        .filter(|slot| spill_offset(f, slot.offset))
+    {
+        if scratch && slot.offset == -8 && slot.size == 8 {
+            continue;
+        }
         if slot.offset < end || slot.writes.len() != 1 || slot.reads.is_empty() {
             return false;
         }
         end = slot.offset + i64::from(slot.size);
-        if end > 0 {
+        let limit = if slot.offset < 0 { 0 } else { 40 };
+        if end > limit {
             return false;
         }
     }
@@ -190,7 +238,14 @@ fn private_spills(f: &Function, s: &Statements) -> bool {
             return false;
         }
         match s.values[&effect.inputs[1]].kind {
-            ExpressionKind::StackAddress(off) if off < 0 => {
+            ExpressionKind::StackAddress(off) if spill_offset(f, off) => {
+                if scratch
+                    && off == -8
+                    && (stmt.pc == f.entry
+                        || (f.instructions[&stmt.pc].text == "POP RCX" && effect.result.is_none()))
+                {
+                    continue;
+                }
                 let op = &f.ssa.values[f.ssa.operations[&(stmt.pc, stmt.index)]];
                 if effect.opcode == Opcode::Load {
                     if effect.result.is_some()

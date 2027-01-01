@@ -4,7 +4,7 @@ This is an opt-in integration comparison, separate from `cargo test`. It imports
 
 ## Run against Ghidra 12.3 DEV
 
-The runner has 966 cases, including 140 [compiler builds](#running-the-compiler-matrices).
+The runner has 1,006 cases, including 180 [compiler builds](#running-the-compiler-matrices).
 The December 13, 2026 build from the local mirror records the pinned commit
 `89a3e1f6f0cf3749f0e894f9dd4cce771955dde7` in `application.revision.ghidra`.
 
@@ -986,7 +986,7 @@ Only the unoptimized cases distinguish the two source return types.
 
 [The shared C source](fixtures/cross.c) uses pointer-sized words. Each target
 has 20 builds and 160 complete C comparisons with the same optimization levels
-and symbol modes as AMD64. GCC 12.2 and Clang 23.1.4 compile freestanding
+and symbol modes as AMD64. GCC 12 and Clang 23.1.4 compile freestanding
 objects. The target's GNU binutils link them at a fixed address, record
 function ranges and strip a second copy. The manifests pin the exact tools,
 flags, hashes and ranges. As on x86, the runner supplies the entries and
@@ -999,6 +999,8 @@ checks flow, storage, C and deterministic output for every function.
 | [Thumb-2 AAPCS](fixtures/matrix-thumb.json) | 9,778 | 3,944 |
 | [RISC-V RV32IM](fixtures/matrix-rv32.json) | 9,116 | 5,384 |
 | [RISC-V RV64IM](fixtures/matrix-rv64.json) | 9,132 | 5,384 |
+| [Win64](fixtures/matrix-win64.json) | 9,836 | 4,440 |
+| [Windows x86-32 cdecl](fixtures/matrix-win32.json) | 8,416 | 2,200 |
 
 The ten-way XOR on AArch64 reads x0–x7 and two stack arguments at entry
 SP and SP + 8. GCC masks the comparison with 0xff at `-O0`. Both tools
@@ -1019,10 +1021,21 @@ two stack arguments. As on ARM, a bare return can hide the source-level
 extension in optimized builds. RV64 Clang can sign-extend a 32-bit spill
 into a0 solely to store the low word, leaving no return value.
 
+The Windows matrices use MinGW-w64 GCC 12 POSIX and Clang, with the
+`windows` and `clangwindows` specifications respectively. Install Debian's
+`gcc-mingw-w64-i686-posix`, `gcc-mingw-w64-x86-64-posix` and corresponding
+binutils to rebuild them. Both PE widths use a fixed image base and no
+link timestamp. COFF lacks ELF-style symbol sizes, so the builder measures
+each straight-line leaf through its one-byte RET using target objdump.
+Win64 uses four register arguments, four home slots and six stack arguments
+for the XOR. Windows x86-32 uses ten stack arguments. The latter pins
+`__cdecl` explicitly because Windows automatic selection can choose
+`__stdcall` for the same body.
+
 #### Running the compiler matrices
 
 With the [headless setup](#run-against-ghidra-123-dev) above, use the committed
-binaries directly. Both `--matrix` and the full corpus include all 140 builds.
+binaries directly. Both `--matrix` and the full corpus include all 180 builds.
 
 ```sh
 cargo build --release --offline
@@ -1331,6 +1344,9 @@ fixture-specific.
   tested models, including SPARC64. The XOR checks use the exact width
   and arity in `XOR_ROOTS` and accept only the matching unsigned cast chain
   with every operand and operator in order.
+- On symbolized GCC Win32 builds only, ignore a leading COFF name comment
+  when its identifier exactly matches the following `__cdecl` function.
+  Windows long is 32 bits in both modes. Win64 pointer-sized words are 64 bits.
 - For symbolized RV32 and RV64 compiler fixtures only, remove one leading
   `gp = &__global_pointer_;` initialization. Ghidra inserts it for the
   linker symbol `__global_pointer$`. None of the leaf instructions uses gp.

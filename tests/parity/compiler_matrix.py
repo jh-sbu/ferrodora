@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,6 +23,14 @@ class Suite(NamedTuple):
     triple: str = ''
     options: tuple = ()
     linker_options: tuple = ()
+
+    @property
+    def pe(self):
+        return self.triple.endswith('-mingw32')
+
+    @property
+    def extension(self):
+        return '.pe' if self.pe else '.elf'
 
     @property
     def manifest(self):
@@ -48,7 +57,9 @@ ARM = cross('arm', 'arm-linux-gnueabihf', (*ARM_FLAGS, '-marm'))
 THUMB = cross('thumb', 'arm-linux-gnueabihf', (*ARM_FLAGS, '-mthumb'))
 RV32 = cross('rv32', 'riscv64-linux-gnu', ('-march=rv32im', '-mabi=ilp32'), ('-m', 'elf32lriscv'))
 RV64 = cross('rv64', 'riscv64-linux-gnu', ('-march=rv64im', '-mabi=lp64'))
-SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64)
+WIN32 = cross('win32', 'i686-w64-mingw32')
+WIN64 = cross('win64', 'x86_64-w64-mingw32')
+SUITES = (AMD64, I386, AAPCS64, ARM, THUMB, RV32, RV64, WIN32, WIN64)
 
 FLAGS = ['-ffreestanding', '-fno-pie', '-no-pie', '-fno-stack-protector',
          '-fno-asynchronous-unwind-tables', '-fcf-protection=none', '-nostdlib', '-fuse-ld=bfd',
@@ -59,15 +70,41 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def pe_entries(disassembly, functions):
+    # COFF does not supply ELF-style symbol sizes. The compiler fixtures
+    # are straight-line leaves with exactly one near RET and no callee pop.
+    entries = {}
+    symbol = None
+    for line in disassembly.splitlines():
+        label = re.fullmatch(r'([0-9a-f]+) <_?(\w+)>:', line)
+        if label:
+            if symbol:
+                raise ValueError('missing RET for ' + symbol)
+            name = label[2]
+            if name in functions:
+                start = int(label[1], 16)
+                symbol = name
+        end = re.fullmatch(r'\s*([0-9a-f]+):\s+c3\s+ret\s*', line)
+        if symbol and end:
+            entries[symbol] = [hex(start), int(end[1], 16) + 1 - start]
+            symbol = None
+    return entries
+
+
 def build(directory, suite):
     prefix = suite.triple + '-' if suite.triple else ''
     gcc = prefix + 'gcc-12' if prefix else 'gcc'
     ld, nm, strip = (prefix + tool for tool in ('ld.bfd', 'nm', 'strip'))
+    if suite.pe:
+        gcc = prefix + 'gcc-posix'
     if prefix:
         common = ['-std=c11', '-ffreestanding', '-fno-pie', '-fno-stack-protector',
                   '-fno-asynchronous-unwind-tables', *suite.options, '-c']
         flags = {'gcc': common, 'clang': ['--target=' + suite.triple, *common],
                  'ld': ['--build-id=none', '-e', 'mix_ten', '-Ttext=0x401000', *suite.linker_options]}
+        if suite.pe:
+            flags['ld'] = ['--no-insert-timestamp', '--image-base=0x400000',
+                           '-e', '_mix_ten' if suite == WIN32 else 'mix_ten']
     else:
         flags = ['-std=c11', suite.mode, *FLAGS]
 
@@ -78,26 +115,32 @@ def build(directory, suite):
     shutil.copyfile(FIXTURES / suite.source, directory / suite.source)
     versions = {tool: run(tool, '--version').splitlines()[0]
                 for tool in (gcc, 'clang', ld, nm, strip)}
+    if suite.pe:
+        objdump = prefix + 'objdump'
+        versions[objdump] = run(objdump, '--version').splitlines()[0]
     builds = {}
     for compiler in COMPILERS:
         for level in LEVELS:
             name = f'{suite.prefix}-{compiler}-{level}'
-            binary = name + '.elf'
-            stripped = name + '-stripped.elf'
+            binary = name + suite.extension
+            stripped = name + '-stripped' + suite.extension
             if prefix:
                 cc = gcc if compiler == 'gcc' else compiler
                 run(cc, '-' + level, *flags[compiler], suite.source, '-o', 'leaf.o')
                 run(ld, *flags['ld'], 'leaf.o', '-o', binary)
             else:
                 run(compiler, '-' + level, *flags, suite.source, '-o', binary)
-            # Extract entries and lengths before stripping. Ignore linker-defined
-            # boundary symbols, which have no size and may also be marked T.
-            entries = {}
-            for line in run(nm, '-nS', '--defined-only', binary).splitlines():
-                fields = line.split()
-                if len(fields) == 4 and fields[2] in ('T', 't'):
-                    address, size, _, symbol = fields
-                    entries[symbol] = [hex(int(address, 16)), int(size, 16)]
+            if suite.pe:
+                entries = pe_entries(run(objdump, '-d', binary), suite.functions)
+            else:
+                # Extract entries and lengths before stripping. Ignore linker-defined
+                # boundary symbols, which have no size and may also be marked T.
+                entries = {}
+                for line in run(nm, '-nS', '--defined-only', binary).splitlines():
+                    fields = line.split()
+                    if len(fields) == 4 and fields[2] in ('T', 't'):
+                        address, size, _, symbol = fields
+                        entries[symbol] = [hex(int(address, 16)), int(size, 16)]
             if set(entries) != set(suite.functions):
                 raise ValueError(f'{binary}: unexpected functions {entries}')
             run(strip, '--strip-all', '-o', stripped, binary)
@@ -142,7 +185,7 @@ def rebuild(suite, write):
         if not write and data != json.loads(suite.manifest.read_text()):
             raise SystemExit(f'Rebuild differs from {suite.manifest}. Check tool versions, flags and inputs.')
         for name, _, expected in cases(data, suite):
-            filename = name + '.elf'
+            filename = name + suite.extension
             if write:
                 shutil.copyfile(directory / filename, FIXTURES / filename)
             elif digest(FIXTURES / filename) != expected:

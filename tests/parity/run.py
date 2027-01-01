@@ -815,6 +815,8 @@ MATRIX_TARGETS = {
     compiler_matrix.THUMB: AAPCS,
     compiler_matrix.RV32: RISCV32,
     compiler_matrix.RV64: RISCV64,
+    compiler_matrix.WIN32: ANALYSIS['win32-cdecl'],
+    compiler_matrix.WIN64: WIN64,
 }
 for suite, model in MATRIX_TARGETS.items():
     manifest = json.loads(suite.manifest.read_text())
@@ -822,8 +824,9 @@ for suite, model in MATRIX_TARGETS.items():
         raise ValueError('inconsistent source hash for ' + suite.source)
     for name, entries, digest in compiler_matrix.cases(manifest, suite):
         MATRIX[name] = entries
-        HASHES[name + '.elf'] = digest
-        ANALYSIS[name] = model._replace(members=tuple(entries))
+        HASHES[name + suite.extension] = digest
+        compiler = 'clangwindows' if suite.pe and '-clang-' in name else model.compiler
+        ANALYSIS[name] = model._replace(members=tuple(entries), compiler=compiler)
 
 CALL_GRAPHS = {'indirect': 'indirect.elf', 'calls-graph': 'calls.elf', 'recursive': 'recursive.elf'}
 OBJECT_SPACES = {
@@ -857,6 +860,8 @@ CASES = {
 
 
 def fixture_for(kind):
+    if kind in MATRIX:
+        return kind + ('.pe' if ANALYSIS[kind].compiler in ('windows', 'clangwindows') else '.elf')
     if kind == 'fixups':
         return 'fixups.o'
     if kind == 'rebase32':
